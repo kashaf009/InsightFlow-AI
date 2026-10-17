@@ -3,16 +3,16 @@
 ## Current focus
 
 - **Active phase:** Phase 0 — Foundation and tooling
-- **Next sub-phase:** 0.2 — Frontend application skeleton (after the push decision for 0.1)
-- **Status:** Phase 0.1 is complete, checked, and committed locally; waiting for the required push decision before starting 0.2.
-- **Blockers:** Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
+- **Next sub-phase:** 0.3 — Local workflow, environment templates, Docker, and documentation
+- **Status:** Phase 0.2 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
 ## Overview
 
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
-| 0 | Foundation and tooling | [~] 0.1 complete; awaiting push decision | Ask whether to push `dev`, then plan 0.2 |
+| 0 | Foundation and tooling | [~] 0.2 complete on `feature/dev`; branch cleanup pending | Set GitHub default to `main`, remove legacy `dev`, then plan 0.3 |
 | 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
@@ -31,12 +31,12 @@
 
 ### 0.1 — Repository, backend health, and reproducible Python baseline [x]
 
-**Goal:** Create the repository baseline and a minimal, independently testable FastAPI service while preserving the required Python 3.12 toolchain and `dev` branch workflow.
+**Goal:** Create the repository baseline and a minimal, independently testable FastAPI service while preserving the required Python 3.12 toolchain and development-branch workflow.
 
 **Steps:**
 
 - [x] Verify the available Git, Python, Python package manager, Node, npm, and Docker runtimes; record the missing system `python3.12` command and use the project-local `uv` managed CPython 3.12.14 environment.
-- [x] Initialize Git locally, create/switch to `dev`, and preserve the supplied project documentation.
+- [x] Initialize Git locally, create the development branch (originally `dev`, now `feature/dev`), and preserve the supplied project documentation.
 - [x] Create the required `frontend/`, `backend/`, and `supabase/` application directories plus the backend package and test directories.
 - [x] Add a root `.gitignore` covering `.env*` with tracked-example exceptions, Node/Python dependencies and caches, build output, and `*.parquet` test output; verify the existing root `.env` cannot be staged.
 - [x] Pin Python 3.12 and create the backend `pyproject.toml` with FastAPI, Uvicorn, pytest, and Ruff configuration using `uv` and `backend/uv.lock`.
@@ -48,7 +48,7 @@
 
 **Acceptance criteria:**
 
-- The working branch is `dev` and only intended, non-secret files are tracked.
+- The working branch is `feature/dev` and only intended, non-secret files are tracked; `main` is the release branch.
 - Python 3.12 is explicitly pinned; if unavailable locally, the gap is recorded and no false pass is claimed.
 - `GET /api/v1/health` returns HTTP 200 and a stable status/version response.
 - The backend test passes through `make test` (or the sub-phase is marked blocked if the pinned runtime is unavailable).
@@ -60,18 +60,18 @@
 
 **Needed from the user:** Nothing for the local baseline. Do not provide secrets in chat.
 
-### 0.2 — Frontend application skeleton [ ]
+### 0.2 — Frontend application skeleton [x]
 
 **Goal:** Add the Next.js App Router frontend with TypeScript, Tailwind CSS, ESLint, Prettier, Vitest, and a minimal accessible landing page that runs without backend or Supabase credentials.
 
 **Steps:**
 
-- [ ] Verify and pin a supported Node.js LTS version in `.nvmrc`.
-- [ ] Add the Next.js app using the repository's selected stack; commit the npm lockfile and avoid generated secrets.
-- [ ] Configure Tailwind CSS, ESLint, Prettier, and Vitest with scripts for lint, type-check, formatting, and tests.
-- [ ] Add a minimal page that identifies the app and the backend health contract without pretending authentication exists.
-- [ ] Add a frontend test and run frontend checks plus `make test`.
-- [ ] Update `PROGRESS.md` and commit the sub-phase on `dev`.
+- [x] Verify and pin a supported Node.js LTS version in `.nvmrc`.
+- [x] Add the Next.js app using the repository's selected stack; generate the npm lockfile and avoid generated secrets.
+- [x] Configure Tailwind CSS, ESLint, Prettier, and Vitest with scripts for lint, type-check, formatting, and tests.
+- [x] Add a minimal page that identifies the app and the backend health contract without pretending authentication exists.
+- [x] Add a frontend test and run frontend checks plus `make test`.
+- [x] Update `PROGRESS.md`, commit the sub-phase locally on `feature/dev`, and push it to `origin/feature/dev`.
 
 **Files involved:** `.nvmrc`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/tsconfig.json`, `frontend/next.config.*`, `frontend/src/`, and frontend tool configuration.
 
@@ -223,6 +223,8 @@
 
 ## Log
 
+- 2026-10-17 — Renamed the development branch from `dev` to `feature/dev`, pushed `origin/feature/dev`, and set the local `origin/HEAD` pointer to `origin/main`. The GitHub remote still reports `dev` as its default; changing that requires authenticated GitHub CLI access, after which the legacy remote `dev` can be deleted.
+- 2026-10-17 — Phase 0.2 frontend verified locally without backend or Supabase credentials: `npm ci --no-audit --no-fund`, `npm run lint`, `npm run type-check`, `npm run format:check`, `npm test`, `npm run build`, and root `make test` all pass. The implementation and progress record are committed on `feature/dev` and pushed to `origin/feature/dev`.
 - 2026-10-17 — Phase 0.1 was committed on `dev` as `5350b55` (`feat(0.1): add backend health baseline`). Checks passed: `make test` reports 1 passed; Ruff lint and format checks pass; `git check-ignore -v .env` confirms the existing root environment file is ignored. The backend test uses CPython 3.12.14 from `uv`'s managed environment.
 - 2026-10-17 — Phase 0.1 implementation started: initialized `dev`, added reproducibility files, created the FastAPI health endpoint and test, generated the backend lockfile, and verified the existing root `.env` is ignored. The first `uv` lock/check provisioned managed CPython 3.12.14 because `python3.12` was not on `PATH`.
 - 2026-10-17 — Planned Phase 0 in full. No user decision is needed for local sub-phases 0.1–0.4; deployment sub-phase 0.5 needs provider and credential decisions.
