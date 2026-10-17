@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 0 — Foundation and tooling
-- **Next sub-phase:** 0.1 — Repository, backend health, and reproducible Python baseline
-- **Status:** Phase 0 plan written; 0.1 implementation and checks are complete, with the sub-phase commit still pending.
+- **Next sub-phase:** 0.2 — Frontend application skeleton (after the push decision for 0.1)
+- **Status:** Phase 0.1 is complete, checked, and committed locally; waiting for the required push decision before starting 0.2.
 - **Blockers:** Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -12,7 +12,7 @@
 
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
-| 0 | Foundation and tooling | [~] 0.1 implementation complete; commit pending | Commit 0.1, then request push confirmation |
+| 0 | Foundation and tooling | [~] 0.1 complete; awaiting push decision | Ask whether to push `dev`, then plan 0.2 |
 | 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
@@ -29,7 +29,7 @@
 
 **Gate:** A new developer starts both apps from the README alone.
 
-### 0.1 — Repository, backend health, and reproducible Python baseline [ ]
+### 0.1 — Repository, backend health, and reproducible Python baseline [x]
 
 **Goal:** Create the repository baseline and a minimal, independently testable FastAPI service while preserving the required Python 3.12 toolchain and `dev` branch workflow.
 
@@ -42,7 +42,7 @@
 - [x] Pin Python 3.12 and create the backend `pyproject.toml` with FastAPI, Uvicorn, pytest, and Ruff configuration using `uv` and `backend/uv.lock`.
 - [x] Implement `GET /api/v1/health` returning the documented `{status, version}` payload without requiring Supabase credentials.
 - [x] Add a health endpoint test and a meaningful root `make test` entry point for the checks that exist at this stage.
-- [ ] Update this progress record with actual check output, then commit the completed sub-phase on `dev` with a `feat(0.1): ...` message.
+- [x] Update this progress record with actual check output, then commit the completed sub-phase on `dev` with a `feat(0.1): ...` message.
 
 **Files involved:** `PROGRESS.md`, `.gitignore`, `.python-version`, `Makefile`, `backend/pyproject.toml`, `backend/uv.lock`, `backend/app/`, `backend/tests/`, and any minimal package metadata required by the chosen Python toolchain.
 
@@ -223,7 +223,7 @@
 
 ## Log
 
-- 2026-10-17 — Phase 0.1 checks passed: `make test` reports 1 passed; Ruff lint and format checks pass; `git check-ignore -v .env` confirms the existing root environment file is ignored. The backend test uses CPython 3.12.14 from `uv`'s managed environment.
+- 2026-10-17 — Phase 0.1 was committed on `dev` as `5350b55` (`feat(0.1): add backend health baseline`). Checks passed: `make test` reports 1 passed; Ruff lint and format checks pass; `git check-ignore -v .env` confirms the existing root environment file is ignored. The backend test uses CPython 3.12.14 from `uv`'s managed environment.
 - 2026-10-17 — Phase 0.1 implementation started: initialized `dev`, added reproducibility files, created the FastAPI health endpoint and test, generated the backend lockfile, and verified the existing root `.env` is ignored. The first `uv` lock/check provisioned managed CPython 3.12.14 because `python3.12` was not on `PATH`.
 - 2026-10-17 — Planned Phase 0 in full. No user decision is needed for local sub-phases 0.1–0.4; deployment sub-phase 0.5 needs provider and credential decisions.
 - 2026-10-17 — Read `docs/AGENT.md`, `docs/PRD.md`, `docs/PHASES.md`, and `docs/SETUP_ENV_AND_DATABASE.md`; found no application scaffold, root `PROGRESS.md`, or Git repository. Used `docs/PHASES.md` as the lifecycle source because the other phase filenames are absent. An empty `docs/PROGRESS.md` exists, but the root `PROGRESS.md` remains the canonical record required by `AGENT.md`.
