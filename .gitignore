@@ -20,6 +20,7 @@ node_modules/
 out/
 dist/
 coverage/
+*.tsbuildinfo
 
 
 # Generated data and OS files
