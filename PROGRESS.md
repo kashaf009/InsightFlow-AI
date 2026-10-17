@@ -4,15 +4,15 @@
 
 - **Active phase:** Phase 0 — Foundation and tooling
 - **Next sub-phase:** 0.1 — Repository, backend health, and reproducible Python baseline
-- **Status:** Phase 0 plan written; 0.1 is ready to begin.
-- **Blockers:** The repository has no application scaffold or Git history yet. `docs/SETUP_ENV_AND_DATABASE.md` and the filenames referenced as `docs/PHASE.md` / `docs/LIFECYCLE_10_PHASES.md` are not present; the actual lifecycle source is `docs/PHASES.md`. Python 3.12, Node, package managers, and Docker still need to be checked before implementation. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5.
+- **Status:** Phase 0 plan written; 0.1 implementation and checks are complete, with the sub-phase commit still pending.
+- **Blockers:** Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
 ## Overview
 
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
-| 0 | Foundation and tooling | [~] Planned; 0.1 ready | Build the local reproducible baseline |
+| 0 | Foundation and tooling | [~] 0.1 implementation complete; commit pending | Commit 0.1, then request push confirmation |
 | 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
@@ -35,13 +35,13 @@
 
 **Steps:**
 
-- [ ] Verify the available Git, Python, Python package manager, Node, npm, and Docker runtimes; record any missing Python 3.12 prerequisite without silently installing globally.
-- [ ] Initialize Git locally if needed, create/switch to `dev`, and preserve the supplied project documentation.
-- [ ] Create the required `frontend/`, `backend/`, and `supabase/` application directories plus the backend package and test directories.
-- [ ] Add a root `.gitignore` covering `.env*` with tracked-example exceptions, Node/Python dependencies and caches, build output, and `*.parquet` test output; verify the existing root `.env` cannot be staged.
-- [ ] Pin Python 3.12 and create the backend `pyproject.toml` with FastAPI, Uvicorn, pytest, and Ruff configuration using the project package manager and lockfile.
-- [ ] Implement `GET /api/v1/health` returning the documented `{status, version}` payload without requiring Supabase credentials.
-- [ ] Add a health endpoint test and a meaningful root `make test` entry point for the checks that exist at this stage.
+- [x] Verify the available Git, Python, Python package manager, Node, npm, and Docker runtimes; record the missing system `python3.12` command and use the project-local `uv` managed CPython 3.12.14 environment.
+- [x] Initialize Git locally, create/switch to `dev`, and preserve the supplied project documentation.
+- [x] Create the required `frontend/`, `backend/`, and `supabase/` application directories plus the backend package and test directories.
+- [x] Add a root `.gitignore` covering `.env*` with tracked-example exceptions, Node/Python dependencies and caches, build output, and `*.parquet` test output; verify the existing root `.env` cannot be staged.
+- [x] Pin Python 3.12 and create the backend `pyproject.toml` with FastAPI, Uvicorn, pytest, and Ruff configuration using `uv` and `backend/uv.lock`.
+- [x] Implement `GET /api/v1/health` returning the documented `{status, version}` payload without requiring Supabase credentials.
+- [x] Add a health endpoint test and a meaningful root `make test` entry point for the checks that exist at this stage.
 - [ ] Update this progress record with actual check output, then commit the completed sub-phase on `dev` with a `feat(0.1): ...` message.
 
 **Files involved:** `PROGRESS.md`, `.gitignore`, `.python-version`, `Makefile`, `backend/pyproject.toml`, `backend/uv.lock`, `backend/app/`, `backend/tests/`, and any minimal package metadata required by the chosen Python toolchain.
@@ -54,7 +54,7 @@
 - The backend test passes through `make test` (or the sub-phase is marked blocked if the pinned runtime is unavailable).
 - No endpoint exposes credentials, stack traces, or absolute machine paths.
 
-**Tests/checks:** `git branch --show-current`, `git status`, `git check-ignore .env`, backend pytest through `make test`, and Ruff checks where the configured runtime supports them.
+**Tests/checks:** `git branch --show-current`, `git status`, `git check-ignore .env`, backend pytest through `make test`, `uv run --locked --offline ruff check app tests`, and `uv run --locked --offline ruff format --check app tests`.
 
 **Risks:** Python 3.12 may not be installed; dependency installation may need network access. The health-only app must not grow Supabase behavior ahead of Phase 1.
 
@@ -223,5 +223,7 @@
 
 ## Log
 
-- 2026-10-17 — Read `docs/AGENT.md`, `docs/PRD.md`, and `docs/PHASES.md`; found no application scaffold, `PROGRESS.md`, Git repository, or referenced setup guide. Used `docs/PHASES.md` as the lifecycle source because the other phase filenames are absent.
+- 2026-10-17 — Phase 0.1 checks passed: `make test` reports 1 passed; Ruff lint and format checks pass; `git check-ignore -v .env` confirms the existing root environment file is ignored. The backend test uses CPython 3.12.14 from `uv`'s managed environment.
+- 2026-10-17 — Phase 0.1 implementation started: initialized `dev`, added reproducibility files, created the FastAPI health endpoint and test, generated the backend lockfile, and verified the existing root `.env` is ignored. The first `uv` lock/check provisioned managed CPython 3.12.14 because `python3.12` was not on `PATH`.
 - 2026-10-17 — Planned Phase 0 in full. No user decision is needed for local sub-phases 0.1–0.4; deployment sub-phase 0.5 needs provider and credential decisions.
+- 2026-10-17 — Read `docs/AGENT.md`, `docs/PRD.md`, `docs/PHASES.md`, and `docs/SETUP_ENV_AND_DATABASE.md`; found no application scaffold, root `PROGRESS.md`, or Git repository. Used `docs/PHASES.md` as the lifecycle source because the other phase filenames are absent. An empty `docs/PROGRESS.md` exists, but the root `PROGRESS.md` remains the canonical record required by `AGENT.md`.
