@@ -3,16 +3,16 @@
 ## Current focus
 
 - **Active phase:** Phase 0 — Foundation and tooling
-- **Next sub-phase:** 0.2 — Frontend application skeleton (after the push decision for 0.1)
-- **Status:** Phase 0.1 is complete, checked, and committed locally; waiting for the required push decision before starting 0.2.
-- **Blockers:** Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
+- **Next sub-phase:** 0.3 — Local workflow, environment templates, Docker, and documentation (after the push decision for 0.2)
+- **Status:** Phase 0.2 is complete, checked, and committed locally; waiting for explicit approval before pushing `dev` to `origin/dev`.
+- **Blockers:** GitHub CLI is not installed, so the GitHub default branch cannot be changed from this workspace yet. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
 ## Overview
 
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
-| 0 | Foundation and tooling | [~] 0.1 complete; awaiting push decision | Ask whether to push `dev`, then plan 0.2 |
+| 0 | Foundation and tooling | [~] 0.2 complete locally; awaiting push approval | Ask whether to push `dev`, then plan 0.3 |
 | 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
@@ -60,18 +60,18 @@
 
 **Needed from the user:** Nothing for the local baseline. Do not provide secrets in chat.
 
-### 0.2 — Frontend application skeleton [ ]
+### 0.2 — Frontend application skeleton [x]
 
 **Goal:** Add the Next.js App Router frontend with TypeScript, Tailwind CSS, ESLint, Prettier, Vitest, and a minimal accessible landing page that runs without backend or Supabase credentials.
 
 **Steps:**
 
-- [ ] Verify and pin a supported Node.js LTS version in `.nvmrc`.
-- [ ] Add the Next.js app using the repository's selected stack; commit the npm lockfile and avoid generated secrets.
-- [ ] Configure Tailwind CSS, ESLint, Prettier, and Vitest with scripts for lint, type-check, formatting, and tests.
-- [ ] Add a minimal page that identifies the app and the backend health contract without pretending authentication exists.
-- [ ] Add a frontend test and run frontend checks plus `make test`.
-- [ ] Update `PROGRESS.md` and commit the sub-phase on `dev`.
+- [x] Verify and pin a supported Node.js LTS version in `.nvmrc`.
+- [x] Add the Next.js app using the repository's selected stack; generate the npm lockfile and avoid generated secrets.
+- [x] Configure Tailwind CSS, ESLint, Prettier, and Vitest with scripts for lint, type-check, formatting, and tests.
+- [x] Add a minimal page that identifies the app and the backend health contract without pretending authentication exists.
+- [x] Add a frontend test and run frontend checks plus `make test`.
+- [x] Update `PROGRESS.md` and commit the sub-phase locally on `dev`; wait for explicit approval before pushing to `origin/dev`.
 
 **Files involved:** `.nvmrc`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/tsconfig.json`, `frontend/next.config.*`, `frontend/src/`, and frontend tool configuration.
 
@@ -223,6 +223,7 @@
 
 ## Log
 
+- 2026-10-17 — Phase 0.2 frontend verified locally without backend or Supabase credentials: `npm ci --no-audit --no-fund`, `npm run lint`, `npm run type-check`, `npm run format:check`, `npm test`, `npm run build`, and root `make test` all pass. The implementation and progress record are now committed locally; push approval remains pending.
 - 2026-10-17 — Phase 0.1 was committed on `dev` as `5350b55` (`feat(0.1): add backend health baseline`). Checks passed: `make test` reports 1 passed; Ruff lint and format checks pass; `git check-ignore -v .env` confirms the existing root environment file is ignored. The backend test uses CPython 3.12.14 from `uv`'s managed environment.
 - 2026-10-17 — Phase 0.1 implementation started: initialized `dev`, added reproducibility files, created the FastAPI health endpoint and test, generated the backend lockfile, and verified the existing root `.env` is ignored. The first `uv` lock/check provisioned managed CPython 3.12.14 because `python3.12` was not on `PATH`.
 - 2026-10-17 — Planned Phase 0 in full. No user decision is needed for local sub-phases 0.1–0.4; deployment sub-phase 0.5 needs provider and credential decisions.

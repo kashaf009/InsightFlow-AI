@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: #f4f3ed;
+  color: #142019;
+  font-family: var(--font-sans), Arial, sans-serif;
+}
+
+::selection {
+  background: #bce2c7;
+  color: #142019;
+}
+
+.grid-texture {
+  background-image:
+    linear-gradient(rgba(71, 113, 91, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(71, 113, 91, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.eyebrow {
+  letter-spacing: 0.18em;
+}
