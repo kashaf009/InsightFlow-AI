@@ -1,0 +1,227 @@
+# Project progress
+
+## Current focus
+
+- **Active phase:** Phase 0 — Foundation and tooling
+- **Next sub-phase:** 0.1 — Repository, backend health, and reproducible Python baseline
+- **Status:** Phase 0 plan written; 0.1 is ready to begin.
+- **Blockers:** The repository has no application scaffold or Git history yet. `docs/SETUP_ENV_AND_DATABASE.md` and the filenames referenced as `docs/PHASE.md` / `docs/LIFECYCLE_10_PHASES.md` are not present; the actual lifecycle source is `docs/PHASES.md`. Python 3.12, Node, package managers, and Docker still need to be checked before implementation. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5.
+- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
+
+## Overview
+
+| Phase | Scope | Status | Next action |
+|---|---|---|---|
+| 0 | Foundation and tooling | [~] Planned; 0.1 ready | Build the local reproducible baseline |
+| 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
+| 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
+| 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
+| 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
+| 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
+| 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
+| 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
+| 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
+| 9 | Security, resilience, deployment and launch | [ ] Not started | Start after Phase 8 gate passes |
+
+## Phase 0 — Foundation and tooling
+
+**Goal:** Establish a reproducible monorepo with a runnable Next.js frontend, a runnable FastAPI backend, a tested health endpoint, local documentation, CI, and deployment-ready hello-world applications without introducing secrets.
+
+**Gate:** A new developer starts both apps from the README alone.
+
+### 0.1 — Repository, backend health, and reproducible Python baseline [ ]
+
+**Goal:** Create the repository baseline and a minimal, independently testable FastAPI service while preserving the required Python 3.12 toolchain and `dev` branch workflow.
+
+**Steps:**
+
+- [ ] Verify the available Git, Python, Python package manager, Node, npm, and Docker runtimes; record any missing Python 3.12 prerequisite without silently installing globally.
+- [ ] Initialize Git locally if needed, create/switch to `dev`, and preserve the supplied project documentation.
+- [ ] Create the required `frontend/`, `backend/`, and `supabase/` application directories plus the backend package and test directories.
+- [ ] Add a root `.gitignore` covering `.env*` with tracked-example exceptions, Node/Python dependencies and caches, build output, and `*.parquet` test output; verify the existing root `.env` cannot be staged.
+- [ ] Pin Python 3.12 and create the backend `pyproject.toml` with FastAPI, Uvicorn, pytest, and Ruff configuration using the project package manager and lockfile.
+- [ ] Implement `GET /api/v1/health` returning the documented `{status, version}` payload without requiring Supabase credentials.
+- [ ] Add a health endpoint test and a meaningful root `make test` entry point for the checks that exist at this stage.
+- [ ] Update this progress record with actual check output, then commit the completed sub-phase on `dev` with a `feat(0.1): ...` message.
+
+**Files involved:** `PROGRESS.md`, `.gitignore`, `.python-version`, `Makefile`, `backend/pyproject.toml`, `backend/uv.lock`, `backend/app/`, `backend/tests/`, and any minimal package metadata required by the chosen Python toolchain.
+
+**Acceptance criteria:**
+
+- The working branch is `dev` and only intended, non-secret files are tracked.
+- Python 3.12 is explicitly pinned; if unavailable locally, the gap is recorded and no false pass is claimed.
+- `GET /api/v1/health` returns HTTP 200 and a stable status/version response.
+- The backend test passes through `make test` (or the sub-phase is marked blocked if the pinned runtime is unavailable).
+- No endpoint exposes credentials, stack traces, or absolute machine paths.
+
+**Tests/checks:** `git branch --show-current`, `git status`, `git check-ignore .env`, backend pytest through `make test`, and Ruff checks where the configured runtime supports them.
+
+**Risks:** Python 3.12 may not be installed; dependency installation may need network access. The health-only app must not grow Supabase behavior ahead of Phase 1.
+
+**Needed from the user:** Nothing for the local baseline. Do not provide secrets in chat.
+
+### 0.2 — Frontend application skeleton [ ]
+
+**Goal:** Add the Next.js App Router frontend with TypeScript, Tailwind CSS, ESLint, Prettier, Vitest, and a minimal accessible landing page that runs without backend or Supabase credentials.
+
+**Steps:**
+
+- [ ] Verify and pin a supported Node.js LTS version in `.nvmrc`.
+- [ ] Add the Next.js app using the repository's selected stack; commit the npm lockfile and avoid generated secrets.
+- [ ] Configure Tailwind CSS, ESLint, Prettier, and Vitest with scripts for lint, type-check, formatting, and tests.
+- [ ] Add a minimal page that identifies the app and the backend health contract without pretending authentication exists.
+- [ ] Add a frontend test and run frontend checks plus `make test`.
+- [ ] Update `PROGRESS.md` and commit the sub-phase on `dev`.
+
+**Files involved:** `.nvmrc`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/tsconfig.json`, `frontend/next.config.*`, `frontend/src/`, and frontend tool configuration.
+
+**Acceptance criteria:** The frontend installs from its lockfile, starts locally, type-checks, lints, and has at least one passing test; no Supabase service-role or LLM key reaches the browser bundle.
+
+**Tests/checks:** frontend install, lint, type-check, Vitest, and `make test`.
+
+**Risks:** Scaffolding defaults may add unwanted dependencies or conflict with the existing stack; keep only the documented tools.
+
+**Needed from the user:** Nothing for local work.
+
+### 0.3 — Local workflow, environment templates, Docker, and documentation [ ]
+
+**Goal:** Make local setup reproducible from the README and provide the required project-local commands and container build path.
+
+**Steps:**
+
+- [ ] Add `backend/.env.example` and `frontend/.env.example` with placeholder names only and no real values.
+- [ ] Complete the root `Makefile` with `setup`, `test`, `lint`, `format`, `run`, `docker-build`, and `docker-run` commands whose behavior matches the actual files.
+- [ ] Add a Dockerfile that installs the required system/runtime dependencies and can build and run the project without absolute paths or secrets.
+- [ ] Write the README with exact setup, run, test, Docker, and deploy-preparation steps, including known local prerequisites.
+- [ ] Create `docs/DECISIONS.md` for Phase 0 limits, hosting choices or open choices, chart library, and the credential-free local mode.
+- [ ] Run the documented commands from a clean local state, fix failures, update `PROGRESS.md`, and commit.
+
+**Files involved:** `README.md`, `Makefile`, `Dockerfile`, `backend/.env.example`, `frontend/.env.example`, `docs/DECISIONS.md`, and relevant app configuration.
+
+**Acceptance criteria:** A new developer can follow README commands to install, run, test, and build the local apps; all environment examples are safe placeholders; Docker does not depend on this machine's absolute paths.
+
+**Tests/checks:** `make setup`, `make test`, `make lint`, `make format` in check mode if configured, `make docker-build`, and a bounded local smoke run.
+
+**Risks:** A single container for two apps may be less useful than separate targets; document the chosen approach rather than hiding a limitation.
+
+**Needed from the user:** A hosting preference can be supplied later; it is not needed to complete local setup.
+
+### 0.4 — Continuous integration [ ]
+
+**Goal:** Run the same frontend and backend quality gates in CI on a clean checkout.
+
+**Steps:**
+
+- [ ] Add a GitHub Actions workflow for backend lint/tests and frontend lint/type-check/tests using pinned or lockfile-resolved dependencies.
+- [ ] Ensure CI does not require Supabase, hosted services, or private credentials for Phase 0 checks.
+- [ ] Validate workflow syntax and reproduce its commands locally.
+- [ ] Update `PROGRESS.md` and commit.
+
+**Files involved:** `.github/workflows/ci.yml`, lockfiles, `Makefile`, and tool configuration.
+
+**Acceptance criteria:** CI checks are deterministic, secret-free, and cover both apps; the workflow is green when run in the repository's supported environment.
+
+**Tests/checks:** exact CI commands locally, YAML/configuration validation, and `make test`.
+
+**Risks:** Hosted CI cannot be verified until a remote repository is connected; record that as an evidence gap rather than claiming a run.
+
+**Needed from the user:** Repository access or a remote URL only if hosted CI execution is required.
+
+### 0.5 — Hello-world deployment and CORS configuration [ ]
+
+**Goal:** Deploy the two Phase 0 applications and prove the health check and frontend-to-backend origin configuration without exposing secrets.
+
+**Steps:**
+
+- [ ] Confirm the hosting providers, domains/origins, deployment regions, and cost-free/local-test constraints with the user.
+- [ ] Configure hosted environment variables using the providers' secret stores, never tracked files.
+- [ ] Deploy the frontend and backend hello-world applications.
+- [ ] Configure and test production CORS for the real frontend origin and verify `/api/v1/health` remotely.
+- [ ] Record URLs, non-secret configuration, and evidence in the README/`PROGRESS.md`; commit the documentation update.
+
+**Files involved:** `README.md`, `docs/DECISIONS.md`, backend CORS/configuration, deployment configuration, and `PROGRESS.md`.
+
+**Acceptance criteria:** Both apps are reachable at documented URLs, the remote health check works, CORS allows only the intended frontend origin, and no secret appears in Git, logs, or bundles.
+
+**Tests/checks:** provider build/deploy checks, remote health request, browser smoke test, and secret/configuration audit.
+
+**Risks:** This sub-phase changes remote systems and may incur cost; it remains blocked until the user explicitly chooses providers and authorizes the work.
+
+**Needed from the user:** Hosting provider(s), remote repository/CI target if applicable, and credentials placed in local/provider secret stores. Never paste credentials into chat.
+
+## Phase 1 — Database, auth and project CRUD
+
+**Goal:** Establish Supabase schema, authentication, ownership enforcement, project CRUD, error envelopes, and retention/deletion decisions.
+
+**Gate:** User A cannot read, update, or delete user B's project (automated test).
+
+**Planned sub-phases:** 1.1 schema/RLS migration; 1.2 JWT verification and request/error middleware; 1.3 ownership and project CRUD API; 1.4 frontend sign-in and Projects page; 1.5 retention/deletion decisions and authorization integration gate.
+
+## Phase 2 — Upload, validation and storage
+
+**Goal:** Import hardened CSV/Excel files into immutable raw storage and tracked dataset versions.
+
+**Gate:** Valid files import without data loss; invalid files give clear errors.
+
+**Planned sub-phases:** 2.1 upload contracts and file hardening; 2.2 private storage and raw dataset persistence; 2.3 Parquet conversion and background runs; 2.4 upload UI and polling; 2.5 invalid-input test matrix.
+
+## Phase 3 — Profiling and data-quality report
+
+**Goal:** Persist deterministic schema, quality, anomaly, and preview results and expose them in the UI.
+
+**Gate:** Profile numbers match manually verified fixtures; nothing is fabricated.
+
+**Planned sub-phases:** 3.1 profile service; 3.2 persisted profile/preview API; 3.3 quality report UI; 3.4 fixture and integration coverage.
+
+## Phase 4 — Column mapping, cleaning and validation
+
+**Goal:** Confirm canonical mappings and provide preview-then-apply, audited, versioned cleaning with validation.
+
+**Gate:** The raw file is unchanged and the user can inspect exactly what changed.
+
+**Planned sub-phases:** 4.1 mapping suggestions and confirmation; 4.2 deterministic cleaning functions; 4.3 preview/approval/apply API; 4.4 versioning and audit log; 4.5 validation and cleaning UI.
+
+## Phase 5 — Deterministic analytics and KPI library
+
+**Goal:** Implement documented, versioned, deterministic sales KPIs, comparisons, grouping, contribution, and the non-LLM metrics endpoint.
+
+**Gate:** Every KPI has a documented formula and passing tests.
+
+**Planned sub-phases:** 5.1 KPI definitions/fixtures; 5.2 KPI service; 5.3 period/group/contribution analytics; 5.4 persisted typed metrics API; 5.5 edge-case verification.
+
+## Phase 6 — Dashboards, reports and exports
+
+**Goal:** Render validated persisted results, save/reload dashboards, show report placeholders, and produce formula-safe exports.
+
+**Gate:** A reloaded dashboard shows values identical to the analytics API output.
+
+**Planned sub-phases:** 6.1 dashboard schema/validator; 6.2 dashboard UI/data tables; 6.3 saved dashboards and reports; 6.4 exports/signed URLs; 6.5 accessibility and checkpoint verification.
+
+## Phase 7 — Agent orchestration and natural-language analysis
+
+**Goal:** Add a bounded, schema-validated, registered-tool orchestrator that coordinates deterministic analytics without applying cleaning.
+
+**Gate:** Supported questions call the right tools, reported values equal deterministic results, and missing data is admitted.
+
+**Planned sub-phases:** 7.1 plan/tool schemas; 7.2 registry and authorization; 7.3 orchestrator and budgets; 7.4 context policy/events; 7.5 analysis workspace and evaluation gate.
+
+## Phase 8 — Recommendations and evaluation
+
+**Goal:** Produce evidence-linked recommendations and a deterministic evaluation suite with no unsupported causal claims.
+
+**Gate:** Every recommendation traces to results, states limitations, and invents no causes or impacts.
+
+**Planned sub-phases:** 8.1 recommendation schema; 8.2 evidence/limitation enforcement; 8.3 fixed evaluation datasets; 8.4 mocked-LLM CI evaluations; 8.5 manual review and refinement.
+
+## Phase 9 — Security, resilience, deployment and launch
+
+**Goal:** Harden secrets, authorization, storage, limits, retention, observability, deployment, backups, and end-to-end workflow.
+
+**Gate:** A user completes the full workflow in production, unauthorized access is blocked, and failures surface safely.
+
+**Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
+
+## Log
+
+- 2026-10-17 — Read `docs/AGENT.md`, `docs/PRD.md`, and `docs/PHASES.md`; found no application scaffold, `PROGRESS.md`, Git repository, or referenced setup guide. Used `docs/PHASES.md` as the lifecycle source because the other phase filenames are absent.
+- 2026-10-17 — Planned Phase 0 in full. No user decision is needed for local sub-phases 0.1–0.4; deployment sub-phase 0.5 needs provider and credential decisions.
