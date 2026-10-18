@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 0 — Foundation and tooling
-- **Next sub-phase:** 0.3 — Local workflow, environment templates, Docker, and documentation
-- **Status:** Phase 0.2 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 0.4 — Continuous integration
+- **Status:** Phase 0.3 is complete locally on `feature/dev`; Phase 0.2 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -12,7 +12,7 @@
 
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
-| 0 | Foundation and tooling | [~] 0.2 complete on `feature/dev`; branch cleanup pending | Set GitHub default to `main`, remove legacy `dev`, then plan 0.3 |
+| 0 | Foundation and tooling | [~] 0.3 complete on `feature/dev`; branch cleanup pending | Plan 0.4 CI |
 | 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
@@ -83,26 +83,26 @@
 
 **Needed from the user:** Nothing for local work.
 
-### 0.3 — Local workflow, environment templates, Docker, and documentation [ ]
+### 0.3 — Local workflow, environment templates, Docker, and documentation [x]
 
 **Goal:** Make local setup reproducible from the README and provide the required project-local commands and container build path.
 
 **Steps:**
 
-- [ ] Add `backend/.env.example` and `frontend/.env.example` with placeholder names only and no real values.
-- [ ] Complete the root `Makefile` with `setup`, `test`, `lint`, `format`, `run`, `docker-build`, and `docker-run` commands whose behavior matches the actual files.
-- [ ] Add a Dockerfile that installs the required system/runtime dependencies and can build and run the project without absolute paths or secrets.
-- [ ] Write the README with exact setup, run, test, Docker, and deploy-preparation steps, including known local prerequisites.
-- [ ] Create `docs/DECISIONS.md` for Phase 0 limits, hosting choices or open choices, chart library, and the credential-free local mode.
-- [ ] Run the documented commands from a clean local state, fix failures, update `PROGRESS.md`, and commit.
+- [x] Add `backend/.env.example` and `frontend/.env.example` with placeholder names only and no real values.
+- [x] Complete the root `Makefile` with `setup`, `test`, `lint`, `format`, `run`, `docker-build`, and `docker-run` commands whose behavior matches the actual files.
+- [x] Add a Dockerfile that installs the required system/runtime dependencies and can build and run the project without absolute paths or secrets.
+- [x] Write the README with exact setup, run, test, Docker, and deploy-preparation steps, including known local prerequisites.
+- [x] Create `docs/DECISIONS.md` for Phase 0 limits, hosting choices or open choices, chart library, and the credential-free local mode.
+- [x] Run the documented commands from a clean local state, fix failures, update `PROGRESS.md`, and commit.
 
-**Files involved:** `README.md`, `Makefile`, `Dockerfile`, `backend/.env.example`, `frontend/.env.example`, `docs/DECISIONS.md`, and relevant app configuration.
+**Files involved:** `README.md`, `.dockerignore`, `Makefile`, `Dockerfile`, `docker-start.sh`, `backend/Makefile`, `backend/.env.example`, `frontend/.env.example`, `frontend/next.config.ts`, `docs/DECISIONS.md`, and relevant app configuration.
 
 **Acceptance criteria:** A new developer can follow README commands to install, run, test, and build the local apps; all environment examples are safe placeholders; Docker does not depend on this machine's absolute paths.
 
 **Tests/checks:** `make setup`, `make test`, `make lint`, `make format` in check mode if configured, `make docker-build`, and a bounded local smoke run.
 
-**Risks:** A single container for two apps may be less useful than separate targets; document the chosen approach rather than hiding a limitation.
+**Risks:** The Docker image intentionally runs the backend only; the frontend remains a separate Node.js service and this boundary is documented.
 
 **Needed from the user:** A hosting preference can be supplied later; it is not needed to complete local setup.
 
@@ -223,6 +223,7 @@
 
 ## Log
 
+- 2026-10-18 — Completed Phase 0.3 locally on `feature/dev`: added safe environment templates, reproducible Make targets, a backend Docker image, README setup/run/test/deploy-preparation instructions, Docker context exclusions, and Phase 0 decisions. Verified `make setup`, `make test`, `npm run build --prefix frontend`, `make docker-build`, a container health smoke test, and a local `curl` health smoke test. `make test` passes with one existing Starlette deprecation warning.
 - 2026-10-17 — Renamed the development branch from `dev` to `feature/dev`, pushed `origin/feature/dev`, and set the local `origin/HEAD` pointer to `origin/main`. The GitHub remote still reports `dev` as its default; changing that requires authenticated GitHub CLI access, after which the legacy remote `dev` can be deleted.
 - 2026-10-17 — Phase 0.2 frontend verified locally without backend or Supabase credentials: `npm ci --no-audit --no-fund`, `npm run lint`, `npm run type-check`, `npm run format:check`, `npm test`, `npm run build`, and root `make test` all pass. The implementation and progress record are committed on `feature/dev` and pushed to `origin/feature/dev`.
 - 2026-10-17 — Phase 0.1 was committed on `dev` as `5350b55` (`feat(0.1): add backend health baseline`). Checks passed: `make test` reports 1 passed; Ruff lint and format checks pass; `git check-ignore -v .env` confirms the existing root environment file is ignored. The backend test uses CPython 3.12.14 from `uv`'s managed environment.
