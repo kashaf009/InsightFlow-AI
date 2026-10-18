@@ -17,6 +17,7 @@ TEST_SECRET = "phase-1-test-secret-that-is-long-enough"
 def auth_client() -> Iterator[TestClient]:
     application: FastAPI = create_app()
     application.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None,
         supabase_jwt_secret=TEST_SECRET,
         supabase_jwt_audience="authenticated",
     )

@@ -122,7 +122,15 @@ PROGRESS.md     Canonical implementation progress record
 
 ## Current scope
 
-The health route is public by design. All product data routes will require
-Supabase JWT verification and ownership checks when Phase 1 begins. The
-application will not let an LLM invent metric values or execute arbitrary code;
-those rules are defined in the PRD and guide all later phases.
+The health route is public by design. Project routes now require Supabase JWT
+verification and ownership checks. The application will not let an LLM invent
+metric values or execute arbitrary code; those rules are defined in the PRD and
+guide all later phases.
+
+## Data retention and deletion
+
+MVP data remains stored until the user deletes the project or dataset. Project
+deletion is owner-only and cascades dependent metadata through the database
+foreign keys; another user's project is returned as not found. Export links are
+short-lived, using the configured signed-URL TTL. Supabase platform backups may
+have their own retention period.

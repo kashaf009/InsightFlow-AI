@@ -30,6 +30,7 @@ def project_client() -> Iterator[TestClient]:
     session = Session(engine)
     application = create_app()
     application.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None,
         supabase_jwt_secret=TEST_SECRET,
         supabase_jwt_audience="authenticated",
     )

@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 1 — Database, auth and project CRUD
-- **Next sub-phase:** 1.4 — Frontend sign-in and Projects page (live verification pending)
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.4 implementation is complete locally on `feature/dev`; live Supabase sign-in/project verification is still pending. Phase 1.3 is pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 1.5 — Retention, deletion decisions, and authorization gate
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.5 is in progress on `feature/dev`; retention and local authorization checks are complete, while the live two-user Supabase gate remains pending. Phase 1.3 is pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -13,7 +13,7 @@
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
-| 1 | Database, auth and project CRUD | [~] 1.4 implementation complete; live verification pending | Add public key and verify sign-in/project flow |
+| 1 | Database, auth and project CRUD | [~] 1.5 in progress; live authorization gate pending | Finish retention and two-user gate |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
@@ -245,16 +245,16 @@
 
 **Needed from the user:** Supabase public URL/anon key in an untracked frontend environment file for live sign-in testing.
 
-### 1.5 — Retention, deletion decisions, and authorization gate [ ]
+### 1.5 — Retention, deletion decisions, and authorization gate [~]
 
 **Goal:** Make retention/deletion behavior explicit and prove cross-user isolation across the Phase 1 routes.
 
 **Steps:**
 
-- [ ] Record retention periods and deletion semantics in `docs/DECISIONS.md`.
-- [ ] Verify project deletion removes dependent metadata according to the migration and does not leave accessible files.
-- [ ] Run the two-user authorization matrix for read, update, and delete behavior.
-- [ ] Run the complete Phase 1 gate and update the README/setup instructions.
+- [x] Record retention periods and deletion semantics in `docs/DECISIONS.md`.
+- [~] Verify project deletion removes dependent metadata according to the migration and does not leave accessible files.
+- [~] Run the two-user authorization matrix for read, update, and delete behavior.
+- [~] Run the complete Phase 1 gate and update the README/setup instructions.
 - [ ] Mark Phase 1 complete only after all checks pass and the work is committed.
 
 **Files involved:** `docs/DECISIONS.md`, `README.md`, backend integration tests, migration files, and `PROGRESS.md`.
@@ -263,7 +263,7 @@
 
 **Tests/checks:** Full `make test`, migration verification, two-user authorization tests, and a protected-route smoke test.
 
-**Risks:** Remote storage deletion and live auth require a Supabase project; mark those checks blocked rather than claiming them passed.
+**Risks:** Cloud schema constraints are verified, but storage-object deletion cannot be exercised before the upload/storage phase exists. Live two-user sign-in and project CRUD still require manual Supabase user testing.
 
 **Needed from the user:** A Supabase project and test accounts only for live integration and end-to-end verification.
 
@@ -333,6 +333,7 @@
 
 ## Log
 
+- 2026-10-18 — Advanced Phase 1.5 locally: documented retention/deletion policy, updated migration static cascade checks, and verified the cloud schema without exposing credentials (`app_tables=9`, `rls_tables=9`, `private_buckets=3`, `cascade_foreign_keys=12`). `make test` passes with 13 backend tests and 3 frontend tests. Live two-user browser/API verification remains pending.
 - 2026-10-18 — Fixed the reported frontend-to-API CORS failure: added exact-origin FastAPI CORS middleware for `http://localhost:3000`, allowed authenticated project methods/headers, and added preflight regression tests. A live `OPTIONS /api/v1/projects` smoke request now returns `200` with `Access-Control-Allow-Origin`.
 - 2026-10-18 — Completed the Phase 1.4 frontend implementation locally: added browser-safe Supabase auth, sign-in/loading/error/session-expired states, project list/create/delete UI, authenticated API client, and frontend tests. Fixed production `next start` failure caused by the old standalone output setting by removing it. `npm run build --prefix frontend`, `npm run start --prefix frontend -- -p 3101` smoke test, and `make test` pass. Live Supabase UI verification remains pending until the public anon/publishable key is present in `frontend/.env.local`.
 - 2026-10-18 — Completed Phase 1.3 locally on `feature/dev`: added SQLAlchemy/psycopg database configuration, project repository/model/schema layers, authenticated project CRUD endpoints, and isolated two-user ownership tests. `make test` passes with 11 backend tests and 1 frontend test; the existing Starlette deprecation warning remains.
