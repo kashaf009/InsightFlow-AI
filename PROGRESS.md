@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 1 — Database, auth and project CRUD
-- **Next sub-phase:** 1.2 — JWT verification and request/error middleware
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.1 is complete locally on `feature/dev`; Phase 0.4 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 1.3 — Ownership and project CRUD API
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.2 is complete locally on `feature/dev`; Phase 1.1 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -13,7 +13,7 @@
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
-| 1 | Database, auth and project CRUD | [~] 1.1 complete on `feature/dev` | Start JWT/error middleware 1.2 |
+| 1 | Database, auth and project CRUD | [~] 1.2 complete on `feature/dev` | Implement ownership and project CRUD 1.3 |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
@@ -179,25 +179,25 @@
 
 **Needed from the user:** Nothing for the local migration. A Supabase project and explicit authorization are needed before applying it remotely.
 
-### 1.2 — JWT verification and request/error middleware [ ]
+### 1.2 — JWT verification and request/error middleware [x]
 
 **Goal:** Add server-side configuration, request IDs, stable error envelopes, and Supabase JWT verification for protected FastAPI routes without exposing secrets.
 
 **Steps:**
 
-- [ ] Add settings loading with safe defaults for the public health route and required protected-route configuration.
-- [ ] Implement JWT signature, expiry, audience, and algorithm validation using JWKS or the configured legacy secret.
-- [ ] Add reusable current-user and request-ID dependencies/middleware.
-- [ ] Return `{error: {code, message, next_step, request_id}}` for authentication and validation failures without stack traces.
-- [ ] Add unit tests for missing, expired, malformed, wrong-audience, and valid mocked tokens.
+- [x] Add settings loading with safe defaults for the public health route and required protected-route configuration.
+- [x] Implement JWT signature, expiry, audience, and algorithm validation using JWKS or the configured legacy secret.
+- [x] Add reusable current-user and request-ID dependencies/middleware.
+- [x] Return `{error: {code, message, next_step, request_id}}` for authentication and validation failures without stack traces.
+- [x] Add unit tests for missing, expired, malformed, wrong-audience, and valid mocked tokens.
 
-**Files involved:** `backend/app/core/`, `backend/app/api/`, `backend/tests/`, `.env.example` files, and `PROGRESS.md`.
+**Files involved:** `backend/app/config/`, `backend/app/middlewares/`, `backend/app/api/endpoints/`, `backend/app/core/`, `backend/tests/`, `backend/.env.example`, `backend/pyproject.toml`, `backend/uv.lock`, and `PROGRESS.md`.
 
 **Acceptance criteria:** Protected routes reject unauthenticated or invalid tokens with a stable 401 envelope; valid claims expose only the authenticated user ID; health remains public.
 
 **Tests/checks:** Backend unit tests, Ruff, format checks, and `make test`.
 
-**Risks:** Real Supabase signing configuration cannot be tested without a project; use deterministic local key fixtures and record the integration gap.
+**Risks:** The local suite uses deterministic HS256 fixtures; live Supabase session-token verification still needs an authenticated integration test and must not be claimed from the local fixtures.
 
 **Needed from the user:** No secret in chat; a local untracked `.env` is needed only for live Supabase verification.
 
@@ -333,6 +333,7 @@
 
 ## Log
 
+- 2026-10-18 — Completed Phase 1.2 locally on `feature/dev`: reorganized backend modules into `app/config`, `app/middlewares`, and `app/api/endpoints` (conventional `middlewares` spelling), added settings/JWT dependencies, and preserved request-ID/error/auth behavior. `make test` passes with 8 backend tests and 1 frontend test; the existing Starlette deprecation warning remains.
 - 2026-10-18 — Applied `0001_initial_schema.sql` to the user's Supabase project through the session-pooler database URL and verified 9 application tables, 9 RLS-enabled tables, and 3 private storage buckets remotely. The database URL remains untracked in `backend/.env`.
 - 2026-10-18 — Completed Phase 0.4 locally on `feature/dev`: added `.github/workflows/ci.yml` with pinned Python/Node/uv runtimes, lockfile-backed dependency setup, frontend/backend quality gates, no credentials, and concurrency cancellation. Reproduced `make setup` and `make test`; YAML parsed successfully and Prettier accepted the workflow. `actionlint` is not installed locally, so hosted GitHub execution remains unverified. Deployment sub-phase 0.5 is deferred at the user's request.
 - 2026-10-18 — Completed Phase 0.3 locally on `feature/dev`: added safe environment templates, reproducible Make targets, a backend Docker image, README setup/run/test/deploy-preparation instructions, Docker context exclusions, and Phase 0 decisions. Verified `make setup`, `make test`, `npm run build --prefix frontend`, `make docker-build`, a container health smoke test, and a local `curl` health smoke test. `make test` passes with one existing Starlette deprecation warning.

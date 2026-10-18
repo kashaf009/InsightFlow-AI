@@ -1,26 +1,35 @@
 """FastAPI application entry point."""
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 
-APP_VERSION = "0.1.0"
-
-
-class HealthResponse(BaseModel):
-    """Public response for the service health endpoint."""
-
-    status: str
-    version: str
-
-
-app = FastAPI(
-    title="InsightFlow AI API",
-    version=APP_VERSION,
+from .api.endpoints.health import router as health_router
+from .config.settings import get_settings
+from .core.errors import (
+    AppError,
+    handle_app_error,
+    handle_http_error,
+    handle_unexpected_error,
+    handle_validation_error,
 )
+from .middlewares.request_id import RequestIDMiddleware
 
 
-@app.get("/api/v1/health", response_model=HealthResponse)
-def health() -> HealthResponse:
-    """Report that the HTTP application is available."""
+def create_app() -> FastAPI:
+    """Create the API with public health and shared HTTP safeguards."""
 
-    return HealthResponse(status="ok", version=APP_VERSION)
+    application = FastAPI(
+        title="InsightFlow AI API",
+        version=get_settings().app_version,
+    )
+    application.add_middleware(RequestIDMiddleware)
+    application.add_exception_handler(AppError, handle_app_error)
+    application.add_exception_handler(HTTPException, handle_http_error)
+    application.add_exception_handler(RequestValidationError, handle_validation_error)
+    application.add_exception_handler(Exception, handle_unexpected_error)
+    application.include_router(health_router)
+
+    return application
+
+
+app = create_app()
