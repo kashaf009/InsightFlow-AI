@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 
 from .api.endpoints.health import router as health_router
 from .api.endpoints.projects import router as projects_router
@@ -19,9 +20,17 @@ from .middlewares.request_id import RequestIDMiddleware
 def create_app() -> FastAPI:
     """Create the API with public health and shared HTTP safeguards."""
 
+    settings = get_settings()
     application = FastAPI(
         title="InsightFlow AI API",
-        version=get_settings().app_version,
+        version=settings.app_version,
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Accept", "Authorization", "Content-Type", "X-Request-ID"],
     )
     application.add_middleware(RequestIDMiddleware)
     application.add_exception_handler(AppError, handle_app_error)

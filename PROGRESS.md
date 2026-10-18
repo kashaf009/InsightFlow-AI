@@ -333,6 +333,7 @@
 
 ## Log
 
+- 2026-10-18 — Fixed the reported frontend-to-API CORS failure: added exact-origin FastAPI CORS middleware for `http://localhost:3000`, allowed authenticated project methods/headers, and added preflight regression tests. A live `OPTIONS /api/v1/projects` smoke request now returns `200` with `Access-Control-Allow-Origin`.
 - 2026-10-18 — Completed the Phase 1.4 frontend implementation locally: added browser-safe Supabase auth, sign-in/loading/error/session-expired states, project list/create/delete UI, authenticated API client, and frontend tests. Fixed production `next start` failure caused by the old standalone output setting by removing it. `npm run build --prefix frontend`, `npm run start --prefix frontend -- -p 3101` smoke test, and `make test` pass. Live Supabase UI verification remains pending until the public anon/publishable key is present in `frontend/.env.local`.
 - 2026-10-18 — Completed Phase 1.3 locally on `feature/dev`: added SQLAlchemy/psycopg database configuration, project repository/model/schema layers, authenticated project CRUD endpoints, and isolated two-user ownership tests. `make test` passes with 11 backend tests and 1 frontend test; the existing Starlette deprecation warning remains.
 - 2026-10-18 — Started planning Phase 1.3: the next implementation slice will add database/session configuration, repository boundaries, validated project schemas, authenticated project CRUD routes, and two-user ownership tests. No implementation changes made in this planning step.
