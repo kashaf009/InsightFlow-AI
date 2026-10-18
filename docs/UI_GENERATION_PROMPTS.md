@@ -298,7 +298,8 @@ Use this route map when asking a generator for a complete navigation tree:
 
 ```text
 /                         public landing or authenticated redirect
-/sign-in                  Supabase email/password sign-in
+/login                    Supabase email/password sign-in
+/signup                   Supabase email/password account creation
 /projects                 own project list/create/delete
 /projects/[projectId]     project overview
 /projects/[projectId]/datasets
@@ -543,7 +544,7 @@ Screens/routes:
 - Project overview shell.
 - Account/settings page with data-handling notice.
 
-Sign-in:
+Login at /login:
 - Email and password fields with labels and autocomplete attributes.
 - Submit, loading, invalid-credentials, email-confirmation, and generic failure
   states.
@@ -551,6 +552,9 @@ Sign-in:
 - Explain that Supabase handles identity while InsightFlow API owns app data.
 - Never show or request a service-role key, database password, JWT secret, or LLM
   key in the browser.
+
+Keep /login and /signup visually consistent and redirect successfully authenticated
+users to the originally requested protected route.
 
 Projects page:
 - Empty state: “Create your first project”.
@@ -612,6 +616,43 @@ Rules:
   browser or pretend completion.
 - If an upload fails, keep the selected filename out of error logs and show only
   safe user-facing metadata.
+```
+
+## Phase 2.6 prompt — explicit signup and signin routes
+
+```text
+Design two public authentication entry routes for the existing Supabase session
+boundary.
+
+/login:
+- email and password fields;
+- visible labels and autocomplete attributes;
+- submit/loading state;
+- invalid credentials;
+- unconfirmed email;
+- provider/network error;
+- accessible password visibility toggle if included;
+- link to /signup;
+- redirect to the originally requested protected page after success.
+
+/signup:
+- email field;
+- password field;
+- confirm password field;
+- password requirements shown before submission;
+- client-side mismatch validation;
+- weak-password, duplicate-email, rate-limit, provider-error, and network-error
+  states;
+- success state explaining email confirmation and the next step;
+- link back to /login.
+
+Both routes must:
+- use the existing paper/ink/moss/mint visual system;
+- preserve form values during loading or provider errors;
+- use only the public Supabase URL and anon/publishable key in the browser;
+- never expose service-role, database, JWT, or LLM secrets;
+- keep protected project API access behind a valid Supabase Bearer session;
+- render safe auth error copy without raw provider payloads.
 ```
 
 ## Phase 3 prompt — profile and data-quality report

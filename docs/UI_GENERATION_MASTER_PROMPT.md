@@ -1,7 +1,6 @@
 # InsightFlow AI — single all-in-one UI generation prompt
 
-Copy everything inside the block below into the UI generator. This is the
-consolidated version of the phase prompts in `docs/UI_GENERATION_PROMPTS.md`.
+
 
 ```text
 You are a senior product designer and frontend architect generating the complete
@@ -209,7 +208,8 @@ Generate the following information architecture. The route syntax may be adapted
 to the Next.js project, but the user-visible boundaries must remain:
 
 /                         public landing or authenticated redirect
-/sign-in                  Supabase email/password sign-in
+/login                    Supabase email/password sign-in
+/signup                   Supabase email/password account creation
 /projects                 own project list/create/delete
 /projects/[projectId]     project overview
 /projects/[projectId]/datasets
@@ -268,7 +268,7 @@ This screen must work without Supabase credentials.
 10. PHASE 1 — AUTHENTICATION AND PROJECTS
 ======================================================================
 
-Sign-in page:
+Login page at /login:
 - email and password fields;
 - autocomplete attributes;
 - submit/loading state;
@@ -277,6 +277,10 @@ Sign-in page:
 - generic provider failure;
 - sign-out and session refresh;
 - explain that Supabase handles identity while FastAPI owns application data.
+
+The explicit signup entry point is specified in Phase 2.6 below. Keep the login
+and signup visual language consistent, and preserve a safe redirect to the
+originally requested protected route after authentication.
 
 Projects page:
 - empty state: “Create your first project”;
@@ -334,6 +338,43 @@ Rules:
 - raw file is never described as edited;
 - show source filename, upload timestamp, row count, column count, raw version;
 - queued/running work remains navigable and never pretends completion.
+
+======================================================================
+11A. PHASE 2.6 — EXPLICIT SIGNUP AND SIGNIN ROUTES
+======================================================================
+
+Design two public authentication routes using the same Supabase browser session
+boundary:
+
+/login:
+- email and password fields;
+- visible labels and autocomplete attributes;
+- submit/loading state;
+- invalid credentials;
+- unconfirmed email;
+- provider/network error;
+- password visibility toggle if accessible;
+- link to /signup;
+- redirect to the requested protected page after success.
+
+/signup:
+- email field;
+- password field;
+- confirm password field;
+- password requirements shown before submission;
+- client-side mismatch validation;
+- weak-password, duplicate-email, rate-limit, provider-error, and network-error
+  states;
+- success state explaining email confirmation and the next step;
+- link back to /login.
+
+Both routes must:
+- preserve the paper/ink/moss/mint visual system;
+- show loading and disabled states without losing the form values;
+- never expose service-role, database, JWT, or LLM secrets;
+- use the public Supabase URL and anon/publishable key only;
+- keep protected API access behind a valid Supabase Bearer session;
+- render safe error copy and request context without raw provider payloads.
 
 ======================================================================
 12. PHASE 3 — PROFILE AND DATA QUALITY

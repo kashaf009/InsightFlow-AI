@@ -273,7 +273,45 @@
 
 **Gate:** Valid files import without data loss; invalid files give clear errors.
 
-**Planned sub-phases:** 2.1 upload contracts and file hardening; 2.2 private storage and raw dataset persistence; 2.3 Parquet conversion and background runs; 2.4 upload UI and polling; 2.5 invalid-input test matrix.
+**Planned sub-phases:** 2.1 upload contracts and file hardening; 2.2 private storage and raw dataset persistence; 2.3 Parquet conversion and background runs; 2.4 upload UI and polling; 2.5 invalid-input test matrix; 2.6 frontend signup/signin entry routes.
+
+### 2.6 — Frontend signup and signin entry routes [ ]
+
+**Goal:** Add explicit public authentication entry points at `/signup` and `/login`,
+while preserving the existing Supabase session boundary and protected FastAPI
+project flow.
+
+**Steps:**
+
+- [ ] Add `/login` with email/password sign-in, loading, invalid-credentials,
+  email-confirmation, provider-error, and session-expired states.
+- [ ] Add `/signup` with email, password, confirmation/password-rule guidance,
+  duplicate-email, weak-password, email-confirmation, and success states.
+- [ ] Add links between `/login` and `/signup`, plus a safe redirect to the
+  originally requested protected route after authentication.
+- [ ] Keep Supabase public URL and anon/publishable key browser-safe; never expose
+  service-role/database/JWT/LLM secrets.
+- [ ] Add frontend tests for route states and session transitions, run the
+  production build, and update the README with the local auth flow.
+
+**Files involved:** `frontend/src/app/login/`, `frontend/src/app/signup/`,
+`frontend/src/features/auth/`, `frontend/src/lib/supabase/`, frontend tests,
+`README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:** A visitor can reach `/login` or `/signup` directly; a
+successful Supabase session redirects to the requested protected page; signup
+explains email confirmation; invalid/duplicate/weak-password states are clear;
+protected project routes still require a Bearer session.
+
+**Tests/checks:** Frontend lint, type-check, Vitest, production build, and
+`make test`.
+
+**Risks:** This is a user-requested auth-entry addition to Phase 2 even though
+the Supabase auth boundary was introduced in Phase 1; the existing Phase 1
+project ownership rules remain unchanged.
+
+**Needed from the user:** Supabase Email provider enabled and local public URL/
+anon or publishable key in `frontend/.env.local`; no secret in chat.
 
 ## Phase 3 — Profiling and data-quality report
 
@@ -333,6 +371,7 @@
 
 ## Log
 
+- 2026-10-18 — Added user-requested Phase 2.6 plan for explicit `/signup` and `/login` frontend routes, including Supabase email-confirmation and auth error states. This is planning only; no auth-entry implementation was made in this step.
 - 2026-10-18 — Added `docs/UI_GENERATION_PROMPTS.md` plus the consolidated `docs/UI_GENERATION_MASTER_PROMPT.md`, covering the complete PRD workflow, every UI phase/page, route map, states, security rules, accessibility, evidence display, and generator checklist.
 - 2026-10-18 — User reported that the live two-user Supabase authorization matrix passed for Phase 1. Marked Phase 1 complete and moved the active focus to Phase 2.1 upload contracts/file hardening. Storage-object deletion remains explicitly deferred to Phase 2 storage tests.
 - 2026-10-18 — Advanced Phase 1.5 locally: documented retention/deletion policy, updated migration static cascade checks, and verified the cloud schema without exposing credentials (`app_tables=9`, `rls_tables=9`, `private_buckets=3`, `cascade_foreign_keys=12`). `make test` passes with 13 backend tests and 3 frontend tests. Live two-user browser/API verification remains pending.
