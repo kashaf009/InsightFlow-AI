@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 1 — Database, auth and project CRUD
-- **Next sub-phase:** 1.1 — Schema, RLS migration, and private buckets
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 0.4 is complete and pushed to `origin/feature/dev`; Phase 1 planning is complete locally on `feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 1.2 — JWT verification and request/error middleware
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.1 is complete locally on `feature/dev`; Phase 0.4 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -13,7 +13,7 @@
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
-| 1 | Database, auth and project CRUD | [~] Planning complete; start 1.1 locally | Add schema/RLS migration |
+| 1 | Database, auth and project CRUD | [~] 1.1 complete on `feature/dev` | Start JWT/error middleware 1.2 |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
@@ -157,17 +157,17 @@
 
 **Planned sub-phases:** 1.1 schema/RLS migration; 1.2 JWT verification and request/error middleware; 1.3 ownership and project CRUD API; 1.4 frontend sign-in and Projects page; 1.5 retention/deletion decisions and authorization integration gate.
 
-### 1.1 — Schema, RLS migration, and private buckets [ ]
+### 1.1 — Schema, RLS migration, and private buckets [x]
 
 **Goal:** Add the first versioned Supabase migration for project metadata, dataset/version/run records, audit records, dashboards, agent events, exports, deny-by-default RLS, and private storage buckets.
 
 **Steps:**
 
-- [ ] Create `supabase/migrations/0001_initial_schema.sql` with UUID keys, foreign keys, deliberate cascade behavior, timestamps, indexes, and the data model required by the PRD.
-- [ ] Enable RLS on every application table without browser policies; document that FastAPI is the ownership enforcement point.
-- [ ] Create the raw, cleaned, and exports storage buckets as private buckets with conflict-safe SQL.
-- [ ] Add a local migration verification path that does not require production credentials; run a Supabase CLI/local database check when the tool is available.
-- [ ] Update `PROGRESS.md`, commit the migration, and record any unavailable local Supabase verification honestly.
+- [x] Create `supabase/migrations/0001_initial_schema.sql` with UUID keys, foreign keys, deliberate cascade behavior, timestamps, indexes, and the data model required by the PRD.
+- [x] Enable RLS on every application table without browser policies; document that FastAPI is the ownership enforcement point.
+- [x] Create the raw, cleaned, and exports storage buckets as private buckets with conflict-safe SQL.
+- [x] Add a local migration verification path that does not require production credentials; run a Supabase CLI/local database check when the tool is available.
+- [x] Update `PROGRESS.md`, commit the migration, and record any unavailable local Supabase verification honestly.
 
 **Files involved:** `supabase/migrations/0001_initial_schema.sql`, `docs/SETUP_ENV_AND_DATABASE.md`, and `PROGRESS.md`.
 
@@ -175,7 +175,7 @@
 
 **Tests/checks:** SQL structure/static checks, Supabase CLI migration validation if installed, and `make test`.
 
-**Risks:** A remote migration changes external state and is not authorized yet; only the versioned local migration will be created now.
+**Risks:** A remote migration changes external state and is not authorized yet; only the versioned local migration was created. Supabase CLI and `psql` are not installed locally, so a live SQL execution check remains open.
 
 **Needed from the user:** Nothing for the local migration. A Supabase project and explicit authorization are needed before applying it remotely.
 

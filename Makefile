@@ -1,12 +1,16 @@
-.PHONY: setup test lint format run run-frontend docker-build docker-run
+.PHONY: setup test check-migrations lint format run run-frontend docker-build docker-run
 
 setup:
 	uv sync --project backend --locked
 	npm ci --prefix frontend --no-audit --no-fund
 
 test: lint format
+	$(MAKE) check-migrations
 	$(MAKE) -C backend test
 	npm test --prefix frontend -- --run
+
+check-migrations:
+	python3 scripts/check_migration.py
 
 lint:
 	$(MAKE) -C backend lint
