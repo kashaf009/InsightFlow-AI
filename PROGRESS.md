@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 1 — Database, auth and project CRUD
-- **Next sub-phase:** 1.4 — Frontend sign-in and Projects page
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.3 is complete locally on `feature/dev`; Phase 1.2 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 1.4 — Frontend sign-in and Projects page (live verification pending)
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.4 implementation is complete locally on `feature/dev`; live Supabase sign-in/project verification is still pending. Phase 1.3 is pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -13,7 +13,7 @@
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
-| 1 | Database, auth and project CRUD | [~] 1.3 complete on `feature/dev` | Implement frontend sign-in and Projects page 1.4 |
+| 1 | Database, auth and project CRUD | [~] 1.4 implementation complete; live verification pending | Add public key and verify sign-in/project flow |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
@@ -223,17 +223,17 @@
 
 **Needed from the user:** Supabase credentials only for live integration verification.
 
-### 1.4 — Frontend sign-in and Projects page [ ]
+### 1.4 — Frontend sign-in and Projects page [~]
 
 **Goal:** Add Supabase email sign-in/session handling and a project workspace UI that calls FastAPI with the current access token.
 
 **Steps:**
 
-- [ ] Add the browser-safe Supabase client using only public URL/anon configuration.
-- [ ] Build sign-in, loading, invalid-credentials, sign-out, and session-expired states.
-- [ ] Build Projects list/create/delete flows against the protected API.
-- [ ] Keep service-role, database, JWT-secret, and LLM keys out of the browser bundle.
-- [ ] Add frontend tests for the observable auth/project states and run the production build.
+- [x] Add the browser-safe Supabase client using only public URL/anon configuration.
+- [x] Build sign-in, loading, invalid-credentials, sign-out, and session-expired states.
+- [x] Build Projects list/create/delete flows against the protected API.
+- [x] Keep service-role, database, JWT-secret, and LLM keys out of the browser bundle.
+- [x] Add frontend tests for the observable auth/project states and run the production build.
 
 **Files involved:** `frontend/src/app/`, `frontend/src/features/`, `frontend/src/lib/api/`, `frontend/src/lib/supabase/`, and frontend tests.
 
@@ -241,7 +241,7 @@
 
 **Tests/checks:** ESLint, TypeScript, Vitest, production build, and `make test`.
 
-**Risks:** Hosted Supabase email confirmation and redirect URLs need provider configuration; local UI can be built before live auth verification.
+**Risks:** Hosted Supabase email confirmation and redirect URLs need provider configuration. The current local environment check still reports `NEXT_PUBLIC_SUPABASE_ANON_KEY` missing, so live sign-in/project verification is not claimed.
 
 **Needed from the user:** Supabase public URL/anon key in an untracked frontend environment file for live sign-in testing.
 
@@ -333,6 +333,7 @@
 
 ## Log
 
+- 2026-10-18 — Completed the Phase 1.4 frontend implementation locally: added browser-safe Supabase auth, sign-in/loading/error/session-expired states, project list/create/delete UI, authenticated API client, and frontend tests. Fixed production `next start` failure caused by the old standalone output setting by removing it. `npm run build --prefix frontend`, `npm run start --prefix frontend -- -p 3101` smoke test, and `make test` pass. Live Supabase UI verification remains pending until the public anon/publishable key is present in `frontend/.env.local`.
 - 2026-10-18 — Completed Phase 1.3 locally on `feature/dev`: added SQLAlchemy/psycopg database configuration, project repository/model/schema layers, authenticated project CRUD endpoints, and isolated two-user ownership tests. `make test` passes with 11 backend tests and 1 frontend test; the existing Starlette deprecation warning remains.
 - 2026-10-18 — Started planning Phase 1.3: the next implementation slice will add database/session configuration, repository boundaries, validated project schemas, authenticated project CRUD routes, and two-user ownership tests. No implementation changes made in this planning step.
 - 2026-10-18 — Completed Phase 1.2 locally on `feature/dev`: reorganized backend modules into `app/config`, `app/middlewares`, and `app/api/endpoints` (conventional `middlewares` spelling), added settings/JWT dependencies, and preserved request-ID/error/auth behavior. `make test` passes with 8 backend tests and 1 frontend test; the existing Starlette deprecation warning remains.
