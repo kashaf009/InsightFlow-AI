@@ -1,0 +1,45 @@
+"""Environment-backed application settings."""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Settings that are safe to load even before Supabase is configured."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_env: str = "development"
+    app_version: str = "0.1.0"
+    log_level: str = "INFO"
+    cors_allowed_origins: str = "http://localhost:3000"
+
+    supabase_url: str | None = None
+    supabase_jwks_url: str | None = None
+    supabase_jwt_secret: str | None = None
+    supabase_jwt_audience: str = "authenticated"
+    supabase_jwt_issuer: str | None = None
+    jwt_algorithms: str = "HS256,RS256,ES256"
+    jwt_clock_skew_seconds: int = Field(default=10, ge=0, le=60)
+
+    @property
+    def allowed_jwt_algorithms(self) -> tuple[str, ...]:
+        """Return normalized, explicitly configured signing algorithms."""
+
+        return tuple(
+            algorithm.strip() for algorithm in self.jwt_algorithms.split(",") if algorithm.strip()
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Load settings once per process, without requiring Supabase for health."""
+
+    return Settings()

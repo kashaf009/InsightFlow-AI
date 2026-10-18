@@ -1,0 +1,117 @@
+"""Stable API error responses and request correlation IDs."""
+
+import re
+from uuid import uuid4
+
+from fastapi import HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+REQUEST_ID_HEADER = "X-Request-ID"
+_SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
+
+
+class AppError(Exception):
+    """An expected, user-safe application error."""
+
+    def __init__(self, status_code: int, code: str, message: str, next_step: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.next_step = next_step
+
+
+class AuthenticationError(AppError):
+    """An authentication or token validation failure."""
+
+    def __init__(self, code: str, message: str, next_step: str) -> None:
+        super().__init__(401, code, message, next_step)
+
+
+class AuthConfigurationError(AppError):
+    """The server cannot verify tokens because auth is not configured."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "AUTH_NOT_CONFIGURED",
+            "Authentication is not configured on this server.",
+            "Configure the Supabase JWT verification settings, then retry.",
+        )
+
+
+def request_id_for(request: Request) -> str:
+    """Return the middleware-assigned request ID or create a safe fallback."""
+
+    request_id = getattr(request.state, "request_id", None)
+    return request_id if isinstance(request_id, str) else f"req_{uuid4().hex}"
+
+
+def error_response(
+    request: Request,
+    status_code: int,
+    code: str,
+    message: str,
+    next_step: str,
+) -> JSONResponse:
+    """Build the documented error envelope without internal details."""
+
+    request_id = request_id_for(request)
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "next_step": next_step,
+                "request_id": request_id,
+            }
+        },
+        headers={REQUEST_ID_HEADER: request_id},
+    )
+
+
+def safe_request_id(candidate: str | None) -> str:
+    """Accept a caller ID only when it is safe to place in a response header."""
+
+    if candidate and _SAFE_REQUEST_ID.fullmatch(candidate):
+        return candidate
+    return f"req_{uuid4().hex}"
+
+
+async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+    return error_response(request, exc.status_code, exc.code, exc.message, exc.next_step)
+
+
+async def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    message = exc.detail if isinstance(exc.detail, str) else "The request could not be completed."
+    return error_response(
+        request,
+        exc.status_code,
+        "HTTP_ERROR",
+        message,
+        "Check the request and try again.",
+    )
+
+
+async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    del exc
+    return error_response(
+        request,
+        422,
+        "VALIDATION_ERROR",
+        "The request contains invalid fields.",
+        "Review the request fields and try again.",
+    )
+
+
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    del exc
+    return error_response(
+        request,
+        500,
+        "INTERNAL_ERROR",
+        "The server could not complete the request.",
+        "Retry the request. If it continues, provide the request ID to support.",
+    )
