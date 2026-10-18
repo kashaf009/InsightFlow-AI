@@ -4,7 +4,7 @@
 
 - **Active phase:** Phase 1 — Database, auth and project CRUD
 - **Next sub-phase:** 1.3 — Ownership and project CRUD API
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.2 is complete locally on `feature/dev`; Phase 1.1 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.3 planning is in progress on `feature/dev`; Phase 1.2 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -13,7 +13,7 @@
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
-| 1 | Database, auth and project CRUD | [~] 1.2 complete on `feature/dev` | Implement ownership and project CRUD 1.3 |
+| 1 | Database, auth and project CRUD | [~] 1.3 planning on `feature/dev` | Implement ownership and project CRUD |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
@@ -201,7 +201,7 @@
 
 **Needed from the user:** No secret in chat; a local untracked `.env` is needed only for live Supabase verification.
 
-### 1.3 — Ownership and project CRUD API [ ]
+### 1.3 — Ownership and project CRUD API [~]
 
 **Goal:** Implement authenticated create/list/view/delete project routes with database persistence and reusable ownership checks.
 
@@ -333,6 +333,7 @@
 
 ## Log
 
+- 2026-10-18 — Started planning Phase 1.3: the next implementation slice will add database/session configuration, repository boundaries, validated project schemas, authenticated project CRUD routes, and two-user ownership tests. No implementation changes made in this planning step.
 - 2026-10-18 — Completed Phase 1.2 locally on `feature/dev`: reorganized backend modules into `app/config`, `app/middlewares`, and `app/api/endpoints` (conventional `middlewares` spelling), added settings/JWT dependencies, and preserved request-ID/error/auth behavior. `make test` passes with 8 backend tests and 1 frontend test; the existing Starlette deprecation warning remains.
 - 2026-10-18 — Applied `0001_initial_schema.sql` to the user's Supabase project through the session-pooler database URL and verified 9 application tables, 9 RLS-enabled tables, and 3 private storage buckets remotely. The database URL remains untracked in `backend/.env`.
 - 2026-10-18 — Completed Phase 0.4 locally on `feature/dev`: added `.github/workflows/ci.yml` with pinned Python/Node/uv runtimes, lockfile-backed dependency setup, frontend/backend quality gates, no credentials, and concurrency cancellation. Reproduced `make setup` and `make test`; YAML parsed successfully and Prettier accepted the workflow. `actionlint` is not installed locally, so hosted GitHub execution remains unverified. Deployment sub-phase 0.5 is deferred at the user's request.
