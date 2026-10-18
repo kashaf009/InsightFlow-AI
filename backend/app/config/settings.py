@@ -38,6 +38,12 @@ class Settings(BaseSettings):
         return self.database_url or self.supabase_db_url
 
     @property
+    def allowed_cors_origins(self) -> list[str]:
+        """Return exact browser origins allowed to call the API."""
+
+        return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
+
+    @property
     def allowed_jwt_algorithms(self) -> tuple[str, ...]:
         """Return normalized, explicitly configured signing algorithms."""
 
