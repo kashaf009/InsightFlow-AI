@@ -175,7 +175,7 @@
 
 **Tests/checks:** SQL structure/static checks, Supabase CLI migration validation if installed, and `make test`.
 
-**Risks:** A remote migration changes external state and is not authorized yet; only the versioned local migration was created. Supabase CLI and `psql` are not installed locally, so a live SQL execution check remains open.
+**Risks:** Future schema changes still require explicit remote authorization. The Supabase CLI was run through `npx` for this migration; the local host does not have a global CLI or `psql` installation.
 
 **Needed from the user:** Nothing for the local migration. A Supabase project and explicit authorization are needed before applying it remotely.
 
@@ -333,6 +333,7 @@
 
 ## Log
 
+- 2026-10-18 — Applied `0001_initial_schema.sql` to the user's Supabase project through the session-pooler database URL and verified 9 application tables, 9 RLS-enabled tables, and 3 private storage buckets remotely. The database URL remains untracked in `backend/.env`.
 - 2026-10-18 — Completed Phase 0.4 locally on `feature/dev`: added `.github/workflows/ci.yml` with pinned Python/Node/uv runtimes, lockfile-backed dependency setup, frontend/backend quality gates, no credentials, and concurrency cancellation. Reproduced `make setup` and `make test`; YAML parsed successfully and Prettier accepted the workflow. `actionlint` is not installed locally, so hosted GitHub execution remains unverified. Deployment sub-phase 0.5 is deferred at the user's request.
 - 2026-10-18 — Completed Phase 0.3 locally on `feature/dev`: added safe environment templates, reproducible Make targets, a backend Docker image, README setup/run/test/deploy-preparation instructions, Docker context exclusions, and Phase 0 decisions. Verified `make setup`, `make test`, `npm run build --prefix frontend`, `make docker-build`, a container health smoke test, and a local `curl` health smoke test. `make test` passes with one existing Starlette deprecation warning.
 - 2026-10-17 — Renamed the development branch from `dev` to `feature/dev`, pushed `origin/feature/dev`, and set the local `origin/HEAD` pointer to `origin/main`. The GitHub remote still reports `dev` as its default; changing that requires authenticated GitHub CLI access, after which the legacy remote `dev` can be deleted.
