@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 0 — Foundation and tooling
-- **Next sub-phase:** 0.4 — Continuous integration
-- **Status:** Phase 0.3 is complete locally on `feature/dev`; Phase 0.2 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 0.5 — Hello-world deployment and CORS configuration (deferred)
+- **Status:** Phase 0.4 is complete locally on `feature/dev`; deployment sub-phase 0.5 is deferred at the user's request. Phase 0.3 is pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -12,7 +12,7 @@
 
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
-| 0 | Foundation and tooling | [~] 0.3 complete on `feature/dev`; branch cleanup pending | Plan 0.4 CI |
+| 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
@@ -106,16 +106,16 @@
 
 **Needed from the user:** A hosting preference can be supplied later; it is not needed to complete local setup.
 
-### 0.4 — Continuous integration [ ]
+### 0.4 — Continuous integration [x]
 
 **Goal:** Run the same frontend and backend quality gates in CI on a clean checkout.
 
 **Steps:**
 
-- [ ] Add a GitHub Actions workflow for backend lint/tests and frontend lint/type-check/tests using pinned or lockfile-resolved dependencies.
-- [ ] Ensure CI does not require Supabase, hosted services, or private credentials for Phase 0 checks.
-- [ ] Validate workflow syntax and reproduce its commands locally.
-- [ ] Update `PROGRESS.md` and commit.
+- [x] Add a GitHub Actions workflow for backend lint/tests and frontend lint/type-check/tests using pinned or lockfile-resolved dependencies.
+- [x] Ensure CI does not require Supabase, hosted services, or private credentials for Phase 0 checks.
+- [x] Validate workflow syntax and reproduce its commands locally.
+- [x] Update `PROGRESS.md` and commit.
 
 **Files involved:** `.github/workflows/ci.yml`, lockfiles, `Makefile`, and tool configuration.
 
@@ -223,6 +223,7 @@
 
 ## Log
 
+- 2026-10-18 — Completed Phase 0.4 locally on `feature/dev`: added `.github/workflows/ci.yml` with pinned Python/Node/uv runtimes, lockfile-backed dependency setup, frontend/backend quality gates, no credentials, and concurrency cancellation. Reproduced `make setup` and `make test`; YAML parsed successfully and Prettier accepted the workflow. `actionlint` is not installed locally, so hosted GitHub execution remains unverified. Deployment sub-phase 0.5 is deferred at the user's request.
 - 2026-10-18 — Completed Phase 0.3 locally on `feature/dev`: added safe environment templates, reproducible Make targets, a backend Docker image, README setup/run/test/deploy-preparation instructions, Docker context exclusions, and Phase 0 decisions. Verified `make setup`, `make test`, `npm run build --prefix frontend`, `make docker-build`, a container health smoke test, and a local `curl` health smoke test. `make test` passes with one existing Starlette deprecation warning.
 - 2026-10-17 — Renamed the development branch from `dev` to `feature/dev`, pushed `origin/feature/dev`, and set the local `origin/HEAD` pointer to `origin/main`. The GitHub remote still reports `dev` as its default; changing that requires authenticated GitHub CLI access, after which the legacy remote `dev` can be deleted.
 - 2026-10-17 — Phase 0.2 frontend verified locally without backend or Supabase credentials: `npm ci --no-audit --no-fund`, `npm run lint`, `npm run type-check`, `npm run format:check`, `npm test`, `npm run build`, and root `make test` all pass. The implementation and progress record are committed on `feature/dev` and pushed to `origin/feature/dev`.
