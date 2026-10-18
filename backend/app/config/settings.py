@@ -22,12 +22,20 @@ class Settings(BaseSettings):
     cors_allowed_origins: str = "http://localhost:3000"
 
     supabase_url: str | None = None
+    database_url: str | None = None
+    supabase_db_url: str | None = None
     supabase_jwks_url: str | None = None
     supabase_jwt_secret: str | None = None
     supabase_jwt_audience: str = "authenticated"
     supabase_jwt_issuer: str | None = None
     jwt_algorithms: str = "HS256,RS256,ES256"
     jwt_clock_skew_seconds: int = Field(default=10, ge=0, le=60)
+
+    @property
+    def resolved_database_url(self) -> str | None:
+        """Prefer the application URL, with Supabase's connection name as a fallback."""
+
+        return self.database_url or self.supabase_db_url
 
     @property
     def allowed_jwt_algorithms(self) -> tuple[str, ...]:

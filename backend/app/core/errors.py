@@ -41,6 +41,30 @@ class AuthConfigurationError(AppError):
         )
 
 
+class DatabaseConfigurationError(AppError):
+    """The server cannot access the database because no URL is configured."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "DATABASE_NOT_CONFIGURED",
+            "Database access is not configured on this server.",
+            "Configure the database connection, then retry the request.",
+        )
+
+
+class ProjectNotFoundError(AppError):
+    """A project is absent or belongs to a different user."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "PROJECT_NOT_FOUND",
+            "Project not found.",
+            "Check the project ID and try again.",
+        )
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 
