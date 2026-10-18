@@ -1,11 +1,11 @@
 # InsightFlow AI
 
-InsightFlow AI is a business-intelligence workspace that will turn uploaded
-sales data into traceable metrics, dashboards, and recommendations. The
-repository is currently in **Phase 0 (Foundation and tooling)**: the Next.js
-frontend skeleton and a credential-free FastAPI health endpoint are available;
-authentication, uploads, analytics, and the agent are deliberately not enabled
-yet.
+InsightFlow AI is a business-intelligence workspace that turns uploaded sales
+data into traceable metrics, dashboards, and recommendations. The repository is
+currently in **Phase 2.1 (upload contracts and file hardening)**: the Next.js
+frontend, Supabase JWT/project boundary, and an offline-testable CSV/XLSX
+validation service are available. Raw storage, dataset persistence, analytics,
+and the agent are still planned work.
 
 ## Prerequisites
 
@@ -15,9 +15,11 @@ yet.
 - [`uv`](https://docs.astral.sh/uv/) for the locked backend environment
 - Docker, only for the container workflow
 
-The repository does not require Supabase credentials or an LLM key for Phase 0.
-If Python 3.12 is not installed globally, `uv` can provision the pinned runtime
-when network access is available.
+The local validation suite does not require Supabase credentials or an LLM key.
+Protected project routes and the browser sign-in flow do require the public
+Supabase settings and server-side JWT/database settings described in the
+environment templates. If Python 3.12 is not installed globally, `uv` can
+provision the pinned runtime when network access is available.
 
 ## First checkout
 
@@ -64,8 +66,9 @@ Start the frontend in a second terminal:
 make run-frontend
 ```
 
-Open <http://localhost:3000>. The page documents the current health contract
-and clearly labels workflows that are not implemented yet.
+Open <http://localhost:3000>. The page exposes the current sign-in and project
+workspace flow; upload storage and downstream analysis remain clearly outside
+the implemented scope.
 
 ## Checks
 
@@ -122,10 +125,13 @@ PROGRESS.md     Canonical implementation progress record
 
 ## Current scope
 
-The health route is public by design. Project routes now require Supabase JWT
-verification and ownership checks. The application will not let an LLM invent
-metric values or execute arbitrary code; those rules are defined in the PRD and
-guide all later phases.
+The health route is public by design. Project routes require Supabase JWT
+verification and ownership checks. The backend's Phase 2.1 validator accepts
+only hardened CSV/XLSX candidates, rejects unsafe or malformed input with stable
+errors, and does not persist or modify source bytes. The upload endpoint,
+private-storage adapter, and dataset records are the next Phase 2 slices. The
+application will not let an LLM invent metric values or execute arbitrary code;
+those rules are defined in the PRD and guide all later phases.
 
 ## Data retention and deletion
 

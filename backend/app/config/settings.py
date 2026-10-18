@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     supabase_jwt_issuer: str | None = None
     jwt_algorithms: str = "HS256,RS256,ES256"
     jwt_clock_skew_seconds: int = Field(default=10, ge=0, le=60)
+    max_upload_mb: int = Field(default=50, ge=1, le=512)
+    max_rows: int = Field(default=200_000, ge=1, le=5_000_000)
+    max_columns: int = Field(default=1_000, ge=1, le=16_384)
+    max_uncompressed_xlsx_mb: int = Field(default=200, ge=1, le=2_000)
 
     @property
     def resolved_database_url(self) -> str | None:
@@ -50,6 +54,18 @@ class Settings(BaseSettings):
         return tuple(
             algorithm.strip() for algorithm in self.jwt_algorithms.split(",") if algorithm.strip()
         )
+
+    @property
+    def max_upload_bytes(self) -> int:
+        """Return the configured upload cap in bytes."""
+
+        return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def max_uncompressed_xlsx_bytes(self) -> int:
+        """Return the configured XLSX archive expansion cap in bytes."""
+
+        return self.max_uncompressed_xlsx_mb * 1024 * 1024
 
 
 @lru_cache

@@ -65,6 +65,13 @@ class ProjectNotFoundError(AppError):
         )
 
 
+class UploadValidationError(AppError):
+    """An upload failed a safe, user-facing validation check."""
+
+    def __init__(self, code: str, message: str, next_step: str) -> None:
+        super().__init__(400, code, message, next_step)
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 

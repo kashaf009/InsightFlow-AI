@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 2 — Upload, validation and storage
-- **Next sub-phase:** 2.1 — Upload contracts and file hardening
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 2.2 — Private storage and raw dataset persistence
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 is complete locally with tests passing; Phase 2.2 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
-| 2 | Upload, validation and storage | [~] Planning 2.1 | Add upload contracts and file hardening |
+| 2 | Upload, validation and storage | [~] 2.1 complete; 2.2 not started | Plan 2.2 private storage and raw dataset persistence |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
@@ -313,6 +313,72 @@ project ownership rules remain unchanged.
 **Needed from the user:** Supabase Email provider enabled and local public URL/
 anon or publishable key in `frontend/.env.local`; no secret in chat.
 
+### 2.1 — Upload contracts and file hardening [x]
+
+**Goal:** Establish a dependency-light, offline-testable validation boundary for
+CSV and XLSX uploads before any file is persisted or processed by later Phase 2
+storage/background-work slices.
+
+**Steps:**
+
+- [x] Add a typed upload-validation result with safe filename, detected format,
+  dimensions, worksheet metadata, encoding/delimiter details, and check results.
+- [x] Add stable, user-readable validation errors for unsupported extensions,
+  missing or mismatched MIME types, signature mismatches, empty files, invalid
+  encodings, ambiguous delimiters, malformed rows, size/row-limit violations,
+  invalid headers, and unavailable worksheets.
+- [x] Sanitize untrusted filenames without allowing path traversal, control
+  characters, hidden filenames, or unbounded length.
+- [x] Harden XLSX inspection by rejecting macro-enabled workbooks, checking the
+  ZIP structure and uncompressed-size limit before parsing, bounding physical
+  worksheet dimensions, requiring an explicit worksheet when a workbook has
+  multiple sheets, and reading cached cell values rather than formula
+  expressions.
+- [x] Add representative CSV/XLSX fixtures and regression tests for valid files
+  and the required invalid-input matrix; keep tests independent of Supabase and
+  network services.
+- [x] Update backend settings, `.env.example`, dependency lockfiles, and this
+  progress record without adding secrets or changing the remote database.
+
+**Files involved:** `backend/app/config/settings.py`, `backend/app/core/errors.py`,
+`backend/app/schemas/uploads.py`, `backend/app/services/filename.py`,
+`backend/app/services/file_validation.py`, `backend/app/services/excel_hardening.py`,
+`backend/app/services/__init__.py`, `backend/pyproject.toml`, `backend/uv.lock`,
+`backend/.env.example`, `backend/tests/test_upload_validation.py`, `Dockerfile`,
+`README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- Only CSV and XLSX inputs are accepted; `.xlsm` and macro-enabled workbooks are
+  rejected before workbook processing.
+- Validation checks extension, normalized MIME type, content signature, UTF-8
+  decoding, delimiter, parseability, consistent columns, file size, row count,
+  and sanitized filename.
+- XLSX validation enforces the uncompressed ZIP and physical row/column limits,
+  exposes available sheets, validates a requested sheet, and never returns
+  formula expressions as cell values.
+- Invalid input raises stable codes with safe messages and recovery guidance;
+  no parser traceback, secret, raw record, or machine path is exposed.
+- Valid input returns dimensions and metadata without modifying the original
+  bytes, and all checks pass through the offline test suite.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_upload_validation.py`,
+`uv run --locked --offline ruff check app tests`,
+`uv run --locked --offline ruff format --check app tests`, and root `make test`.
+
+**Latest verification:** `make test` passes with 35 backend tests and 3 frontend
+tests. `make docker-build` and a container health smoke test pass. The backend
+suite reports one pre-existing Starlette/httpx deprecation warning; no new
+warnings were introduced by upload validation.
+
+**Risks:** XLSX parsing adds the project-local `openpyxl` dependency. Raw storage,
+dataset persistence, Parquet conversion, background runs, and the upload UI are
+deliberately deferred to 2.2–2.4. Live Supabase storage is not required for this
+sub-phase.
+
+**Needed from the user:** Nothing for the local validator and its tests. No
+remote migration or storage operation is authorized by this sub-phase.
+
 ## Phase 3 — Profiling and data-quality report
 
 **Goal:** Persist deterministic schema, quality, anomaly, and preview results and expose them in the UI.
@@ -371,6 +437,15 @@ anon or publishable key in `frontend/.env.local`; no secret in chat.
 
 ## Log
 
+- 2026-10-18 — Completed Phase 2.1: added typed CSV/XLSX validation,
+  sanitized filenames, MIME/signature/encoding/delimiter/row checks, XLSX
+  worksheet, dimension, macro/ZIP, malformed-XML, and values-only hardening,
+  stable upload errors, locked `openpyxl`, and 22 focused regression tests.
+  `make test` passes (35 backend, 3 frontend); the locked Docker image builds
+  and its health smoke test passes. Phase 2.2 has not started.
+- 2026-10-18 — Planned Phase 2.1: define the offline upload-validation contract,
+  CSV/XLSX hardening checks, stable errors, limits, and regression matrix. Raw
+  storage and dataset persistence remain for Phase 2.2.
 - 2026-10-18 — Added user-requested Phase 2.6 plan for explicit `/signup` and `/login` frontend routes, including Supabase email-confirmation and auth error states. This is planning only; no auth-entry implementation was made in this step.
 - 2026-10-18 — Added `docs/UI_GENERATION_PROMPTS.md` plus the consolidated `docs/UI_GENERATION_MASTER_PROMPT.md`, covering the complete PRD workflow, every UI phase/page, route map, states, security rules, accessibility, evidence display, and generator checklist.
 - 2026-10-18 — User reported that the live two-user Supabase authorization matrix passed for Phase 1. Marked Phase 1 complete and moved the active focus to Phase 2.1 upload contracts/file hardening. Storage-object deletion remains explicitly deferred to Phase 2 storage tests.
