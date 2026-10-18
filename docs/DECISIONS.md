@@ -31,3 +31,18 @@ backend services.
   explicit provider and credential decision before any remote change.
 - Recharts remains the planned chart library from the PRD, but it is not installed
   until the dashboard phase needs it.
+
+## Data retention and deletion
+
+- MVP data is retained until the user deletes the dataset or project; there is no
+  automatic age-based deletion job yet.
+- Deleting a project cascades its datasets, dataset versions, runs, analysis
+  results, dashboards, agent events, cleaning records, and export metadata through
+  the database foreign keys. Private storage objects follow the same deletion
+  workflow when storage services are connected.
+- Export download links are short-lived and use the configured
+  `SIGNED_URL_TTL_SECONDS` value, currently 300 seconds in the example settings.
+- Deletion from the application is owner-only. Another user's resource is
+  returned as not found rather than revealing its existence.
+- Supabase's own backups and platform retention are outside the application's
+  immediate deletion guarantee and follow the selected Supabase plan.

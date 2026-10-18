@@ -31,6 +31,13 @@ def main() -> None:
     for bucket in ("raw-uploads", "cleaned-data", "exports"):
         assert f"('{bucket}', '{bucket}', false)" in sql, f"missing private bucket: {bucket}"
 
+    for relationship in (
+        "references public.projects(id) on delete cascade",
+        "references public.datasets(id) on delete cascade",
+        "references public.runs(id) on delete cascade",
+    ):
+        assert relationship in sql.lower(), f"missing cascade relationship: {relationship}"
+
     assert "on conflict (id) do update" in sql.lower()
     assert "create policy" not in sql.lower(), "migration must remain deny-by-default"
     print(f"migration static checks passed: {MIGRATION.relative_to(ROOT)}")
