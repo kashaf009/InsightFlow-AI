@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 0 — Foundation and tooling
-- **Next sub-phase:** 0.5 — Hello-world deployment and CORS configuration (deferred)
-- **Status:** Phase 0.4 is complete locally on `feature/dev`; deployment sub-phase 0.5 is deferred at the user's request. Phase 0.3 is pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 1 — Database, auth and project CRUD
+- **Next sub-phase:** 1.2 — JWT verification and request/error middleware
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1.1 is complete locally on `feature/dev`; Phase 0.4 is complete and pushed to `origin/feature/dev`. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
 
@@ -13,7 +13,7 @@
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
-| 1 | Database, auth and project CRUD | [ ] Not started | Start after Phase 0 gate passes |
+| 1 | Database, auth and project CRUD | [~] 1.1 complete on `feature/dev` | Start JWT/error middleware 1.2 |
 | 2 | Upload, validation and storage | [ ] Not started | Start after Phase 1 gate passes |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
@@ -157,6 +157,116 @@
 
 **Planned sub-phases:** 1.1 schema/RLS migration; 1.2 JWT verification and request/error middleware; 1.3 ownership and project CRUD API; 1.4 frontend sign-in and Projects page; 1.5 retention/deletion decisions and authorization integration gate.
 
+### 1.1 — Schema, RLS migration, and private buckets [x]
+
+**Goal:** Add the first versioned Supabase migration for project metadata, dataset/version/run records, audit records, dashboards, agent events, exports, deny-by-default RLS, and private storage buckets.
+
+**Steps:**
+
+- [x] Create `supabase/migrations/0001_initial_schema.sql` with UUID keys, foreign keys, deliberate cascade behavior, timestamps, indexes, and the data model required by the PRD.
+- [x] Enable RLS on every application table without browser policies; document that FastAPI is the ownership enforcement point.
+- [x] Create the raw, cleaned, and exports storage buckets as private buckets with conflict-safe SQL.
+- [x] Add a local migration verification path that does not require production credentials; run a Supabase CLI/local database check when the tool is available.
+- [x] Update `PROGRESS.md`, commit the migration, and record any unavailable local Supabase verification honestly.
+
+**Files involved:** `supabase/migrations/0001_initial_schema.sql`, `docs/SETUP_ENV_AND_DATABASE.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:** The migration is rerunnable through the Supabase migration workflow, defines all Phase 1 tables and indexes, enables deny-by-default RLS everywhere, and creates private buckets without secrets.
+
+**Tests/checks:** SQL structure/static checks, Supabase CLI migration validation if installed, and `make test`.
+
+**Risks:** Future schema changes still require explicit remote authorization. The Supabase CLI was run through `npx` for this migration; the local host does not have a global CLI or `psql` installation.
+
+**Needed from the user:** Nothing for the local migration. A Supabase project and explicit authorization are needed before applying it remotely.
+
+### 1.2 — JWT verification and request/error middleware [ ]
+
+**Goal:** Add server-side configuration, request IDs, stable error envelopes, and Supabase JWT verification for protected FastAPI routes without exposing secrets.
+
+**Steps:**
+
+- [ ] Add settings loading with safe defaults for the public health route and required protected-route configuration.
+- [ ] Implement JWT signature, expiry, audience, and algorithm validation using JWKS or the configured legacy secret.
+- [ ] Add reusable current-user and request-ID dependencies/middleware.
+- [ ] Return `{error: {code, message, next_step, request_id}}` for authentication and validation failures without stack traces.
+- [ ] Add unit tests for missing, expired, malformed, wrong-audience, and valid mocked tokens.
+
+**Files involved:** `backend/app/core/`, `backend/app/api/`, `backend/tests/`, `.env.example` files, and `PROGRESS.md`.
+
+**Acceptance criteria:** Protected routes reject unauthenticated or invalid tokens with a stable 401 envelope; valid claims expose only the authenticated user ID; health remains public.
+
+**Tests/checks:** Backend unit tests, Ruff, format checks, and `make test`.
+
+**Risks:** Real Supabase signing configuration cannot be tested without a project; use deterministic local key fixtures and record the integration gap.
+
+**Needed from the user:** No secret in chat; a local untracked `.env` is needed only for live Supabase verification.
+
+### 1.3 — Ownership and project CRUD API [ ]
+
+**Goal:** Implement authenticated create/list/view/delete project routes with database persistence and reusable ownership checks.
+
+**Steps:**
+
+- [ ] Add the selected database/session configuration and repository layer without allowing browser direct database access.
+- [ ] Define Pydantic request/response schemas and validation limits for project names.
+- [ ] Implement `POST /projects`, `GET /projects`, `GET /projects/{project_id}`, and `DELETE /projects/{project_id}` under `/api/v1`.
+- [ ] Enforce owner checks so another user's project behaves as not found and deletion cascades according to the migration.
+- [ ] Add route tests for success, validation errors, missing resources, and two-user isolation using a test database or repository fixture.
+
+**Files involved:** `backend/app/api/v1/`, `backend/app/db/`, `backend/app/models/`, `backend/app/schemas/`, `backend/app/services/`, and `backend/tests/`.
+
+**Acceptance criteria:** Authenticated users can manage only their own projects; inputs and errors are validated; no route returns another user's project.
+
+**Tests/checks:** FastAPI integration tests, ownership tests with two users, and `make test`.
+
+**Risks:** Remote Supabase access is unavailable until credentials exist; keep the repository testable with an isolated local test database/fixture.
+
+**Needed from the user:** Supabase credentials only for live integration verification.
+
+### 1.4 — Frontend sign-in and Projects page [ ]
+
+**Goal:** Add Supabase email sign-in/session handling and a project workspace UI that calls FastAPI with the current access token.
+
+**Steps:**
+
+- [ ] Add the browser-safe Supabase client using only public URL/anon configuration.
+- [ ] Build sign-in, loading, invalid-credentials, sign-out, and session-expired states.
+- [ ] Build Projects list/create/delete flows against the protected API.
+- [ ] Keep service-role, database, JWT-secret, and LLM keys out of the browser bundle.
+- [ ] Add frontend tests for the observable auth/project states and run the production build.
+
+**Files involved:** `frontend/src/app/`, `frontend/src/features/`, `frontend/src/lib/api/`, `frontend/src/lib/supabase/`, and frontend tests.
+
+**Acceptance criteria:** A signed-in user can create and list their own projects; unauthenticated users are directed to sign in; loading, empty, error, and session-expired states are visible.
+
+**Tests/checks:** ESLint, TypeScript, Vitest, production build, and `make test`.
+
+**Risks:** Hosted Supabase email confirmation and redirect URLs need provider configuration; local UI can be built before live auth verification.
+
+**Needed from the user:** Supabase public URL/anon key in an untracked frontend environment file for live sign-in testing.
+
+### 1.5 — Retention, deletion decisions, and authorization gate [ ]
+
+**Goal:** Make retention/deletion behavior explicit and prove cross-user isolation across the Phase 1 routes.
+
+**Steps:**
+
+- [ ] Record retention periods and deletion semantics in `docs/DECISIONS.md`.
+- [ ] Verify project deletion removes dependent metadata according to the migration and does not leave accessible files.
+- [ ] Run the two-user authorization matrix for read, update, and delete behavior.
+- [ ] Run the complete Phase 1 gate and update the README/setup instructions.
+- [ ] Mark Phase 1 complete only after all checks pass and the work is committed.
+
+**Files involved:** `docs/DECISIONS.md`, `README.md`, backend integration tests, migration files, and `PROGRESS.md`.
+
+**Acceptance criteria:** User A cannot read, update, or delete User B's project; retention and deletion behavior is documented; the full Phase 1 gate is reproducible.
+
+**Tests/checks:** Full `make test`, migration verification, two-user authorization tests, and a protected-route smoke test.
+
+**Risks:** Remote storage deletion and live auth require a Supabase project; mark those checks blocked rather than claiming them passed.
+
+**Needed from the user:** A Supabase project and test accounts only for live integration and end-to-end verification.
+
 ## Phase 2 — Upload, validation and storage
 
 **Goal:** Import hardened CSV/Excel files into immutable raw storage and tracked dataset versions.
@@ -223,6 +333,7 @@
 
 ## Log
 
+- 2026-10-18 — Applied `0001_initial_schema.sql` to the user's Supabase project through the session-pooler database URL and verified 9 application tables, 9 RLS-enabled tables, and 3 private storage buckets remotely. The database URL remains untracked in `backend/.env`.
 - 2026-10-18 — Completed Phase 0.4 locally on `feature/dev`: added `.github/workflows/ci.yml` with pinned Python/Node/uv runtimes, lockfile-backed dependency setup, frontend/backend quality gates, no credentials, and concurrency cancellation. Reproduced `make setup` and `make test`; YAML parsed successfully and Prettier accepted the workflow. `actionlint` is not installed locally, so hosted GitHub execution remains unverified. Deployment sub-phase 0.5 is deferred at the user's request.
 - 2026-10-18 — Completed Phase 0.3 locally on `feature/dev`: added safe environment templates, reproducible Make targets, a backend Docker image, README setup/run/test/deploy-preparation instructions, Docker context exclusions, and Phase 0 decisions. Verified `make setup`, `make test`, `npm run build --prefix frontend`, `make docker-build`, a container health smoke test, and a local `curl` health smoke test. `make test` passes with one existing Starlette deprecation warning.
 - 2026-10-17 — Renamed the development branch from `dev` to `feature/dev`, pushed `origin/feature/dev`, and set the local `origin/HEAD` pointer to `origin/main`. The GitHub remote still reports `dev` as its default; changing that requires authenticated GitHub CLI access, after which the legacy remote `dev` can be deleted.

@@ -70,7 +70,7 @@ and clearly labels workflows that are not implemented yet.
 ## Checks
 
 `make test` is the single repository test command. It runs backend and frontend
-tests plus lint, type-check, and format checks:
+tests, migration static checks, lint, type-check, and format checks:
 
 ```bash
 make test
@@ -81,6 +81,7 @@ The individual quality commands are also available:
 ```bash
 make lint
 make format
+make check-migrations
 ```
 
 These checks use locked, offline backend dependencies after `make setup`.
