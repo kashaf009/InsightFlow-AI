@@ -1,18 +1,19 @@
-# Reproducible local image for the Phase 0 FastAPI smoke path.
+# Reproducible local image for the locked FastAPI backend.
 FROM python:3.12-slim AS backend-build
+COPY --from=ghcr.io/astral-sh/uv:0.12.11 /uv /uvx /bin/
 WORKDIR /app/backend
-RUN pip install --no-cache-dir \
-    "fastapi==0.143.3" \
-    "uvicorn[standard]==0.54.0"
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
+COPY backend/app ./app
 
 FROM backend-build AS runtime
-WORKDIR /app
+WORKDIR /app/backend
 
-COPY backend/app /app/backend/app
 COPY docker-start.sh /app/docker-start.sh
 RUN chmod +x /app/docker-start.sh
 
-ENV PYTHONDONTWRITEBYTECODE="1" \
+ENV PATH="/app/backend/.venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE="1" \
     PYTHONUNBUFFERED="1"
 
 EXPOSE 8000
