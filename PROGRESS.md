@@ -333,7 +333,7 @@
 
 ## Log
 
-- 2026-10-18 — Added `docs/UI_GENERATION_PROMPTS.md`, a master UI brief plus phase-by-phase prompts for the complete PRD workflow, including route map, states, security rules, accessibility, evidence display, and generator checklist.
+- 2026-10-18 — Added `docs/UI_GENERATION_PROMPTS.md` plus the consolidated `docs/UI_GENERATION_MASTER_PROMPT.md`, covering the complete PRD workflow, every UI phase/page, route map, states, security rules, accessibility, evidence display, and generator checklist.
 - 2026-10-18 — User reported that the live two-user Supabase authorization matrix passed for Phase 1. Marked Phase 1 complete and moved the active focus to Phase 2.1 upload contracts/file hardening. Storage-object deletion remains explicitly deferred to Phase 2 storage tests.
 - 2026-10-18 — Advanced Phase 1.5 locally: documented retention/deletion policy, updated migration static cascade checks, and verified the cloud schema without exposing credentials (`app_tables=9`, `rls_tables=9`, `private_buckets=3`, `cascade_foreign_keys=12`). `make test` passes with 13 backend tests and 3 frontend tests. Live two-user browser/API verification remains pending.
 - 2026-10-18 — Fixed the reported frontend-to-API CORS failure: added exact-origin FastAPI CORS middleware for `http://localhost:3000`, allowed authenticated project methods/headers, and added preflight regression tests. A live `OPTIONS /api/v1/projects` smoke request now returns `200` with `Access-Control-Allow-Origin`.

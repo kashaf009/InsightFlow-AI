@@ -4,6 +4,9 @@ This document is the copy-paste UI brief for generating the InsightFlow AI
 frontend. It is derived from `docs/AGENT.md`, `docs/PRD.md`, `docs/PHASES.md`,
 and the live implementation plan in `PROGRESS.md`.
 
+For one single copy-paste block, use
+[`UI_GENERATION_MASTER_PROMPT.md`](UI_GENERATION_MASTER_PROMPT.md).
+
 Use the **master prompt** first. Then use one phase prompt at a time as the
 corresponding backend contract becomes available. Do not generate screens for a
 later phase as if those features already exist.
