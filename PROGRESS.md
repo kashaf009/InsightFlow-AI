@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 2 — Upload, validation and storage
-- **Next sub-phase:** 2.2 — Private storage and raw dataset persistence
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 and 2.6 are complete locally with tests passing; Phase 2.2 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** 2.3 — Parquet conversion and background runs
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1, 2.2, and 2.6 are complete locally with tests passing; Phase 2.3 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
-| 2 | Upload, validation and storage | [~] 2.1 and 2.6 complete; 2.2 not started | Plan 2.2 private storage and raw dataset persistence |
+| 2 | Upload, validation and storage | [~] 2.1, 2.2, and 2.6 complete; 2.3 not started | Plan Parquet conversion and background runs |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
@@ -363,7 +363,7 @@ and protected backend routes still require a verified Bearer session.
 **Tests/checks:** Frontend lint, type-check, Vitest, production build, auth
 redirect/error utility tests, and `make test`.
 
-**Latest verification:** Frontend lint, type-check, formatting, 7 frontend
+**Latest verification:** Frontend lint, type-check, formatting, 8 frontend
 tests, production build, and root `make test` pass. Live Supabase email delivery,
 confirmation-click, and browser two-user verification still require the user's
 Supabase Email provider, redirect allow-list, and test accounts; no credentials
@@ -442,6 +442,75 @@ sub-phase.
 **Needed from the user:** Nothing for the local validator and its tests. No
 remote migration or storage operation is authorized by this sub-phase.
 
+### 2.2 — Private storage and raw dataset persistence [x]
+
+**Goal:** Add an owner-scoped multipart upload endpoint that validates a CSV/XLSX
+file, stores the immutable original through a private-storage adapter, and
+persists the dataset plus raw version-1 metadata without exposing storage keys.
+
+**Steps:**
+
+- [x] Add SQLAlchemy models and repositories for `datasets` and
+  `dataset_versions`, matching the existing Supabase migration and SQLite test
+  boundary.
+- [x] Add a storage adapter protocol with a safe local filesystem implementation
+  for development/tests and an optional Supabase private-bucket implementation
+  selected by configuration.
+- [x] Add owner-scoped `POST /api/v1/projects/{project_id}/datasets/upload`
+  multipart handling with worksheet selection, validator integration, safe
+  UUID-based object keys, and stable error envelopes.
+- [x] Persist source filename, dimensions, schema metadata, raw version 1, and
+  the original storage reference only after the object write succeeds.
+- [x] Delete the object when metadata persistence fails; never return raw storage
+  paths or service-role credentials to the browser.
+- [x] Add owner-scoped `GET /api/v1/datasets/{dataset_id}` so the upload result
+  can be read back through the same authorization boundary.
+- [x] Add offline tests for valid CSV/XLSX upload, ownership isolation, storage
+  failure cleanup, database failure cleanup, duplicate dataset access, and
+  original-byte immutability.
+
+**Files involved:** `backend/app/api/endpoints/datasets.py`,
+`backend/app/config/settings.py`, `backend/app/core/errors.py`,
+`backend/app/core/ownership.py`, `backend/app/db/models.py`,
+`backend/app/db/repositories/datasets.py`, `backend/app/schemas/datasets.py`,
+`backend/app/services/storage.py`, `backend/app/main.py`, `backend/.env.example`,
+`backend/pyproject.toml`, `backend/uv.lock`, `backend/tests/test_datasets.py`,
+`README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- An authenticated owner can upload a valid CSV/XLSX to an existing project and
+  receives dataset metadata plus a raw version-1 identifier.
+- The original bytes are stored unchanged in a private/configured adapter and
+  the dataset records source filename, upload time, row count, column count,
+  schema metadata, and raw storage reference.
+- Another user receives the standard not-found response for both upload-target
+  projects and dataset metadata; no resource existence is disclosed.
+- Storage and database failures return safe errors and do not leave an orphaned
+  object or committed metadata record.
+- The API never returns a service-role key, signed URL, absolute local path, or
+  raw storage key to the browser.
+- Tests remain offline and `make test` passes. Real Supabase Storage verification
+  remains a separate authorized integration check.
+
+**Tests/checks:** focused dataset tests, Ruff, format checks, root `make test`,
+and a local FastAPI multipart smoke request using the test storage adapter.
+
+**Latest verification:** `make test` passes with 40 backend tests and 8 frontend
+tests. Focused dataset tests pass with 4 cases covering valid persistence,
+ownership isolation, storage failure, and database-failure cleanup. A real
+Supabase Storage request was not run. `make docker-build` was attempted but
+could not run because the local Docker daemon socket was unavailable.
+
+**Risks:** The local adapter is not a production substitute for Supabase
+Storage; production must set `STORAGE_BACKEND=supabase` and server-only storage
+credentials. No remote migration is needed because the existing migration
+already defines the Phase 2 metadata tables and private buckets.
+
+**Needed from the user:** Nothing for the offline implementation. Supabase
+Storage credentials and explicit authorization are needed only for live storage
+verification.
+
 ## Phase 3 — Profiling and data-quality report
 
 **Goal:** Persist deterministic schema, quality, anomaly, and preview results and expose them in the UI.
@@ -500,6 +569,16 @@ remote migration or storage operation is authorized by this sub-phase.
 
 ## Log
 
+- 2026-10-19 — Completed Phase 2.2 locally: added owner-scoped multipart dataset
+  upload and metadata readback, immutable raw version-1 records, safe local and
+  optional Supabase private-storage adapters, storage/database cleanup behavior,
+  4 dataset endpoint tests, `python-multipart`, `.data` isolation, and Tailwind-
+  first guidance for future frontend work. `make test` passes with 40 backend
+  tests and 8 frontend tests. Also fixed local frontend operation issues by
+  making the browser Supabase client a singleton, allowing the development
+  frontend on ports 3000/3001 through exact local CORS origins, and adding the
+  Next scroll-behavior attribute. Phase 2.3 is next; no remote storage or
+  migration operation was performed.
 - 2026-10-19 — Implemented user-requested Phase 2.6 auth entry routes using
   Supabase Auth as the canonical identity/session system: `/login`, `/signup`,
   `/auth/callback`, `/forgot-password`, protected `/projects`, persistent

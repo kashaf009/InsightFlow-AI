@@ -41,6 +41,10 @@ its `screen.png` as the visual source of truth for that page.
   as typed Next.js/React components using real routes and real local state;
   never copy CDN Tailwind scripts, `href="#"` placeholders, fake API success,
   or prototype-only controls into production.
+- Use Tailwind utility classes as the default styling mechanism for new
+  frontend pages and components. Do not add page-specific normal CSS or large
+  component stylesheets when Tailwind can express the design. Keep existing
+  global/reference CSS unchanged unless the task explicitly migrates it.
 - Keep sample/demo data visibly labeled as `Sample data` and do not present it
   as a user's real dataset, KPI, upload, or completed run.
 - Before marking frontend work complete, compare the rendered page with the

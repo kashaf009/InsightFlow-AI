@@ -6,25 +6,13 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from ...core.auth import CurrentUser, get_current_user
-from ...core.errors import AuthenticationError, ProjectNotFoundError
+from ...core.errors import ProjectNotFoundError
+from ...core.ownership import owner_id_for
 from ...db.repositories.projects import ProjectRepository
 from ...db.session import get_db_session
 from ...schemas.projects import ProjectCreate, ProjectResponse
 
 router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
-
-
-def owner_id_for(user: CurrentUser) -> UUID:
-    """Convert the Supabase subject claim to the UUID used by the schema."""
-
-    try:
-        return UUID(user.user_id)
-    except ValueError as exc:
-        raise AuthenticationError(
-            "INVALID_TOKEN",
-            "The access token subject is invalid.",
-            "Sign in again and retry the request.",
-        ) from exc
 
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)

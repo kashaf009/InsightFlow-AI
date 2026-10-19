@@ -72,6 +72,54 @@ class UploadValidationError(AppError):
         super().__init__(400, code, message, next_step)
 
 
+class DatasetNotFoundError(AppError):
+    """A dataset is absent or belongs to a different user."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "DATASET_NOT_FOUND",
+            "Dataset not found.",
+            "Check the dataset ID and try again.",
+        )
+
+
+class StorageConfigurationError(AppError):
+    """Private raw storage is not configured safely."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "STORAGE_NOT_CONFIGURED",
+            "Private file storage is not configured on this server.",
+            "Configure the private storage settings, then retry the upload.",
+        )
+
+
+class StorageWriteError(AppError):
+    """A private storage operation failed without exposing provider details."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "STORAGE_WRITE_FAILED",
+            "The original file could not be stored safely.",
+            "Retry the upload. If it continues, provide the request ID to support.",
+        )
+
+
+class DatasetPersistenceError(AppError):
+    """Dataset metadata could not be persisted after validation/storage."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "DATASET_PERSISTENCE_FAILED",
+            "The dataset metadata could not be saved.",
+            "Retry the upload. If it continues, provide the request ID to support.",
+        )
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 
