@@ -3,7 +3,7 @@
 from pathlib import PurePath
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -17,15 +17,18 @@ from ...core.errors import (
 from ...core.ownership import owner_id_for
 from ...db.repositories.datasets import DatasetRepository
 from ...db.repositories.projects import ProjectRepository
+from ...db.repositories.runs import RunRepository
 from ...db.session import get_db_session
 from ...schemas.datasets import DatasetResponse, DatasetVersionResponse
+from ...schemas.runs import RunResponse
 from ...services.file_validation import UploadCandidate, validate_upload
-from ...services.storage import StorageAdapter, get_storage
+from ...services.run_tasks import process_ingestion_run
+from ...services.storage import StorageAdapter, get_cleaned_storage, get_storage
 
 router = APIRouter(tags=["datasets"])
 
 
-def _dataset_response(dataset, version) -> DatasetResponse:
+def _dataset_response(dataset, version, run=None) -> DatasetResponse:
     return DatasetResponse(
         id=dataset.id,
         project_id=dataset.project_id,
@@ -35,7 +38,15 @@ def _dataset_response(dataset, version) -> DatasetResponse:
         column_count=dataset.column_count,
         schema_json=dataset.schema_json,
         created_at=dataset.created_at,
-        raw_version=DatasetVersionResponse.model_validate(version),
+        raw_version=DatasetVersionResponse(
+            id=version.id,
+            version=version.version,
+            kind=version.kind,
+            row_count=version.row_count,
+            created_at=version.created_at,
+            parquet_ready=version.parquet_storage_path is not None,
+        ),
+        ingestion_run=RunResponse.model_validate(run) if run is not None else None,
     )
 
 
@@ -46,6 +57,7 @@ def _schema_for(result) -> dict:
             for position, column in enumerate(result.columns, start=1)
         ],
         "format": result.format.value,
+        "content_type": result.content_type,
         "encoding": result.encoding,
         "delimiter": result.delimiter,
         "worksheet": result.worksheet,
@@ -60,12 +72,14 @@ def _schema_for(result) -> dict:
 )
 async def upload_dataset(
     project_id: UUID,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     worksheet: str | None = Form(default=None),
     user: CurrentUser = Depends(get_current_user),
     session: Session = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
     storage: StorageAdapter = Depends(get_storage),
+    cleaned_storage: StorageAdapter = Depends(get_cleaned_storage),
 ) -> DatasetResponse:
     """Validate, privately store, and persist one immutable raw upload."""
 
@@ -91,7 +105,7 @@ async def upload_dataset(
     storage.put(storage_key, content, file.content_type or "application/octet-stream")
 
     try:
-        dataset, version = DatasetRepository.create_raw(
+        dataset, version, run = DatasetRepository.create_raw_with_ingestion(
             session,
             dataset_id=dataset_id,
             version_id=version_id,
@@ -111,7 +125,17 @@ async def upload_dataset(
             pass
         raise DatasetPersistenceError() from exc
 
-    return _dataset_response(dataset, version)
+    if settings.resolved_database_url:
+        background_tasks.add_task(
+            process_ingestion_run,
+            run.id,
+            owner_id,
+            settings,
+            storage,
+            cleaned_storage,
+        )
+
+    return _dataset_response(dataset, version, run)
 
 
 @router.get("/api/v1/datasets/{dataset_id}", response_model=DatasetResponse)
@@ -126,4 +150,5 @@ def get_dataset(
     if result is None:
         raise DatasetNotFoundError()
     dataset, version = result
-    return _dataset_response(dataset, version)
+    run = RunRepository.get_ingestion_for_dataset(session, dataset.id, owner_id_for(user))
+    return _dataset_response(dataset, version, run)

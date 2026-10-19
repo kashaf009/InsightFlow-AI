@@ -3,9 +3,9 @@
 ## Current focus
 
 - **Active phase:** Phase 2 — Upload, validation and storage
-- **Next sub-phase:** 2.3 — Parquet conversion and background runs
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1, 2.2, and 2.6 are complete locally with tests passing; Phase 2.3 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
-- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
+- **Next sub-phase:** 2.4 — Upload UI and polling
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1, 2.2, 2.3, and 2.6 are complete locally with tests passing. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
 ## Overview
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
-| 2 | Upload, validation and storage | [~] 2.1, 2.2, and 2.6 complete; 2.3 not started | Plan Parquet conversion and background runs |
+| 2 | Upload, validation and storage | [~] 2.1, 2.2, 2.3, and 2.6 complete; 2.4 and 2.5 remain | Plan and implement upload UI/polling |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
@@ -511,6 +511,107 @@ already defines the Phase 2 metadata tables and private buckets.
 Storage credentials and explicit authorization are needed only for live storage
 verification.
 
+### 2.3 — Parquet conversion and background runs [x]
+
+**Goal:** Convert each immutable raw upload into a private, type-preserving
+Parquet artifact through a tracked background run, while preserving the raw
+bytes and exposing only owner-scoped run status to the browser.
+
+**Implemented design:** Added nullable `parquet_storage_path` to
+`dataset_versions` and extended `runs.run_type` with `ingestion`. The raw
+storage reference remains immutable, the derived artifact has a durable
+server-side reference, and the upload endpoint returns `201` with a queued
+ingestion run without claiming conversion has completed.
+
+**Steps:**
+
+- [x] Confirm the two schema extensions above and add a versioned local
+  migration; update the setup/database documentation and static migration
+  checks without applying anything to the remote Supabase project.
+- [x] Add SQLAlchemy `Run`/status models and owner-scoped repositories for
+  creating queued runs, making the `queued → running → succeeded|failed`
+  transitions, recording timestamps and safe summaries, and marking stale
+  `running` work as `interrupted`.
+- [x] Extend the private storage boundary with safe read support and a
+  separate derived-artifact destination (using the existing private derived
+  bucket convention), covering both local test storage and the optional
+  server-only Supabase adapter without exposing object keys.
+- [x] Add a deterministic Parquet conversion service: read the already
+  validated CSV/XLSX bytes, use the selected worksheet and cached Excel values,
+  preserve column order and row values, enforce the configured row/column
+  limits, and write only the derived artifact. Conversion must never mutate or
+  replace the original upload.
+- [x] Refactor upload persistence so the raw object, dataset/version metadata,
+  and queued ingestion run are created with safe cleanup on database failure;
+  schedule the conversion with FastAPI `BackgroundTasks` using a fresh database
+  session, then update the version artifact reference and run summary on
+  success.
+- [x] Add `GET /api/v1/runs/{run_id}` with the existing JWT and project-owner
+  boundary. Return status, timestamps, run type, dataset/version IDs, and
+  sanitized summary/error fields only; never return raw or derived storage
+  paths, service credentials, parser traces, or raw records.
+- [x] Handle conversion failures by marking the run `failed` with a stable
+  error code, deleting any partial Parquet object, and retaining the immutable
+  raw dataset for retry/support. On process startup, mark previously running
+  ingestion runs as `interrupted` without preventing the public health route
+  from starting when the database is not configured.
+- [x] Add focused fixtures and regression tests for CSV/XLSX conversion,
+  cached-formula values, type/row/column preservation, raw-byte immutability,
+  run transitions and polling, two-user isolation, failure cleanup, and stale
+  run recovery. Update the README and progress evidence with the actual local
+  checks.
+
+**Files involved:** `supabase/migrations/0002_phase_2_3_ingestion_runs.sql`,
+`backend/app/db/models.py`, `backend/app/db/repositories/datasets.py`,
+`backend/app/db/repositories/runs.py`, `backend/app/schemas/datasets.py`,
+`backend/app/schemas/runs.py`, `backend/app/services/storage.py`,
+`backend/app/services/parquet.py`, `backend/app/services/run_tasks.py`,
+`backend/app/api/endpoints/datasets.py`, `backend/app/api/endpoints/runs.py`,
+`backend/app/main.py`, `backend/app/config/settings.py`,
+`backend/pyproject.toml`, `backend/uv.lock`, `backend/tests/test_datasets.py`,
+`backend/tests/test_parquet.py`, `backend/tests/test_runs.py`,
+`docs/SETUP_ENV_AND_DATABASE.md`, `README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- A valid upload stores the original bytes unchanged, creates raw version 1,
+  creates one queued ingestion run, and returns its safe ID/status without a
+  storage path or false success claim.
+- The background run reads only the private raw object, writes a separate
+  private Parquet artifact, records its reference server-side, and transitions
+  through the documented statuses with timestamps and a safe summary.
+- CSV and XLSX fixtures retain the validated row count, column order, values,
+  and supported types; formulas are represented by cached values and no
+  cleaning or normalization is introduced in this conversion step.
+- The run status endpoint and dataset readback enforce project ownership;
+  another user receives the standard not-found response and learns nothing
+  about the run or its files.
+- Validation, storage, database, conversion, and background failures produce
+  stable error information, clean up partial derived objects, retain the raw
+  source, and never expose traces, secrets, raw rows, or absolute paths.
+- `make test`, the focused Parquet/run tests, Ruff, format checks, and local
+  migration checks pass. Remote Supabase Storage/run verification remains
+  explicitly unclaimed until separately authorized.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_parquet.py
+tests/test_runs.py tests/test_datasets.py`, `uv run --locked --offline ruff
+check app tests`, `uv run --locked --offline ruff format --check app tests`,
+`python3 scripts/check_migration.py`, and root `make test`. Attempt
+`make docker-build` when the Docker daemon is available; record it as an
+environment gap rather than a false pass when it is not.
+
+**Risks:** FastAPI `BackgroundTasks` are intentionally the MVP mechanism and
+in-flight work can be lost on process restart; startup recovery makes that
+state visible as `interrupted` but does not provide a durable queue. Pandas,
+PyArrow, and Excel conversion increase the locked dependency footprint and
+must remain within the upload resource caps. The schema migration and live
+Supabase adapter require a separately authorized remote verification.
+
+**Needed from the user:** Confirm the recommended `ingestion` run type and
+`parquet_storage_path` schema additions before implementation. No local
+credentials are needed; Supabase database/storage credentials and explicit
+authorization are needed only for a live migration/storage/run check.
+
 ## Phase 3 — Profiling and data-quality report
 
 **Goal:** Persist deterministic schema, quality, anomaly, and preview results and expose them in the UI.
@@ -569,6 +670,11 @@ verification.
 
 ## Log
 
+- 2026-10-19 — Planned Phase 2.3: track ingestion runs, convert validated raw
+  uploads to private Parquet in FastAPI background tasks, preserve raw bytes,
+  expose owner-scoped polling, recover interrupted runs, and test failure
+  cleanup. Implementation and remote migration are not started; the proposed
+  schema extensions need confirmation before coding.
 - 2026-10-19 — Completed Phase 2.2 locally: added owner-scoped multipart dataset
   upload and metadata readback, immutable raw version-1 records, safe local and
   optional Supabase private-storage adapters, storage/database cleanup behavior,

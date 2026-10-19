@@ -121,6 +121,8 @@ def test_owner_uploads_and_reads_back_immutable_raw_metadata(
     assert payload["column_count"] == 2
     assert payload["raw_version"]["version"] == 1
     assert payload["raw_version"]["kind"] == "raw"
+    assert payload["ingestion_run"]["status"] == "queued"
+    assert payload["ingestion_run"]["run_type"] == "ingestion"
     assert "storage_path" not in payload
     assert len(storage.objects) == 1
     assert next(iter(storage.objects.values())) == content
