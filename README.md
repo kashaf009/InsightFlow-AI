@@ -16,9 +16,9 @@ and the agent are still planned work.
 - Docker, only for the container workflow
 
 The local validation suite does not require Supabase credentials or an LLM key.
-Protected project routes and the browser sign-in flow do require the public
-Supabase settings and server-side JWT/database settings described in the
-environment templates. If Python 3.12 is not installed globally, `uv` can
+The browser auth flow requires the public Supabase URL and anon key; protected
+project routes also require the server-side JWT/database settings described in
+the environment templates. If Python 3.12 is not installed globally, `uv` can
 provision the pinned runtime when network access is available.
 
 ## First checkout
@@ -66,9 +66,32 @@ Start the frontend in a second terminal:
 make run-frontend
 ```
 
-Open <http://localhost:3000>. The page exposes the current sign-in and project
-workspace flow; upload storage and downstream analysis remain clearly outside
-the implemented scope.
+Open <http://localhost:3000>. The public landing page links to the Supabase
+authentication flow:
+
+- `/login` — sign in with a Supabase email/password session
+- `/signup` — create an account and handle email confirmation/resend
+- `/auth/callback` — process the Supabase confirmation/session callback
+- `/projects` — protected FastAPI-backed project workspace
+
+Only the canonical `/login` and `/signup` routes are exposed. Upload storage
+and downstream analysis remain outside the implemented scope.
+
+### Supabase auth setup
+
+Copy `frontend/.env.example` to `frontend/.env.local` and set the public
+Supabase URL and anon/publishable key. In the Supabase dashboard:
+
+1. Enable the Email provider.
+2. Configure the Site URL for the frontend origin.
+3. Add the callback URL to the Auth redirect allow-list, for example
+   `http://localhost:3000/auth/callback`.
+4. Keep email confirmation enabled when testing the confirmation screen.
+
+Supabase Auth owns identity, password storage, sessions, refresh tokens, and
+confirmation emails. The browser sends only the resulting Bearer access token
+to FastAPI; FastAPI verifies it and scopes project access by user ownership.
+No custom parallel token format is used.
 
 ## Checks
 
@@ -125,8 +148,10 @@ PROGRESS.md     Canonical implementation progress record
 
 ## Current scope
 
-The health route is public by design. Project routes require Supabase JWT
-verification and ownership checks. The backend's Phase 2.1 validator accepts
+The health route is public by design. `/login`, `/signup`, and `/auth/callback`
+use the browser-safe Supabase client with persistent sessions and token refresh.
+`/projects` requires a Supabase session, while the backend project routes require
+Supabase JWT verification and ownership checks. The backend's Phase 2.1 validator accepts
 only hardened CSV/XLSX candidates, rejects unsafe or malformed input with stable
 errors, and does not persist or modify source bytes. The upload endpoint,
 private-storage adapter, and dataset records are the next Phase 2 slices. The

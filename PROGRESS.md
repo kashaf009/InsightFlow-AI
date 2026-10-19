@@ -4,9 +4,9 @@
 
 - **Active phase:** Phase 2 — Upload, validation and storage
 - **Next sub-phase:** 2.2 — Private storage and raw dataset persistence
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 is complete locally with tests passing; Phase 2.2 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 and 2.6 are complete locally with tests passing; Phase 2.2 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
-- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order.
+- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
 ## Overview
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
-| 2 | Upload, validation and storage | [~] 2.1 complete; 2.2 not started | Plan 2.2 private storage and raw dataset persistence |
+| 2 | Upload, validation and storage | [~] 2.1 and 2.6 complete; 2.2 not started | Plan 2.2 private storage and raw dataset persistence |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
@@ -326,7 +326,7 @@ credential was required.
 
 **Planned sub-phases:** 2.1 upload contracts and file hardening; 2.2 private storage and raw dataset persistence; 2.3 Parquet conversion and background runs; 2.4 upload UI and polling; 2.5 invalid-input test matrix; 2.6 frontend signup/signin entry routes.
 
-### 2.6 — Frontend signup and signin entry routes [ ]
+### 2.6 — Frontend signup and signin entry routes [x]
 
 **Goal:** Add explicit public authentication entry points at `/signup` and `/login`,
 while preserving the existing Supabase session boundary and protected FastAPI
@@ -334,28 +334,40 @@ project flow.
 
 **Steps:**
 
-- [ ] Add `/login` with email/password sign-in, loading, invalid-credentials,
+- [x] Add `/login` with email/password sign-in, loading, invalid-credentials,
   email-confirmation, provider-error, and session-expired states.
-- [ ] Add `/signup` with email, password, confirmation/password-rule guidance,
+- [x] Add `/signup` with email, password, confirmation/password-rule guidance,
   duplicate-email, weak-password, email-confirmation, and success states.
-- [ ] Add links between `/login` and `/signup`, plus a safe redirect to the
+- [x] Add links between `/login` and `/signup`, plus a safe redirect to the
   originally requested protected route after authentication.
-- [ ] Keep Supabase public URL and anon/publishable key browser-safe; never expose
+- [x] Keep Supabase public URL and anon/publishable key browser-safe; never expose
   service-role/database/JWT/LLM secrets.
-- [ ] Add frontend tests for route states and session transitions, run the
-  production build, and update the README with the local auth flow.
+- [x] Add the shared Supabase session provider, `/auth/callback`, `/projects`
+  protection, `/forgot-password`, auth utility tests, production build, and
+  README setup instructions. Keep only the canonical `/login` and `/signup`
+  routes; do not add duplicate `/sign-in` or `/sign-up` aliases.
 
 **Files involved:** `frontend/src/app/login/`, `frontend/src/app/signup/`,
-`frontend/src/features/auth/`, `frontend/src/lib/supabase/`, frontend tests,
-`README.md`, and `PROGRESS.md`.
+`frontend/src/app/auth/callback/`, `frontend/src/app/forgot-password/`,
+`frontend/src/app/projects/`, `frontend/src/features/auth/`,
+`frontend/src/lib/auth/`, `frontend/src/lib/supabase/`, frontend tests,
+`frontend/.env.example`, `README.md`, and `PROGRESS.md`.
 
 **Acceptance criteria:** A visitor can reach `/login` or `/signup` directly; a
-successful Supabase session redirects to the requested protected page; signup
-explains email confirmation; invalid/duplicate/weak-password states are clear;
-protected project routes still require a Bearer session.
+successful Supabase session redirects to a safe requested protected page;
+signup explains email confirmation and supports resend; invalid/duplicate/
+weak-password states are clear; browser reload preserves the Supabase session;
+`/projects` passes the latest Supabase access token to the FastAPI project API;
+and protected backend routes still require a verified Bearer session.
 
-**Tests/checks:** Frontend lint, type-check, Vitest, production build, and
-`make test`.
+**Tests/checks:** Frontend lint, type-check, Vitest, production build, auth
+redirect/error utility tests, and `make test`.
+
+**Latest verification:** Frontend lint, type-check, formatting, 7 frontend
+tests, production build, and root `make test` pass. Live Supabase email delivery,
+confirmation-click, and browser two-user verification still require the user's
+Supabase Email provider, redirect allow-list, and test accounts; no credentials
+or remote auth mutation were performed from this workspace.
 
 **Risks:** This is a user-requested auth-entry addition to Phase 2 even though
 the Supabase auth boundary was introduced in Phase 1; the existing Phase 1
@@ -488,6 +500,15 @@ remote migration or storage operation is authorized by this sub-phase.
 
 ## Log
 
+- 2026-10-19 — Implemented user-requested Phase 2.6 auth entry routes using
+  Supabase Auth as the canonical identity/session system: `/login`, `/signup`,
+  `/auth/callback`, `/forgot-password`, protected `/projects`, persistent
+  session/token refresh handling, safe return
+  paths, email confirmation/resend, password visibility, validation/error states,
+  and UI aligned to the supplied sign-in/sign-up references. Added auth utility
+  tests and updated README/environment setup. Frontend build and tests pass;
+  live email delivery and browser confirmation require the user's Supabase
+  provider/redirect configuration and test accounts.
 - 2026-10-19 — Completed user-requested Phase 0.6: implemented the `/` home
   landing page from `UI/insightflow_ai_home`, added the mandatory `UI/` analysis
   workflow to `docs/AGENT.md`, matched the reference fonts/colors/components,

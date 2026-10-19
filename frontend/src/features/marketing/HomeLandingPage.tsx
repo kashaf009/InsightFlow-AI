@@ -29,10 +29,10 @@ export function HomeLandingPage() {
             and explore actionable revenue trends.
           </p>
           <div className="home-hero-actions">
-            <Link className="home-primary-button" href="#preview">
+            <Link className="home-primary-button" href="/signup">
               Get started
             </Link>
-            <Link className="home-sign-in-link home-hero-link" href="#preview">
+            <Link className="home-sign-in-link home-hero-link" href="/login">
               Sign in
             </Link>
           </div>
@@ -163,15 +163,15 @@ function HomeHeader() {
         </nav>
 
         <div className="home-header-actions">
-          <a className="home-sign-in-link" href="#preview">
+          <Link className="home-sign-in-link" href="/login">
             Sign in
-          </a>
-          <a className="home-primary-button" href="#preview">
+          </Link>
+          <Link className="home-primary-button" href="/signup">
             Get started
-          </a>
-          <span aria-hidden="true" className="home-user-mark">
+          </Link>
+          <Link aria-label="Open workspace" className="home-user-mark" href="/projects">
             <span className="home-icon">person</span>
-          </span>
+          </Link>
         </div>
       </div>
     </header>
