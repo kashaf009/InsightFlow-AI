@@ -8,6 +8,12 @@ Read this file at the start of every session. Then open `PROGRESS.md` to see whe
 
 GIT_REPO:https://github.com/kashaf009/InsightFlow-AI.git
 
+
+working loop :
+
+plan -> code -> test -> commit -> ask for approval for pushing -> update progress.md -> push
+
+
 ## 1. Source of truth (read in this order)
 
 1. `AGENT.md` (this file): how to work.
@@ -17,6 +23,29 @@ GIT_REPO:https://github.com/kashaf009/InsightFlow-AI.git
 5. `docs/SETUP_ENV_AND_DATABASE.md`: environment variables, Supabase, migration SQL.
 
 ## 2. Non-negotiable rules
+
+### Frontend UI reference rule
+
+When creating or changing any frontend page, component, route, or interaction,
+always inspect the matching reference under `UI/` first. Treat `UI/UI.md`,
+`UI/calm_editorial_intelligence/DESIGN.md`, the relevant page `code.html`, and
+its `screen.png` as the visual source of truth for that page.
+
+- Match the reference's typography, font loading, color tokens, spacing,
+  layout, responsive behavior, cards, controls, icons, buttons, states, and
+  interaction hierarchy before introducing new visual patterns.
+- Reuse the same components and visual language across pages. Do not create a
+  competing color palette, font system, button style, card treatment, or
+  navigation pattern without documenting the reason.
+- The HTML files are visual prototypes, not production behavior. Rebuild them
+  as typed Next.js/React components using real routes and real local state;
+  never copy CDN Tailwind scripts, `href="#"` placeholders, fake API success,
+  or prototype-only controls into production.
+- Keep sample/demo data visibly labeled as `Sample data` and do not present it
+  as a user's real dataset, KPI, upload, or completed run.
+- Before marking frontend work complete, compare the rendered page with the
+  matching screenshot at desktop and mobile widths, then run the frontend
+  lint, type-check, format check, tests, and production build.
 
 Product rules (from the PRD):
 - The LLM plans and explains. Deterministic Python tools compute every number. Never let the model invent metric values, run arbitrary code, or run unrestricted SQL.
