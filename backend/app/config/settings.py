@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     cors_allowed_origins: str = "http://localhost:3000"
 
     supabase_url: str | None = None
+    supabase_service_role_key: str | None = None
     database_url: str | None = None
     supabase_db_url: str | None = None
     supabase_jwks_url: str | None = None
@@ -34,6 +35,9 @@ class Settings(BaseSettings):
     max_rows: int = Field(default=200_000, ge=1, le=5_000_000)
     max_columns: int = Field(default=1_000, ge=1, le=16_384)
     max_uncompressed_xlsx_mb: int = Field(default=200, ge=1, le=2_000)
+    storage_backend: str = "local"
+    storage_root: str = ".data/storage"
+    storage_bucket_raw: str = "raw-uploads"
 
     @property
     def resolved_database_url(self) -> str | None:
@@ -45,7 +49,16 @@ class Settings(BaseSettings):
     def allowed_cors_origins(self) -> list[str]:
         """Return exact browser origins allowed to call the API."""
 
-        return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
+        origins: list[str] = []
+        for origin in self.cors_allowed_origins.split(","):
+            stripped = origin.strip()
+            if stripped:
+                origins.append(stripped)
+        if self.app_env.lower() in {"development", "dev", "local"}:
+            for local_origin in ("http://localhost:3000", "http://localhost:3001"):
+                if local_origin not in origins:
+                    origins.append(local_origin)
+        return origins
 
     @property
     def allowed_jwt_algorithms(self) -> tuple[str, ...]:

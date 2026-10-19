@@ -2,10 +2,11 @@
 
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository is
-currently in **Phase 2.1 (upload contracts and file hardening)**: the Next.js
+currently in **Phase 2.2 (private storage and raw dataset persistence)**: the Next.js
 frontend, Supabase JWT/project boundary, and an offline-testable CSV/XLSX
-validation service are available. Raw storage, dataset persistence, analytics,
-and the agent are still planned work.
+validation service, owner-scoped upload endpoint, and raw dataset metadata
+persistence are available. Parquet conversion, profiling, analytics, and the
+agent are still planned work.
 
 ## Prerequisites
 
@@ -74,8 +75,20 @@ authentication flow:
 - `/auth/callback` — process the Supabase confirmation/session callback
 - `/projects` — protected FastAPI-backed project workspace
 
-Only the canonical `/login` and `/signup` routes are exposed. Upload storage
-and downstream analysis remain outside the implemented scope.
+Only the canonical `/login` and `/signup` routes are exposed. The protected
+upload endpoint is:
+
+```text
+POST /api/v1/projects/{project_id}/datasets/upload
+GET  /api/v1/datasets/{dataset_id}
+```
+
+The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
+field. Local development stores immutable raw objects below `.data/storage`.
+For production, set `STORAGE_BACKEND=supabase` and provide the server-only
+Supabase service-role key; the raw bucket remains private and storage paths are
+never returned to the browser. Parquet conversion and downstream analysis remain
+outside the implemented scope.
 
 ### Supabase auth setup
 
@@ -151,12 +164,12 @@ PROGRESS.md     Canonical implementation progress record
 The health route is public by design. `/login`, `/signup`, and `/auth/callback`
 use the browser-safe Supabase client with persistent sessions and token refresh.
 `/projects` requires a Supabase session, while the backend project routes require
-Supabase JWT verification and ownership checks. The backend's Phase 2.1 validator accepts
-only hardened CSV/XLSX candidates, rejects unsafe or malformed input with stable
-errors, and does not persist or modify source bytes. The upload endpoint,
-private-storage adapter, and dataset records are the next Phase 2 slices. The
-application will not let an LLM invent metric values or execute arbitrary code;
-those rules are defined in the PRD and guide all later phases.
+Supabase JWT verification and ownership checks. The backend's Phase 2.1 validator
+accepts only hardened CSV/XLSX candidates, rejects unsafe or malformed input with
+stable errors, and does not modify source bytes. Phase 2.2 now persists
+owner-scoped dataset metadata and raw version 1 through private storage adapters.
+The application will not let an LLM invent metric values or execute arbitrary
+code; those rules are defined in the PRD and guide all later phases.
 
 ## Data retention and deletion
 
