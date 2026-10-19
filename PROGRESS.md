@@ -4,15 +4,15 @@
 
 - **Active phase:** Phase 2 — Upload, validation and storage
 - **Next sub-phase:** 2.2 — Private storage and raw dataset persistence
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 is complete locally with tests passing; Phase 2.2 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 is complete locally with tests passing; Phase 2.2 is planned but not started. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install.
-- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9.
+- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order.
 
 ## Overview
 
 | Phase | Scope | Status | Next action |
 |---|---|---|---|
-| 0 | Foundation and tooling | [~] 0.4 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
+| 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [~] 2.1 complete; 2.2 not started | Plan 2.2 private storage and raw dataset persistence |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
@@ -148,6 +148,57 @@
 **Risks:** This sub-phase changes remote systems and may incur cost; it remains blocked until the user explicitly chooses providers and authorizes the work.
 
 **Needed from the user:** Hosting provider(s), remote repository/CI target if applicable, and credentials placed in local/provider secret stores. Never paste credentials into chat.
+
+### 0.6 — UI reference baseline and public home landing [x]
+
+**Goal:** Establish the shared UI-reference workflow and implement the public
+home route to match the user-provided `UI/insightflow_ai_home` prototype without
+introducing fake product behavior.
+
+**Steps:**
+
+- [x] Inspect `UI/UI.md`, `UI/calm_editorial_intelligence/DESIGN.md`, and the
+  home page `code.html`/`screen.png` before implementation.
+- [x] Add a mandatory UI-reference rule to `docs/AGENT.md` for all future
+  frontend pages, components, routes, and interactions.
+- [x] Replace the previous root authentication gate with the public home
+  landing composition: reference header, hero, sample preview, KPI tiles,
+  chart/table toggle, benefits, and footer.
+- [x] Match the reference typography, palette, spacing, responsive behavior,
+  icons, buttons, focus states, and reduced-motion behavior.
+- [x] Keep demo values visibly labeled `Sample data`; do not connect them to
+  projects, uploads, or analytics APIs.
+- [x] Update the Tailwind scan paths and verify the route with frontend checks
+  and a production build.
+
+**Files involved:** `docs/AGENT.md`, `frontend/src/app/page.tsx`,
+`frontend/src/app/globals.css`, `frontend/src/features/marketing/`,
+`frontend/tailwind.config.ts`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- `/` renders the public home composition from the matching UI reference.
+- Newsreader, Plus Jakarta Sans, and Material Symbols are loaded for the
+  reference typography and icon treatment.
+- The sample revenue chart switches to the matching accessible table view using
+  real React state.
+- Desktop content uses the requested 10rem side margins while compact layouts
+  retain usable 20px gutters.
+- No fake upload, authentication success, pipeline state, or analytics API call
+  is introduced by the marketing preview.
+- Existing backend and project API behavior remains unchanged.
+
+**Tests/checks:** `npm run lint --prefix frontend`,
+`npm run type-check --prefix frontend`, `npm run format:check --prefix frontend`,
+`npm test --prefix frontend -- --run`, `npm run build --prefix frontend`, and
+root `make test`.
+
+**Risks:** The supplied UI prototypes are local reference assets and are not
+production routes. Header/footer destinations remain in-page anchors until the
+corresponding auth, pricing, privacy, and terms routes are implemented.
+
+**Needed from the user:** Nothing for the local UI baseline. No remote system or
+credential was required.
 
 ## Phase 1 — Database, auth and project CRUD
 
@@ -437,6 +488,12 @@ remote migration or storage operation is authorized by this sub-phase.
 
 ## Log
 
+- 2026-10-19 — Completed user-requested Phase 0.6: implemented the `/` home
+  landing page from `UI/insightflow_ai_home`, added the mandatory `UI/` analysis
+  workflow to `docs/AGENT.md`, matched the reference fonts/colors/components,
+  added the chart/table interaction, and set desktop side margins to `10rem`
+  with mobile gutters at `20px`. Frontend checks, production build, and root
+  `make test` pass. Pushed as `88c25e4` on `feature/dev`.
 - 2026-10-18 — Completed Phase 2.1: added typed CSV/XLSX validation,
   sanitized filenames, MIME/signature/encoding/delimiter/row checks, XLSX
   worksheet, dimension, macro/ZIP, malformed-XML, and values-only hardening,
