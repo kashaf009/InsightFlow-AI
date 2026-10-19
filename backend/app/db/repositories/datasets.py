@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Dataset, DatasetVersion, Project
+from ..models import Dataset, DatasetVersion, Project, Run, RunType
 
 
 class DatasetRepository:
@@ -50,6 +50,55 @@ class DatasetRepository:
         return dataset, version
 
     @staticmethod
+    def create_raw_with_ingestion(
+        session: Session,
+        *,
+        dataset_id: UUID,
+        version_id: UUID,
+        project_id: UUID,
+        name: str,
+        source_filename: str,
+        storage_path: str,
+        row_count: int,
+        column_count: int,
+        schema_json: dict,
+    ) -> tuple[Dataset, DatasetVersion, Run]:
+        """Persist raw metadata and its queued ingestion run atomically."""
+
+        dataset = Dataset(
+            id=dataset_id,
+            project_id=project_id,
+            name=name,
+            source_filename=source_filename,
+            original_storage_path=storage_path,
+            row_count=row_count,
+            column_count=column_count,
+            schema_json=schema_json,
+        )
+        version = DatasetVersion(
+            id=version_id,
+            dataset_id=dataset_id,
+            version=1,
+            kind="raw",
+            storage_path=storage_path,
+            row_count=row_count,
+        )
+        run = Run(
+            project_id=project_id,
+            dataset_id=dataset_id,
+            dataset_version_id=version_id,
+            run_type=RunType.INGESTION.value,
+            status="queued",
+            request_text="materialize raw upload",
+        )
+        session.add_all([dataset, version, run])
+        session.commit()
+        session.refresh(dataset)
+        session.refresh(version)
+        session.refresh(run)
+        return dataset, version, run
+
+    @staticmethod
     def get_for_owner(
         session: Session,
         dataset_id: UUID,
@@ -67,3 +116,30 @@ class DatasetRepository:
         )
         row = session.execute(statement).first()
         return (row[0], row[1]) if row else None
+
+    @staticmethod
+    def set_parquet_storage_path(
+        session: Session,
+        *,
+        dataset_version_id: UUID,
+        owner_id: UUID,
+        parquet_storage_path: str,
+    ) -> DatasetVersion | None:
+        """Record a derived artifact only through the owning project boundary."""
+
+        statement = (
+            select(DatasetVersion)
+            .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+            .join(Project, Project.id == Dataset.project_id)
+            .where(
+                DatasetVersion.id == dataset_version_id,
+                Project.owner_id == owner_id,
+            )
+        )
+        version = session.scalar(statement)
+        if version is None:
+            return None
+        version.parquet_storage_path = parquet_storage_path
+        session.commit()
+        session.refresh(version)
+        return version

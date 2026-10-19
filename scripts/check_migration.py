@@ -1,4 +1,4 @@
-"""Check the Phase 1 migration without requiring Supabase credentials."""
+"""Check the local migrations without requiring Supabase credentials."""
 
 import re
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase" / "migrations" / "0001_initial_schema.sql"
+PHASE_2_3_MIGRATION = ROOT / "supabase" / "migrations" / "0002_phase_2_3_ingestion_runs.sql"
 TABLES = (
     "projects",
     "datasets",
@@ -40,7 +41,24 @@ def main() -> None:
 
     assert "on conflict (id) do update" in sql.lower()
     assert "create policy" not in sql.lower(), "migration must remain deny-by-default"
-    print(f"migration static checks passed: {MIGRATION.relative_to(ROOT)}")
+
+    phase_2_3_sql = PHASE_2_3_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(
+        r"alter table public\.dataset_versions\s+add column if not exists\s+"
+        r"parquet_storage_path\s+text;",
+        phase_2_3_sql,
+        re.IGNORECASE,
+    ), "missing nullable parquet artifact reference"
+    assert "drop constraint if exists runs_run_type_check" in phase_2_3_sql.lower()
+    assert re.search(
+        r"check\s*\(run_type\s+in\s*\([^)]*'ingestion'",
+        phase_2_3_sql,
+        re.IGNORECASE,
+    ), "missing ingestion run type"
+    print(
+        "migration static checks passed: "
+        f"{MIGRATION.relative_to(ROOT)}, {PHASE_2_3_MIGRATION.relative_to(ROOT)}"
+    )
 
 
 if __name__ == "__main__":

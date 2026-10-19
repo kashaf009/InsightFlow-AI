@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .runs import RunResponse
+
 
 class DatasetVersionResponse(BaseModel):
     """A version reference safe to return to the dataset owner."""
@@ -17,6 +19,7 @@ class DatasetVersionResponse(BaseModel):
     kind: str
     row_count: int | None = Field(default=None, ge=0)
     created_at: datetime
+    parquet_ready: bool = False
 
 
 class DatasetResponse(BaseModel):
@@ -33,3 +36,4 @@ class DatasetResponse(BaseModel):
     dataset_schema: dict[str, Any] | None = Field(default=None, alias="schema_json")
     created_at: datetime
     raw_version: DatasetVersionResponse
+    ingestion_run: RunResponse | None = None

@@ -1,12 +1,12 @@
 # InsightFlow AI
-
+stop
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository is
-currently in **Phase 2.2 (private storage and raw dataset persistence)**: the Next.js
-frontend, Supabase JWT/project boundary, and an offline-testable CSV/XLSX
-validation service, owner-scoped upload endpoint, and raw dataset metadata
-persistence are available. Parquet conversion, profiling, analytics, and the
-agent are still planned work.
+currently in **Phase 2.3 (Parquet conversion and background runs)**: the Next.js
+frontend, Supabase JWT/project boundary, hardened CSV/XLSX validation,
+owner-scoped raw upload persistence, private Parquet materialization, tracked
+ingestion runs, and owner-scoped run polling are available. Profiling,
+analytics, and the agent are still planned work.
 
 ## Prerequisites
 
@@ -81,14 +81,19 @@ upload endpoint is:
 ```text
 POST /api/v1/projects/{project_id}/datasets/upload
 GET  /api/v1/datasets/{dataset_id}
+GET  /api/v1/runs/{run_id}
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
-field. Local development stores immutable raw objects below `.data/storage`.
-For production, set `STORAGE_BACKEND=supabase` and provide the server-only
-Supabase service-role key; the raw bucket remains private and storage paths are
-never returned to the browser. Parquet conversion and downstream analysis remain
-outside the implemented scope.
+field. Local development stores immutable raw and derived objects below
+`.data/storage`. For production, set `STORAGE_BACKEND=supabase` and provide the
+server-only Supabase service-role key; the raw and cleaned-data buckets remain
+private and storage paths are never returned to the browser. A successful upload
+creates a queued `ingestion` run and returns its safe ID. FastAPI processes the
+raw object in a background task, writes a separate Parquet artifact to the
+private cleaned-data bucket, and exposes `queued`, `running`, `succeeded`,
+`failed`, or `interrupted` status through the polling endpoint. The raw upload is
+never replaced or modified.
 
 ### Supabase auth setup
 
@@ -166,8 +171,11 @@ use the browser-safe Supabase client with persistent sessions and token refresh.
 `/projects` requires a Supabase session, while the backend project routes require
 Supabase JWT verification and ownership checks. The backend's Phase 2.1 validator
 accepts only hardened CSV/XLSX candidates, rejects unsafe or malformed input with
-stable errors, and does not modify source bytes. Phase 2.2 now persists
+stable errors, and does not modify source bytes. Phase 2.2 persists
 owner-scoped dataset metadata and raw version 1 through private storage adapters.
+Phase 2.3 adds deterministic PyArrow conversion, separate private Parquet
+artifacts, safe ingestion-run metadata, startup recovery of stale runs as
+`interrupted`, and owner-scoped polling.
 The application will not let an LLM invent metric values or execute arbitrary
 code; those rules are defined in the PRD and guide all later phases.
 

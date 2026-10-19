@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     storage_backend: str = "local"
     storage_root: str = ".data/storage"
     storage_bucket_raw: str = "raw-uploads"
+    storage_bucket_cleaned: str = "cleaned-data"
 
     @property
     def resolved_database_url(self) -> str | None:

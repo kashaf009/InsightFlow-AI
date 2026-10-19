@@ -1,6 +1,9 @@
 # Setup Guide: Environment Variables and Database
 
-Covers Phase 0 and Phase 1. Supabase's dashboard labels and key names change from time to time, so if a name below differs from what you see, follow the dashboard and keep the same purpose.
+Covers the local environment and Supabase migrations through Phase 2.3.
+Supabase's dashboard labels and key names change from time to time, so if a
+name below differs from what you see, follow the dashboard and keep the same
+purpose.
 
 ---
 
@@ -160,6 +163,12 @@ supabase migration new initial_schema
 ```
 
 Paste the SQL below into the generated file in `supabase/migrations/`.
+
+The repository already contains the reviewed migrations
+`0001_initial_schema.sql` and `0002_phase_2_3_ingestion_runs.sql`. Apply them
+in filename order with the Supabase migration workflow. The second migration
+adds `dataset_versions.parquet_storage_path` and permits the `ingestion` run
+type; it does not alter or replace raw storage references.
 
 ```sql
 -- 0001_initial_schema.sql
