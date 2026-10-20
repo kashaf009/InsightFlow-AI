@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 2 — Upload, validation and storage
-- **Next sub-phase:** 2.4 — Upload UI and polling
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1, 2.2, 2.3, 2.4, and 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Live Supabase/browser verification remains a documented environment gap. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 3 — Profiling and data-quality report (planning next)
+- **Next sub-phase:** Phase 3.1 — Profile service
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
-| 2 | Upload, validation and storage | [~] 2.1, 2.2, 2.3, 2.4, and 2.6 complete; 2.5 remains | Plan and implement invalid-input test matrix |
+| 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
@@ -690,6 +690,70 @@ requires an authenticated browser session that is not configured here.
 still needs a configured Supabase browser session, backend JWT/database settings,
 and an authorized storage environment; no secrets should be pasted into chat.
 
+### 2.5 — Invalid-input test matrix [x]
+
+**Goal:** Prove that invalid CSV/XLSX uploads fail safely and deterministically at
+the validation and multipart API boundaries without writing storage objects or
+dataset metadata.
+
+**Steps:**
+
+- [x] Audit the validator's stable error-code branches against the Phase 2 upload
+  requirements and preserve valid boundary cases.
+- [x] Expand offline coverage for missing, unsupported, and macro-enabled file
+  extensions; filename path/control/hidden-name sanitization; MIME parameters and
+  mismatches; CSV empty, encoding, delimiter, header, duplicate-column, malformed
+  row, and size/row-limit cases.
+- [x] Expand XLSX coverage for invalid ZIP structure, macro payload/content type,
+  malformed XML, corrupted compressed members, empty/header-only workbooks,
+  duplicate headers, worksheet selection, and row/column/archive limits.
+- [x] Add multipart endpoint checks for the standard error envelope, request IDs,
+  worksheet details, corrupted workbooks, missing files, and the absence of
+  storage/database side effects after validation failure.
+- [x] Add the successful selected-worksheet XLSX endpoint case and verify that
+  worksheet metadata and original source bytes are preserved.
+- [x] Map corrupted compressed XLSX members to the stable `UNPARSEABLE_XLSX`
+  error instead of allowing a decompression exception to escape.
+- [x] Run focused tests, Ruff, format checks, migration checks, and the complete
+  repository test command; update this record with actual evidence.
+
+**Files involved:** `backend/app/services/excel_hardening.py`,
+`backend/app/services/file_validation.py`, `backend/tests/test_upload_validation.py`,
+`backend/tests/test_datasets.py`, `README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- Every required invalid-input category returns a stable, user-readable code,
+  message, recovery step, and request ID at the API boundary.
+- Invalid uploads never create a raw storage object, dataset, dataset version, or
+  ingestion run.
+- Safe worksheet details may be returned for selection errors, but raw bytes,
+  parser traces, storage keys, absolute paths, and secrets never appear.
+- Valid CSV/XLSX boundary cases remain accepted, and source bytes remain
+  unchanged.
+- Corrupted XLSX compression is reported as `UNPARSEABLE_XLSX`, not as an
+  internal exception.
+
+**Tests/checks:** `uv run --locked --offline pytest
+tests/test_upload_validation.py tests/test_datasets.py`,
+`uv run --locked --offline ruff check app tests`,
+`uv run --locked --offline ruff format --check app tests`,
+`python3 scripts/check_migration.py`, `make lint`, and `make test`.
+
+**Latest verification:** Focused validation/dataset tests pass with 73 tests.
+`make lint` passes. `make test` passes with 99 backend tests and 11 frontend
+tests; migration static checks pass. The existing Starlette/httpx deprecation
+warning remains and is unrelated to Phase 2.5. No remote migration, storage
+operation, or credentialed browser verification was performed.
+
+**Risks:** The MVP still uses the existing FastAPI background-task mechanism for
+ingestion and the local test storage adapter; production Supabase Storage and
+live browser verification remain separate authorized checks.
+
+**Needed from the user:** Nothing for the offline test matrix. Live Supabase
+authentication, storage, and browser verification still require the configured
+environment and explicit authorization.
+
 ## Phase 3 — Profiling and data-quality report
 
 **Goal:** Persist deterministic schema, quality, anomaly, and preview results and expose them in the UI.
@@ -747,6 +811,14 @@ and an authorized storage environment; no secrets should be pasted into chat.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-20 — Completed Phase 2.5 locally and passed the Phase 2 gate: expanded
+  the invalid CSV/XLSX matrix, added multipart error-envelope and no-side-effect
+  coverage, added selected-worksheet XLSX endpoint coverage, and mapped corrupted
+  XLSX decompression failures to `UNPARSEABLE_XLSX`. `make lint` and `make test`
+  pass with 99 backend tests and 11 frontend tests. The existing
+  Starlette/httpx deprecation warning remains; live Supabase/browser verification
+  is still unclaimed.
 
 - 2026-10-20 — Completed Phase 2.4 locally: added the calm-editorial upload
   route at `/projects/{project_id}/datasets/upload`, authenticated multipart

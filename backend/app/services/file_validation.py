@@ -43,7 +43,7 @@ def _extension_for(filename: str | None) -> str:
 
 
 def _raise_extension_error(extension: str) -> None:
-    if extension == ".xlsm":
+    if extension in {".xlsm", ".xltm", ".xlam"}:
         raise UploadValidationError(
             "MACRO_ENABLED_WORKBOOK",
             "Macro-enabled Excel workbooks are not supported.",
