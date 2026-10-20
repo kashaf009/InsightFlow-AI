@@ -4,7 +4,7 @@
 
 - **Active phase:** Phase 2 — Upload, validation and storage
 - **Next sub-phase:** 2.4 — Upload UI and polling
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1, 2.2, 2.3, and 2.6 are complete locally with tests passing. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 is complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1, 2.2, 2.3, and 2.6 are complete locally with tests passing. Phase 2.4 planning is now in progress after reviewing `UI/insightflow_ai_upload_data`; implementation will add a real authenticated upload flow and run polling without copying prototype-only controls. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
-| 2 | Upload, validation and storage | [~] 2.1, 2.2, 2.3, and 2.6 complete; 2.4 and 2.5 remain | Plan and implement upload UI/polling |
+| 2 | Upload, validation and storage | [~] 2.1, 2.2, 2.3, and 2.6 complete; 2.4 planning in progress; 2.5 remains | Implement upload UI/polling after the plan commit |
 | 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
@@ -612,6 +612,73 @@ Supabase adapter require a separately authorized remote verification.
 credentials are needed; Supabase database/storage credentials and explicit
 authorization are needed only for a live migration/storage/run check.
 
+### 2.4 — Upload UI and ingestion polling [~]
+
+**Goal:** Build the authenticated upload experience for an owned project using the
+`UI/insightflow_ai_upload_data` reference, then keep the user informed until the
+backend ingestion run reaches a terminal state.
+
+**Steps:**
+
+- [ ] Add typed frontend API helpers for multipart dataset upload and owner-scoped
+  run polling, preserving the backend error envelope and request ID.
+- [ ] Add a protected project-specific upload route reachable from the Projects
+  workspace; preserve the existing Supabase session boundary and safe redirect
+  behavior.
+- [ ] Rebuild the reference drop zone as typed React/Tailwind UI: file picker,
+  drag-and-drop, CSV/XLSX acceptance, file removal, client-side size/type guard,
+  keyboard operation, and visible focus states.
+- [ ] Support the backend's XLSX worksheet-required response with a worksheet
+  selection control when available; do not pretend that a workbook is accepted
+  before the user selects a worksheet.
+- [ ] Show upload progress and lifecycle states for selected, uploading, queued,
+  running, succeeded, failed, interrupted, session-expired, and retry paths.
+- [ ] Expand a non-fabricated checks/details section from returned dataset schema
+  metadata; label backend-derived values as actual upload metadata and keep any
+  explanatory copy separate from sample/demo data.
+- [ ] On successful ingestion, show the dataset metadata and a single primary
+  `View data` action without exposing private storage paths or internal traces.
+- [ ] Add focused frontend tests for upload request construction, error-envelope
+  mapping, polling terminal states, and safe session-expiry handling.
+- [ ] Run frontend lint, type-check, format check, tests, production build, and
+  root `make test`; update this record with actual evidence before committing the
+  completed sub-phase.
+
+**Files involved:** `PROGRESS.md`, `frontend/src/app/projects/`,
+`frontend/src/features/projects/`, `frontend/src/lib/api/`, relevant frontend
+tests, and any minimal Tailwind/global styling needed to reproduce the supplied
+upload reference. No backend or remote Supabase changes are planned for 2.4.
+
+**Acceptance criteria:**
+
+- A signed-in project owner can open the upload route, choose or drop one CSV/XLSX,
+  remove it, and submit it through the authenticated backend endpoint.
+- The UI visibly distinguishes selection, upload, queued/running ingestion,
+  success, validation failure, processing failure, interruption, and session expiry.
+- XLSX worksheet selection is handled through real backend information, not demo
+  options or fabricated success.
+- Successful responses show dataset name, filename, row/column counts, raw version,
+  and ingestion status while hiding all private storage references.
+- Polling stops on `succeeded`, `failed`, or `interrupted`, and retry starts a new
+  request without stale status leaking into the next attempt.
+- The page matches the supplied calm editorial reference at desktop and mobile
+  widths, uses one primary action, and remains keyboard-usable with labeled controls.
+
+**Tests/checks:** focused frontend API tests; `npm run lint --prefix frontend`;
+`npm run type-check --prefix frontend`; `npm run format:check --prefix frontend`;
+`npm test --prefix frontend -- --run`; `npm run build --prefix frontend`; and root
+`make test`.
+
+**Risks:** Browser upload progress is not provided by `fetch` without a separate
+XHR abstraction, so the initial progress indicator will represent request and
+ingestion lifecycle states rather than inventing byte percentages. Multi-sheet XLSX
+selection is currently surfaced by backend validation errors and may require a
+follow-up metadata endpoint if the API cannot expose sheet names before upload.
+
+**Needed from the user:** Nothing for the local implementation. Live verification
+still needs a configured Supabase browser session, backend JWT/database settings,
+and an authorized storage environment; no secrets should be pasted into chat.
+
 ## Phase 3 — Profiling and data-quality report
 
 **Goal:** Persist deterministic schema, quality, anomaly, and preview results and expose them in the UI.
@@ -669,6 +736,12 @@ authorization are needed only for a live migration/storage/run check.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-20 — Planned Phase 2.4 after analyzing `UI/UI.md`,
+  `UI/calm_editorial_intelligence/DESIGN.md`, and the upload/datasets/project
+  overview references. The implementation will use real upload and run APIs,
+  typed React state, and visible lifecycle/error states; prototype lifecycle
+  switchers, fake progress, and placeholder API controls will not be copied.
 
 - 2026-10-19 — Planned Phase 2.3: track ingestion runs, convert validated raw
   uploads to private Parquet in FastAPI background tasks, preserve raw bytes,
