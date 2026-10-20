@@ -139,7 +139,7 @@ def inspect_xlsx(
             data_only=True,
             keep_links=False,
         )
-        available = tuple(workbook.sheetnames)
+        available: tuple[str, ...] = tuple(workbook.sheetnames)
         if not available:
             raise UploadValidationError(
                 "EMPTY_WORKBOOK",
@@ -151,13 +151,15 @@ def inspect_xlsx(
                 "WORKSHEET_REQUIRED",
                 "This workbook contains more than one worksheet.",
                 "Choose the worksheet that contains the table, then retry.",
+                details={"available_worksheets": list(available)},
             )
-        selected = worksheet or available[0]
+        selected = worksheet if worksheet is not None else next(iter(available))
         if selected not in available:
             raise UploadValidationError(
                 "WORKSHEET_NOT_FOUND",
                 "The selected worksheet was not found in the workbook.",
                 "Choose one of the available worksheets, then retry.",
+                details={"available_worksheets": list(available)},
             )
 
         sheet = workbook[selected]

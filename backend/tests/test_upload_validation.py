@@ -130,7 +130,11 @@ def test_xlsx_formula_cells_are_read_in_values_only_mode() -> None:
 def test_multi_sheet_xlsx_requires_and_accepts_a_worksheet_selection() -> None:
     content = xlsx_bytes(multiple_sheets=True)
 
-    assert_upload_error(xlsx_candidate(content), "WORKSHEET_REQUIRED")
+    with pytest.raises(UploadValidationError) as error:
+        validate_upload(xlsx_candidate(content))
+
+    assert error.value.code == "WORKSHEET_REQUIRED"
+    assert error.value.details == {"available_worksheets": ["Sales", "Notes"]}
     result = validate_upload(xlsx_candidate(content, worksheet="Sales"))
 
     assert result.available_worksheets == ("Sales", "Notes")

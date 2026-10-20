@@ -1,6 +1,7 @@
 """Stable API error responses and request correlation IDs."""
 
 import re
+from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
@@ -14,12 +15,20 @@ _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
 class AppError(Exception):
     """An expected, user-safe application error."""
 
-    def __init__(self, status_code: int, code: str, message: str, next_step: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        next_step: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.next_step = next_step
+        self.details = details
 
 
 class AuthenticationError(AppError):
@@ -68,8 +77,14 @@ class ProjectNotFoundError(AppError):
 class UploadValidationError(AppError):
     """An upload failed a safe, user-facing validation check."""
 
-    def __init__(self, code: str, message: str, next_step: str) -> None:
-        super().__init__(400, code, message, next_step)
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        next_step: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(400, code, message, next_step, details)
 
 
 class DatasetNotFoundError(AppError):
@@ -133,20 +148,23 @@ def error_response(
     code: str,
     message: str,
     next_step: str,
+    details: dict[str, Any] | None = None,
 ) -> JSONResponse:
     """Build the documented error envelope without internal details."""
 
     request_id = request_id_for(request)
+    error_payload: dict[str, Any] = {
+        "code": code,
+        "message": message,
+        "next_step": next_step,
+        "request_id": request_id,
+    }
+    if details:
+        error_payload["details"] = details
+
     return JSONResponse(
         status_code=status_code,
-        content={
-            "error": {
-                "code": code,
-                "message": message,
-                "next_step": next_step,
-                "request_id": request_id,
-            }
-        },
+        content={"error": error_payload},
         headers={REQUEST_ID_HEADER: request_id},
     )
 
@@ -160,7 +178,14 @@ def safe_request_id(candidate: str | None) -> str:
 
 
 async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-    return error_response(request, exc.status_code, exc.code, exc.message, exc.next_step)
+    return error_response(
+        request,
+        exc.status_code,
+        exc.code,
+        exc.message,
+        exc.next_step,
+        exc.details,
+    )
 
 
 async def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:
