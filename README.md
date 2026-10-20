@@ -2,11 +2,11 @@
 stop
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository is
-currently in **Phase 2.3 (Parquet conversion and background runs)**: the Next.js
+currently completing **Phase 2 (upload, validation and storage)**: the Next.js
 frontend, Supabase JWT/project boundary, hardened CSV/XLSX validation,
 owner-scoped raw upload persistence, private Parquet materialization, tracked
-ingestion runs, and owner-scoped run polling are available. Profiling,
-analytics, and the agent are still planned work.
+ingestion runs, owner-scoped run polling, and the invalid-input safety matrix are
+available. Profiling, analytics, and the agent are still planned work.
 
 ## Prerequisites
 
@@ -170,13 +170,15 @@ PROGRESS.md     Canonical implementation progress record
 The health route is public by design. `/login`, `/signup`, and `/auth/callback`
 use the browser-safe Supabase client with persistent sessions and token refresh.
 `/projects` requires a Supabase session, while the backend project routes require
-Supabase JWT verification and ownership checks. The backend's Phase 2.1 validator
+Supabase JWT verification and ownership checks. The backend's Phase 2 validator
 accepts only hardened CSV/XLSX candidates, rejects unsafe or malformed input with
-stable errors, and does not modify source bytes. Phase 2.2 persists
-owner-scoped dataset metadata and raw version 1 through private storage adapters.
-Phase 2.3 adds deterministic PyArrow conversion, separate private Parquet
-artifacts, safe ingestion-run metadata, startup recovery of stale runs as
-`interrupted`, and owner-scoped polling.
+stable errors, returns safe request-correlated error envelopes, and does not
+modify source bytes. Invalid multipart uploads are verified to leave no storage
+or database side effects. Phase 2.2 persists owner-scoped dataset metadata and
+raw version 1 through private storage adapters. Phase 2.3 adds deterministic
+PyArrow conversion, separate private Parquet artifacts, safe ingestion-run
+metadata, startup recovery of stale runs as `interrupted`, and owner-scoped
+polling.
 The application will not let an LLM invent metric values or execute arbitrary
 code; those rules are defined in the PRD and guide all later phases.
 

@@ -1,5 +1,6 @@
 """Safe XLSX inspection before any dataset persistence occurs."""
 
+import zlib
 from dataclasses import dataclass
 from io import BytesIO
 from xml.etree.ElementTree import ParseError
@@ -245,6 +246,7 @@ def inspect_xlsx(
         ParseError,
         RuntimeError,
         ValueError,
+        zlib.error,
     ) as exc:
         raise UploadValidationError(
             "UNPARSEABLE_XLSX",
