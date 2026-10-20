@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 import {
   ApiError,
@@ -229,15 +230,23 @@ export function ProjectsWorkspace({
                       Created {new Date(project.created_at).toLocaleDateString()}
                     </p>
                   </div>
-                  <button
-                    aria-label={`Delete ${project.name}`}
-                    className="shrink-0 rounded-full border border-coral/40 px-3 py-2 text-xs font-bold text-coral transition hover:bg-coral/10 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-coral focus:ring-offset-2"
-                    disabled={deletingProjectId === project.id}
-                    onClick={() => void handleDelete(project)}
-                    type="button"
-                  >
-                    {deletingProjectId === project.id ? "Deleting…" : "Delete"}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Link
+                      className="rounded-full border border-ink/15 px-3 py-2 text-xs font-bold text-ink transition hover:border-ink/40 focus:outline-none focus:ring-2 focus:ring-moss focus:ring-offset-2"
+                      href={`/projects/${encodeURIComponent(project.id)}/datasets/upload`}
+                    >
+                      Upload data
+                    </Link>
+                    <button
+                      aria-label={`Delete ${project.name}`}
+                      className="rounded-full border border-coral/40 px-3 py-2 text-xs font-bold text-coral transition hover:bg-coral/10 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-coral focus:ring-offset-2"
+                      disabled={deletingProjectId === project.id}
+                      onClick={() => void handleDelete(project)}
+                      type="button"
+                    >
+                      {deletingProjectId === project.id ? "Deleting…" : "Delete"}
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

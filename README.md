@@ -74,6 +74,7 @@ authentication flow:
 - `/signup` — create an account and handle email confirmation/resend
 - `/auth/callback` — process the Supabase confirmation/session callback
 - `/projects` — protected FastAPI-backed project workspace
+- `/projects/{project_id}/datasets/upload` — protected CSV/XLSX upload UI with ingestion polling
 
 Only the canonical `/login` and `/signup` routes are exposed. The protected
 upload endpoint is:
