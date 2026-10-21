@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api.endpoints.datasets import router as datasets_router
 from .api.endpoints.health import router as health_router
+from .api.endpoints.profiles import router as profiles_router
 from .api.endpoints.projects import router as projects_router
 from .api.endpoints.runs import router as runs_router
 from .config.settings import get_settings
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(projects_router)
     application.include_router(datasets_router)
+    application.include_router(profiles_router)
     application.include_router(runs_router)
     recover_stale_ingestion_runs(settings)
 

@@ -83,6 +83,9 @@ upload endpoint is:
 POST /api/v1/projects/{project_id}/datasets/upload
 GET  /api/v1/datasets/{dataset_id}
 GET  /api/v1/runs/{run_id}
+GET  /api/v1/datasets/{dataset_id}/profile
+POST /api/v1/datasets/{dataset_id}/profile/retry
+GET  /api/v1/datasets/{dataset_id}/preview?page=1&page_size=10
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -95,6 +98,13 @@ raw object in a background task, writes a separate Parquet artifact to the
 private cleaned-data bucket, and exposes `queued`, `running`, `succeeded`,
 `failed`, or `interrupted` status through the polling endpoint. The raw upload is
 never replaced or modified.
+
+After the derived Parquet artifact is available, the backend queues a separate
+owner-scoped profiling run and persists its deterministic quality result. The
+profile endpoint reports `not_ready`, `queued`, `running`, `succeeded`,
+`failed`, or `interrupted`; the retry endpoint starts a new profile run after a
+failure. The preview endpoint returns bounded, deterministic pages from the
+private Parquet artifact and never exposes storage paths.
 
 ### Supabase auth setup
 
@@ -178,7 +188,9 @@ or database side effects. Phase 2.2 persists owner-scoped dataset metadata and
 raw version 1 through private storage adapters. Phase 2.3 adds deterministic
 PyArrow conversion, separate private Parquet artifacts, safe ingestion-run
 metadata, startup recovery of stale runs as `interrupted`, and owner-scoped
-polling.
+polling. Phase 3.1 adds deterministic profile contracts and an offline-tested
+Parquet profiler; Phase 3.2 adds persisted profiling runs/results and an
+owner-scoped paginated preview API.
 The application will not let an LLM invent metric values or execute arbitrary
 code; those rules are defined in the PRD and guide all later phases.
 

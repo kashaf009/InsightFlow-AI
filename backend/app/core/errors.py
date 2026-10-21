@@ -99,6 +99,30 @@ class DatasetNotFoundError(AppError):
         )
 
 
+class DatasetNotReadyError(AppError):
+    """A dataset exists but its derived artifact is not ready yet."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "DATASET_NOT_READY",
+            "This dataset is still being prepared.",
+            "Wait for ingestion to finish, then retry the request.",
+        )
+
+
+class ProfileUnavailableError(AppError):
+    """A stored profile or preview could not be read safely."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "PROFILE_UNAVAILABLE",
+            "The dataset quality results could not be loaded.",
+            "Retry the request. If it continues, provide the request ID to support.",
+        )
+
+
 class StorageConfigurationError(AppError):
     """Private raw storage is not configured safely."""
 
