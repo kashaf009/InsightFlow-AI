@@ -8,7 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 from app.config.settings import Settings
 from app.db.base import Base
-from app.db.models import Dataset, DatasetVersion, Project, RunStatus
+from app.db.models import AnalysisResult, Dataset, DatasetVersion, Project, Run, RunStatus, RunType
 from app.db.repositories.runs import RunRepository
 from app.services.run_tasks import process_ingestion_run
 from sqlalchemy import create_engine
@@ -131,6 +131,13 @@ def test_ingestion_task_writes_derived_parquet_and_preserves_raw(
         {"name": "A-100", "amount": "001"},
         {"name": "A-101", "amount": "12.50"},
     ]
+    profile_run = session.query(Run).filter(Run.run_type == RunType.PROFILING.value).one()
+    assert profile_run.status == RunStatus.SUCCEEDED.value
+    profile_result = (
+        session.query(AnalysisResult).filter(AnalysisResult.run_id == profile_run.id).one()
+    )
+    assert profile_result.result_type == "profile"
+    assert profile_result.payload_json["row_count"] == 2
 
 
 def test_ingestion_failure_keeps_raw_and_removes_partial_artifact(

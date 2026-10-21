@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 3 — Profiling and data-quality report (3.1 complete locally)
-- **Next sub-phase:** Phase 3.2 — Persisted profile and paginated preview API
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1's deterministic profile service is complete locally and is awaiting the required push decision before 3.2 begins. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 3 — Profiling and data-quality report (3.2 complete locally)
+- **Next sub-phase:** Phase 3.3 — Profile and preview frontend
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1 is pushed and 3.2 is complete locally with persisted profiling runs/results and safe paginated preview reads. The next slice is the reference-first frontend implementation and is awaiting the required push decision. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -15,7 +15,7 @@
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
-| 3 | Profiling and data-quality report | [~] 3.1 complete locally; 3.2 next | Push approval, then implement profile/preview API |
+| 3 | Profiling and data-quality report | [~] 3.2 complete locally; 3.3 next | Push approval, then implement reference-first profile/preview UI |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
@@ -809,31 +809,31 @@ the service must use explicit conversion policies and normalize JSON output.
 
 **Needed from the user:** Nothing for the offline deterministic service.
 
-### 3.2 — Persisted profile and paginated preview API [ ]
+### 3.2 — Persisted profile and paginated preview API [x]
 
 **Goal:** Persist the profile behind the existing owner/run boundary and expose
 safe profile and row-preview endpoints backed by real dataset artifacts.
 
 **Steps:**
 
-- [ ] Add the SQLAlchemy model/repository boundary for persisted profile
+- [x] Add the SQLAlchemy model/repository boundary for persisted profile
   results, using the existing `analysis_results` table with a `profile`
   result type and a tracked `profiling` run.
-- [ ] Add the owner-scoped profile lifecycle: create or reuse one profiling
+- [x] Add the owner-scoped profile lifecycle: create or reuse one profiling
   run after Parquet materialization, record safe summaries/errors, and keep raw
   ingestion success independent from profile failure.
-- [ ] Implement `GET /api/v1/datasets/{dataset_id}/profile` with explicit
+- [x] Implement `GET /api/v1/datasets/{dataset_id}/profile` with explicit
   `queued`, `running`, `succeeded`, and `failed` responses and no private
   storage references.
-- [ ] Implement `GET /api/v1/datasets/{dataset_id}/preview` with bounded page
+- [x] Implement `GET /api/v1/datasets/{dataset_id}/preview` with bounded page
   size, stable ordering, total-row metadata, JSON-safe cell serialization,
   empty results, and a safe not-ready response while Parquet is unavailable.
-- [ ] Enforce the existing project-owner boundary for both endpoints and return
+- [x] Enforce the existing project-owner boundary for both endpoints and return
   the standard error envelope with request IDs for invalid pagination,
   missing datasets, unavailable artifacts, and processing failures.
-- [ ] Add focused API tests for profile persistence/readback, preview paging,
+- [x] Add focused API tests for profile persistence/readback, preview paging,
   empty data, not-ready data, invalid limits, and two-user isolation.
-- [ ] Add a versioned migration only if the existing schema cannot support the
+- [x] Add a versioned migration only if the existing schema cannot support the
   persisted result/run relationship; do not apply any remote migration.
 
 **Files involved:** `backend/app/db/models.py`,
@@ -1021,6 +1021,15 @@ requires explicit authorization and configured credentials.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-21 — Completed Phase 3.2 locally: persisted profile results through
+  `analysis_results`, added owner-scoped profiling runs after Parquet
+  materialization, added profile retry and paginated preview endpoints, and
+  covered profile readback, paging, not-ready artifacts, and two-user isolation.
+  `make lint` passes; `make test` passes with 108 backend tests and 11 frontend
+  tests. No migration was needed because the existing `analysis_results` and
+  `runs` schema supports the new result relationship. The next sub-phase is the
+  UI implementation from the supplied profile/preview references.
 
 - 2026-10-21 — Completed Phase 3.1 locally: added typed profile contracts and a
   deterministic Parquet profiler for dimensions, missingness, duplicates,

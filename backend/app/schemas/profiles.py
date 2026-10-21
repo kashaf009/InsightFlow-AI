@@ -1,8 +1,11 @@
 """Typed contracts for deterministic dataset profiling results."""
 
-from typing import Literal
+from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from .runs import RunResponse
 
 InferredType = Literal["empty", "boolean", "integer", "number", "date", "string"]
 AnomalyKind = Literal[
@@ -86,3 +89,43 @@ class DatasetProfile(BaseModel):
     duplicate_row_count: int = Field(ge=0)
     columns: list[ProfileColumn]
     anomalies: list[ProfileAnomaly] = Field(default_factory=list, max_length=50)
+
+
+ProfileStatus = Literal[
+    "not_ready",
+    "queued",
+    "running",
+    "succeeded",
+    "failed",
+    "interrupted",
+]
+
+
+class ProfileResponse(BaseModel):
+    """Profile lifecycle plus the persisted result when it is ready."""
+
+    dataset_id: UUID
+    status: ProfileStatus
+    run: RunResponse | None = None
+    profile: DatasetProfile | None = None
+    error_code: str | None = None
+
+
+class PreviewColumn(BaseModel):
+    """Safe column metadata used by the row preview table."""
+
+    name: str
+    inferred_type: str
+
+
+class PreviewResponse(BaseModel):
+    """Bounded, deterministic page of JSON-safe dataset rows."""
+
+    dataset_id: UUID
+    version: int = Field(ge=1)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    total_rows: int = Field(ge=0)
+    total_pages: int = Field(ge=0)
+    columns: list[PreviewColumn]
+    rows: list[dict[str, Any]]
