@@ -56,6 +56,97 @@ export type Dataset = {
   ingestion_run: IngestionRun | null;
 };
 
+export type InferredType = "empty" | "boolean" | "integer" | "number" | "date" | "string";
+
+export type AnomalyKind =
+  | "date_conversion_failure"
+  | "number_conversion_failure"
+  | "negative_values"
+  | "outlier_values"
+  | "empty_column";
+
+export type NumericSummary = {
+  minimum: number;
+  maximum: number;
+  mean: number;
+  median: number;
+  p25: number;
+  p75: number;
+};
+
+export type CategoricalValue = {
+  value: string;
+  count: number;
+};
+
+export type CategoricalSummary = {
+  distinct_count: number;
+  top_values: CategoricalValue[];
+};
+
+export type ProfileAnomaly = {
+  column: string | null;
+  kind: AnomalyKind;
+  count: number;
+  message: string;
+};
+
+export type ProfileColumn = {
+  name: string;
+  position: number;
+  inferred_type: InferredType;
+  non_null_count: number;
+  missing_count: number;
+  missing_percent: number;
+  distinct_count: number;
+  numeric_summary: NumericSummary | null;
+  categorical_summary: CategoricalSummary | null;
+  anomalies: ProfileAnomaly[];
+};
+
+export type DatasetProfile = {
+  profile_version: string;
+  row_count: number;
+  column_count: number;
+  missing_value_count: number;
+  missing_value_percent: number;
+  duplicate_row_count: number;
+  columns: ProfileColumn[];
+  anomalies: ProfileAnomaly[];
+};
+
+export type ProfileStatus =
+  | "not_ready"
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "interrupted";
+
+export type ProfileResponse = {
+  dataset_id: string;
+  status: ProfileStatus;
+  run: IngestionRun | null;
+  profile: DatasetProfile | null;
+  error_code: string | null;
+};
+
+export type PreviewColumn = {
+  name: string;
+  inferred_type: string;
+};
+
+export type PreviewResponse = {
+  dataset_id: string;
+  version: number;
+  page: number;
+  page_size: number;
+  total_rows: number;
+  total_pages: number;
+  columns: PreviewColumn[];
+  rows: Array<Record<string, unknown>>;
+};
+
 export { ApiError } from "./client";
 
 export function uploadDataset(
@@ -81,4 +172,38 @@ export function getRun(accessToken: string, runId: string): Promise<IngestionRun
 
 export function getDataset(accessToken: string, datasetId: string): Promise<Dataset> {
   return apiRequest<Dataset>(`/datasets/${encodeURIComponent(datasetId)}`, accessToken);
+}
+
+export function getProfile(
+  accessToken: string,
+  datasetId: string,
+): Promise<ProfileResponse> {
+  return apiRequest<ProfileResponse>(
+    `/datasets/${encodeURIComponent(datasetId)}/profile`,
+    accessToken,
+  );
+}
+
+export function retryProfile(
+  accessToken: string,
+  datasetId: string,
+): Promise<ProfileResponse> {
+  return apiRequest<ProfileResponse>(
+    `/datasets/${encodeURIComponent(datasetId)}/profile/retry`,
+    accessToken,
+    { method: "POST" },
+  );
+}
+
+export function getPreview(
+  accessToken: string,
+  datasetId: string,
+  page = 1,
+  pageSize = 10,
+): Promise<PreviewResponse> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return apiRequest<PreviewResponse>(
+    `/datasets/${encodeURIComponent(datasetId)}/preview?${query.toString()}`,
+    accessToken,
+  );
 }

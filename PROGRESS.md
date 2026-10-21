@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 3 — Profiling and data-quality report (3.2 complete locally)
-- **Next sub-phase:** Phase 3.3 — Profile and preview frontend
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1 is pushed and 3.2 is complete locally with persisted profiling runs/results and safe paginated preview reads. The next slice is the reference-first frontend implementation and is awaiting the required push decision. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 3 — Profiling and data-quality report (3.3 implementation complete locally)
+- **Next sub-phase:** Phase 3.3 verification — component-state checks and reference comparison
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1 is pushed, 3.2 is complete locally with persisted profiling runs/results and safe paginated preview reads, and the 3.3 UI implementation is locally complete. Remaining 3.3 verification is the component-state test renderer and authenticated desktop/mobile screenshot comparison; after that, 3.4 is the next implementation slice. Live Supabase/browser verification remains a documented environment gap. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -15,7 +15,7 @@
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
-| 3 | Profiling and data-quality report | [~] 3.2 complete locally; 3.3 next | Push approval, then implement reference-first profile/preview UI |
+| 3 | Profiling and data-quality report | [~] 3.3 implementation complete locally; verification pending | Add component-state checks and reference comparison before 3.4 |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
@@ -865,7 +865,7 @@ checks if a migration is added, Ruff, format checks, and root `make test`.
 **Needed from the user:** Nothing for the offline API implementation. A live
 Supabase migration/storage/profile verification remains separately authorized.
 
-### 3.3 — Profile and preview frontend [ ]
+### 3.3 — Profile and preview frontend [~]
 
 **Goal:** Build the authenticated dataset overview/profile and preview routes
   from the matching `UI/` references, using only backend-derived values and
@@ -880,26 +880,30 @@ state switchers.
 
 **Steps:**
 
-- [ ] Add typed frontend API clients for the profile and paginated preview
+- [x] Add typed frontend API clients for the profile and paginated preview
   contracts, including request-ID/error-envelope mapping and session expiry.
-- [ ] Add protected project-scoped dataset profile and preview routes with safe
+- [x] Add protected project-scoped dataset profile and preview routes with safe
   redirects and a shared dataset header/tab navigation matching the references.
-- [ ] Recreate the calm editorial layout: breadcrumbs, serif dataset title,
+- [x] Recreate the calm editorial layout: breadcrumbs, serif dataset title,
   metadata/status, four summary tiles, columns table, possible-issues panel,
   and the compact distribution/quality section where backend data supports it.
-- [ ] Recreate the preview table with sticky headers, horizontal scroll,
+- [x] Recreate the preview table with sticky headers, horizontal scroll,
   bounded page-size selection, deterministic pagination, and safe cell display.
-- [ ] Keep the single primary-action hierarchy, typography, palette, spacing,
+- [x] Keep the single primary-action hierarchy, typography, palette, spacing,
   icon treatment, focus states, responsive shell, and reduced-motion behavior
   aligned with the supplied references.
-- [ ] Show backend-derived loading skeletons, empty profile/preview states,
+- [x] Show backend-derived loading skeletons, empty profile/preview states,
   failed requests with next steps/request IDs, and a clear not-ready state while
   profiling or ingestion is still running.
-- [ ] Add frontend tests for the observable populated, loading, empty, error,
-  pagination, and session-expired states; do not introduce fabricated sample
-  dataset values into authenticated screens.
-- [ ] Compare rendered profile and preview routes with the supplied desktop and
-  mobile screenshots before marking the UI slice complete.
+- [!] Add frontend tests for the observable populated, loading, empty, error,
+  pagination, and session-expired states; the API/client contract tests cover
+  profile, preview, retry, pagination, and session-expired responses, but this
+  workspace has no browser component test renderer configured yet. No fabricated
+  sample dataset values were added to authenticated screens.
+- [!] Compare rendered profile and preview routes with the supplied desktop and
+  mobile screenshots before marking the UI slice complete. The routes compile,
+  serve, and were reviewed against the supplied references, but this workspace
+  has no configured authenticated browser or headless screenshot runtime.
 
 **Files involved:** `frontend/src/app/projects/[projectId]/datasets/`,
 `frontend/src/features/datasets/`, `frontend/src/lib/api/datasets.ts`, new
@@ -927,8 +931,15 @@ build, manual desktop/mobile reference comparison, and root `make test`.
   every value and state with real API-backed behavior.
 
 **Needed from the user:** Nothing for local UI work. Live screenshot comparison
-  with a real authenticated dataset requires the user's configured Supabase
-  environment and test account.
+with a real authenticated dataset requires the user's configured Supabase
+environment and test account.
+
+**Latest local verification:** Frontend API tests pass (15 tests total),
+frontend lint, type-check, formatting, production build, and root `make test`
+pass (108 backend tests, 15 frontend tests). The production server returned HTTP
+200 for both project-scoped profile and preview routes. No sample dataset values
+were added to authenticated screens. The visual screenshot comparison remains an
+environment gap until an authenticated browser is available.
 
 ### 3.4 — Fixture, integration, and gate verification [ ]
 
@@ -1021,6 +1032,16 @@ requires explicit authorization and configured credentials.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-21 — Implemented Phase 3.3 locally: added typed profile/preview API
+  clients, protected project-scoped profile and preview routes, backend-derived
+  loading/not-ready/empty/error states, profile summary and anomaly panels, safe
+  paginated preview tables, and upload-success links into the dataset profile.
+  Frontend lint, type-check, formatting, production build, route smoke checks,
+  and `make test` pass. Authenticated desktop/mobile screenshot comparison is
+  still blocked by the unavailable browser/session environment. Complete the
+  remaining 3.3 verification before starting Phase 3.4 fixture and integration
+  gate coverage.
 
 - 2026-10-21 — Completed Phase 3.2 locally: persisted profile results through
   `analysis_results`, added owner-scoped profiling runs after Parquet

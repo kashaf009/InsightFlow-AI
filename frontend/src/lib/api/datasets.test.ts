@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, getRun, uploadDataset } from "./datasets";
+import {
+  ApiError,
+  getPreview,
+  getProfile,
+  getRun,
+  retryProfile,
+  uploadDataset,
+} from "./datasets";
 
 describe("datasets API client", () => {
   afterEach(() => {
@@ -110,6 +117,160 @@ describe("datasets API client", () => {
     await expect(getRun("access-token", "run-1")).resolves.toMatchObject({
       id: "run-1",
       status: "succeeded",
+    });
+  });
+
+  it("gets the typed profile response for a dataset", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            dataset_id: "dataset-1",
+            status: "succeeded",
+            run: null,
+            profile: {
+              profile_version: "1.0",
+              row_count: 5,
+              column_count: 2,
+              missing_value_count: 1,
+              missing_value_percent: 10,
+              duplicate_row_count: 0,
+              columns: [
+                {
+                  name: "amount",
+                  position: 1,
+                  inferred_type: "number",
+                  non_null_count: 4,
+                  missing_count: 1,
+                  missing_percent: 20,
+                  distinct_count: 4,
+                  numeric_summary: {
+                    minimum: 1,
+                    maximum: 10,
+                    mean: 5.5,
+                    median: 5,
+                    p25: 2.5,
+                    p75: 8,
+                  },
+                  categorical_summary: null,
+                  anomalies: [],
+                },
+              ],
+              anomalies: [],
+            },
+            error_code: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const response = await getProfile("access-token", "dataset-1");
+
+    expect(response.profile?.columns[0]?.numeric_summary?.p25).toBe(2.5);
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/datasets/dataset-1/profile",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer access-token" }),
+      }),
+    );
+  });
+
+  it("posts a profile retry to the dataset endpoint", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            dataset_id: "dataset-1",
+            status: "queued",
+            run: null,
+            profile: null,
+            error_code: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    await expect(retryProfile("access-token", "dataset-1")).resolves.toMatchObject({
+      dataset_id: "dataset-1",
+      status: "queued",
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/datasets/dataset-1/profile/retry",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer access-token" }),
+      }),
+    );
+  });
+
+  it("gets a typed paginated preview with backend query names", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            dataset_id: "dataset-1",
+            version: 1,
+            page: 2,
+            page_size: 2,
+            total_rows: 5,
+            total_pages: 3,
+            columns: [
+              { name: "name", inferred_type: "string" },
+              { name: "amount", inferred_type: "number" },
+            ],
+            rows: [
+              { name: "A-102", amount: 7.25 },
+              { name: "A-103", amount: 90 },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const response = await getPreview("access-token", "dataset-1", 2, 2);
+
+    expect(response.rows[0]?.amount).toBe(7.25);
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/datasets/dataset-1/preview?page=2&page_size=2",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer access-token" }),
+      }),
+    );
+  });
+
+  it("preserves session-expired ApiErrors for profile requests", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "SESSION_EXPIRED",
+              message: "Your session has expired.",
+              next_step: "Sign in again.",
+              request_id: "req_session",
+            },
+          }),
+          { status: 401, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const result = getProfile("expired-token", "dataset-1");
+
+    await expect(result).rejects.toBeInstanceOf(ApiError);
+    await expect(result).rejects.toMatchObject({
+      status: 401,
+      code: "SESSION_EXPIRED",
+      nextStep: "Sign in again.",
+      requestId: "req_session",
     });
   });
 });

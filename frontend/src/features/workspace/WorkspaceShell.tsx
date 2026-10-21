@@ -30,7 +30,7 @@ export function WorkspaceShell({
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#faf9f3] font-sans text-[#1b1c19]">
+    <div className="workspace-shell min-h-screen bg-[#faf9f3] font-sans text-[#1b1c19]">
       <header className="sticky top-0 z-30 flex h-[70px] items-center justify-between border-b border-[#e3e3dd] bg-[#faf9f3]/95 px-5 backdrop-blur md:pl-24 lg:pl-72 lg:pr-8">
         <div className="flex min-w-0 items-center gap-3">
           <button

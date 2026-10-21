@@ -104,7 +104,18 @@ owner-scoped profiling run and persists its deterministic quality result. The
 profile endpoint reports `not_ready`, `queued`, `running`, `succeeded`,
 `failed`, or `interrupted`; the retry endpoint starts a new profile run after a
 failure. The preview endpoint returns bounded, deterministic pages from the
-private Parquet artifact and never exposes storage paths.
+private Parquet artifact and never exposes storage paths. The authenticated
+frontend views are available at:
+
+```text
+/projects/{project_id}/datasets/{dataset_id}/profile
+/projects/{project_id}/datasets/{dataset_id}/preview
+```
+
+The profile view renders only persisted backend profile values and labels
+anomalies as possible issues. The preview view uses the API's stable page and
+page-size contract, with horizontal scrolling for wide tables and no prototype
+sample rows.
 
 ### Supabase auth setup
 
@@ -190,7 +201,9 @@ PyArrow conversion, separate private Parquet artifacts, safe ingestion-run
 metadata, startup recovery of stale runs as `interrupted`, and owner-scoped
 polling. Phase 3.1 adds deterministic profile contracts and an offline-tested
 Parquet profiler; Phase 3.2 adds persisted profiling runs/results and an
-owner-scoped paginated preview API.
+owner-scoped paginated preview API; Phase 3.3 adds the authenticated profile and
+preview frontend routes with real loading, empty, not-ready, failure, and
+session-expired states.
 The application will not let an LLM invent metric values or execute arbitrary
 code; those rules are defined in the PRD and guide all later phases.
 

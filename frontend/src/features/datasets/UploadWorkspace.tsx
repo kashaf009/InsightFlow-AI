@@ -604,15 +604,21 @@ function SuccessCard({
         {showDetails ? <DatasetDetails dataset={dataset} /> : null}
 
         <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <button
+          <Link
             className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#47715b] px-6 py-2.5 text-[14px] font-semibold text-white shadow-[0_1px_3px_rgba(20,32,25,0.08)] transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 sm:w-auto"
+            href={`/projects/${encodeURIComponent(dataset.project_id)}/datasets/${encodeURIComponent(dataset.id)}/profile`}
+          >
+            <span>View data</span>
+            <span aria-hidden="true" className="home-icon text-[18px]">
+              arrow_forward
+            </span>
+          </Link>
+          <button
+            className="w-full rounded-lg px-4 py-2.5 text-[14px] text-[#414943] transition-colors hover:bg-[#f5f4ee] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 sm:w-auto"
             onClick={onShowDetails}
             type="button"
           >
-            <span>{showDetails ? "Hide data details" : "View data"}</span>
-            <span aria-hidden="true" className="home-icon text-[18px]">
-              {showDetails ? "expand_less" : "arrow_forward"}
-            </span>
+            {showDetails ? "Hide upload details" : "Show upload details"}
           </button>
           <button
             className="w-full rounded-lg px-4 py-2.5 text-[14px] text-[#414943] transition-colors hover:bg-[#f5f4ee] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 sm:w-auto"
