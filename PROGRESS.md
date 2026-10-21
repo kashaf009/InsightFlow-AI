@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 3 — Profiling and data-quality report (planned; implementation starting)
-- **Next sub-phase:** Phase 3.1 — Profile service
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has now been fully planned before implementation; the first build slice is the deterministic profile service. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 3 — Profiling and data-quality report (3.1 complete locally)
+- **Next sub-phase:** Phase 3.2 — Persisted profile and paginated preview API
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1's deterministic profile service is complete locally and is awaiting the required push decision before 3.2 begins. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -15,7 +15,7 @@
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
-| 3 | Profiling and data-quality report | [~] Plan complete; 3.1 next | Implement deterministic profile service |
+| 3 | Profiling and data-quality report | [~] 3.1 complete locally; 3.2 next | Push approval, then implement profile/preview API |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
@@ -762,7 +762,7 @@ environment and explicit authorization.
 
 **Planned sub-phases:** 3.1 profile service; 3.2 persisted profile/preview API; 3.3 quality report UI; 3.4 fixture and integration coverage.
 
-### 3.1 — Deterministic profile service [ ]
+### 3.1 — Deterministic profile service [x]
 
 **Goal:** Calculate a typed, deterministic quality profile from the immutable
 Parquet artifact without changing source values or presenting unsupported
@@ -770,19 +770,19 @@ interpretations as facts.
 
 **Steps:**
 
-- [ ] Define the profile response contract for dataset dimensions, column order,
+- [x] Define the profile response contract for dataset dimensions, column order,
   inferred types, missing counts/percentages, exact duplicate rows, numeric
   summaries, categorical summaries, and detected anomalies.
-- [ ] Add a profile service that reads only the owner-authorized derived Parquet
+- [x] Add a profile service that reads only the owner-authorized derived Parquet
   artifact, preserves source column order, and returns JSON-safe values.
-- [ ] Implement missingness and duplicate calculations with explicit empty-data
+- [x] Implement missingness and duplicate calculations with explicit empty-data
   behavior and stable rounding/serialization rules.
-- [ ] Implement descriptive statistics for numeric columns and bounded
+- [x] Implement descriptive statistics for numeric columns and bounded
   frequency summaries for categorical columns without leaking raw records.
-- [ ] Detect date and number conversion failures plus suspicious values using
+- [x] Detect date and number conversion failures plus suspicious values using
   deterministic rules; label all findings as detected anomalies rather than
   confirmed errors.
-- [ ] Add hand-calculated CSV/Parquet fixtures and unit tests for mixed types,
+- [x] Add hand-calculated CSV/Parquet fixtures and unit tests for mixed types,
   nulls, duplicate rows, empty datasets, invalid conversions, and stable output.
 
 **Files involved:** `backend/app/services/profile.py`,
@@ -1021,6 +1021,14 @@ requires explicit authorization and configured credentials.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-21 — Completed Phase 3.1 locally: added typed profile contracts and a
+  deterministic Parquet profiler for dimensions, missingness, duplicates,
+  numeric/categorical summaries, conversion anomalies, negative values, and
+  IQR outlier observations. Focused profile tests pass (5 tests); `make lint`
+  passes; `make test` passes with 104 backend tests and 11 frontend tests. The
+  existing Starlette/httpx deprecation warning remains. The profile/preview API
+  and UI are not started until the required push decision is received.
 
 - 2026-10-21 — Planned Phase 3 in full before implementation: deterministic
   profile service, persisted profile and paginated preview APIs, reference-first
