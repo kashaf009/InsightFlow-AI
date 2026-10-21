@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 3 — Profiling and data-quality report (planning next)
-- **Next sub-phase:** Phase 3.1 — Profile service
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 3 — Profiling and data-quality report (3.1 complete locally)
+- **Next sub-phase:** Phase 3.2 — Persisted profile and paginated preview API
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1's deterministic profile service is complete locally and is awaiting the required push decision before 3.2 begins. Live Supabase/browser and remote-storage verification remain documented environment gaps. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -15,7 +15,7 @@
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
-| 3 | Profiling and data-quality report | [ ] Not started | Start after Phase 2 gate passes |
+| 3 | Profiling and data-quality report | [~] 3.1 complete locally; 3.2 next | Push approval, then implement profile/preview API |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
@@ -762,6 +762,216 @@ environment and explicit authorization.
 
 **Planned sub-phases:** 3.1 profile service; 3.2 persisted profile/preview API; 3.3 quality report UI; 3.4 fixture and integration coverage.
 
+### 3.1 — Deterministic profile service [x]
+
+**Goal:** Calculate a typed, deterministic quality profile from the immutable
+Parquet artifact without changing source values or presenting unsupported
+interpretations as facts.
+
+**Steps:**
+
+- [x] Define the profile response contract for dataset dimensions, column order,
+  inferred types, missing counts/percentages, exact duplicate rows, numeric
+  summaries, categorical summaries, and detected anomalies.
+- [x] Add a profile service that reads only the owner-authorized derived Parquet
+  artifact, preserves source column order, and returns JSON-safe values.
+- [x] Implement missingness and duplicate calculations with explicit empty-data
+  behavior and stable rounding/serialization rules.
+- [x] Implement descriptive statistics for numeric columns and bounded
+  frequency summaries for categorical columns without leaking raw records.
+- [x] Detect date and number conversion failures plus suspicious values using
+  deterministic rules; label all findings as detected anomalies rather than
+  confirmed errors.
+- [x] Add hand-calculated CSV/Parquet fixtures and unit tests for mixed types,
+  nulls, duplicate rows, empty datasets, invalid conversions, and stable output.
+
+**Files involved:** `backend/app/services/profile.py`,
+`backend/app/schemas/profiles.py`, `backend/tests/test_profile.py`, and any
+small shared serialization/configuration changes required by the service.
+
+**Acceptance criteria:**
+
+- The same Parquet input produces byte-equivalent profile JSON across repeated
+  runs.
+- Row/column counts, missingness, duplicate counts, type labels, and summary
+  values match manually verified fixtures.
+- Anomalies are explicit, bounded, and marked as detected; no causal claim or
+  fabricated business interpretation is emitted.
+- Empty and unsupported columns return safe, typed results rather than parser
+  traces or `NaN`/infinity values.
+- The service never mutates the raw upload or the derived Parquet artifact.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_profile.py`,
+Ruff, backend format checks, and root `make test`.
+
+**Risks:** Pandas/PyArrow inference can vary if values are coerced implicitly;
+the service must use explicit conversion policies and normalize JSON output.
+
+**Needed from the user:** Nothing for the offline deterministic service.
+
+### 3.2 — Persisted profile and paginated preview API [ ]
+
+**Goal:** Persist the profile behind the existing owner/run boundary and expose
+safe profile and row-preview endpoints backed by real dataset artifacts.
+
+**Steps:**
+
+- [ ] Add the SQLAlchemy model/repository boundary for persisted profile
+  results, using the existing `analysis_results` table with a `profile`
+  result type and a tracked `profiling` run.
+- [ ] Add the owner-scoped profile lifecycle: create or reuse one profiling
+  run after Parquet materialization, record safe summaries/errors, and keep raw
+  ingestion success independent from profile failure.
+- [ ] Implement `GET /api/v1/datasets/{dataset_id}/profile` with explicit
+  `queued`, `running`, `succeeded`, and `failed` responses and no private
+  storage references.
+- [ ] Implement `GET /api/v1/datasets/{dataset_id}/preview` with bounded page
+  size, stable ordering, total-row metadata, JSON-safe cell serialization,
+  empty results, and a safe not-ready response while Parquet is unavailable.
+- [ ] Enforce the existing project-owner boundary for both endpoints and return
+  the standard error envelope with request IDs for invalid pagination,
+  missing datasets, unavailable artifacts, and processing failures.
+- [ ] Add focused API tests for profile persistence/readback, preview paging,
+  empty data, not-ready data, invalid limits, and two-user isolation.
+- [ ] Add a versioned migration only if the existing schema cannot support the
+  persisted result/run relationship; do not apply any remote migration.
+
+**Files involved:** `backend/app/db/models.py`,
+`backend/app/db/repositories/profiles.py`, `backend/app/api/endpoints/profiles.py`,
+`backend/app/schemas/profiles.py`, `backend/app/services/run_tasks.py`,
+`backend/app/main.py`, backend tests, and a new Supabase migration only if
+required after inspecting the existing schema.
+
+**Acceptance criteria:**
+
+- A completed ingestion can produce one owner-scoped profiling result that is
+  persisted and read back through `GET /datasets/{id}/profile`.
+- Preview rows come from the stored Parquet artifact, not browser mock data,
+  and page boundaries are deterministic.
+- Another user receives the standard not-found response for profile and preview
+  access and learns nothing about the dataset or storage keys.
+- No endpoint exposes raw/Parquet paths, parser traces, secrets, or unbounded
+  raw data.
+- Profile failures remain visible and retryable without corrupting the raw
+  upload or claiming a successful profile.
+
+**Tests/checks:** focused profile/preview endpoint tests, migration static
+checks if a migration is added, Ruff, format checks, and root `make test`.
+
+**Risks:** Background profiling can be interrupted like ingestion; the run
+  status and retry behavior must make that limitation explicit rather than
+  silently returning stale data.
+
+**Needed from the user:** Nothing for the offline API implementation. A live
+Supabase migration/storage/profile verification remains separately authorized.
+
+### 3.3 — Profile and preview frontend [ ]
+
+**Goal:** Build the authenticated dataset overview/profile and preview routes
+  from the matching `UI/` references, using only backend-derived values and
+  real loading, empty, and failure states.
+
+**Reference-first requirement:** Before editing frontend files, inspect
+`UI/insightflow_ai_data_overview_profile/code.html`, its `screen.png`,
+`UI/insightflow_ai_dataset_preview/code.html`, its `screen.png`, `UI/UI.md`,
+and `docs/DESIGN.md`. The production implementation must use the existing
+workspace shell and Tailwind conventions, not prototype CDN scripts or fake
+state switchers.
+
+**Steps:**
+
+- [ ] Add typed frontend API clients for the profile and paginated preview
+  contracts, including request-ID/error-envelope mapping and session expiry.
+- [ ] Add protected project-scoped dataset profile and preview routes with safe
+  redirects and a shared dataset header/tab navigation matching the references.
+- [ ] Recreate the calm editorial layout: breadcrumbs, serif dataset title,
+  metadata/status, four summary tiles, columns table, possible-issues panel,
+  and the compact distribution/quality section where backend data supports it.
+- [ ] Recreate the preview table with sticky headers, horizontal scroll,
+  bounded page-size selection, deterministic pagination, and safe cell display.
+- [ ] Keep the single primary-action hierarchy, typography, palette, spacing,
+  icon treatment, focus states, responsive shell, and reduced-motion behavior
+  aligned with the supplied references.
+- [ ] Show backend-derived loading skeletons, empty profile/preview states,
+  failed requests with next steps/request IDs, and a clear not-ready state while
+  profiling or ingestion is still running.
+- [ ] Add frontend tests for the observable populated, loading, empty, error,
+  pagination, and session-expired states; do not introduce fabricated sample
+  dataset values into authenticated screens.
+- [ ] Compare rendered profile and preview routes with the supplied desktop and
+  mobile screenshots before marking the UI slice complete.
+
+**Files involved:** `frontend/src/app/projects/[projectId]/datasets/`,
+`frontend/src/features/datasets/`, `frontend/src/lib/api/datasets.ts`, new
+profile/preview components and tests, plus only the shared shell/styles needed
+to match the references.
+
+**Acceptance criteria:**
+
+- An authenticated owner can open the profile and preview routes from the
+  dataset workflow and sees only values returned by FastAPI.
+- The profile page matches the reference hierarchy at desktop and mobile widths
+  without copying prototype-only controls or `href="#"` links.
+- The preview page matches the reference table behavior, supports keyboard
+  operation, and keeps the table usable at compact widths through scrolling.
+- Loading, empty, error, not-ready, and session-expired states are visible and
+  actionable; request IDs are shown only when returned by the API.
+- No service-role, database, JWT-secret, LLM key, raw storage path, or fake
+  success state reaches the browser.
+
+**Tests/checks:** frontend lint, type-check, format check, Vitest, production
+build, manual desktop/mobile reference comparison, and root `make test`.
+
+**Risks:** The supplied screenshots contain illustrative values and prototype
+  controls; production UI must preserve the visual composition while replacing
+  every value and state with real API-backed behavior.
+
+**Needed from the user:** Nothing for local UI work. Live screenshot comparison
+  with a real authenticated dataset requires the user's configured Supabase
+  environment and test account.
+
+### 3.4 — Fixture, integration, and gate verification [ ]
+
+**Goal:** Prove that persisted profile values and preview rows remain truthful
+  from fixture input through the authenticated API and frontend.
+
+**Steps:**
+
+- [ ] Add a reusable deterministic sales-quality fixture with hand-calculated
+  dimensions, missingness, duplicates, numeric/categorical summaries, and
+  anomaly expectations.
+- [ ] Add end-to-end-ish offline coverage from stored Parquet through profile
+  persistence/readback and paginated preview serialization.
+- [ ] Add regression coverage for raw-byte immutability and profile retry/failure
+  cleanup, including interrupted profiling runs.
+- [ ] Run the complete Phase 3 check list and inspect the rendered routes at
+  desktop and mobile widths.
+- [ ] Update `README.md` and this record with actual API routes, commands,
+  evidence, environment gaps, and the Phase 3 gate result.
+
+**Files involved:** backend/frontend fixtures and tests, `README.md`,
+`PROGRESS.md`, and only the migration/setup docs needed to describe the final
+  local behavior.
+
+**Acceptance criteria:**
+
+- Fixture answers are manually verified and match the API response exactly.
+- Profile and preview ownership, error, empty, and not-ready behavior are
+  covered without network or Supabase credentials.
+- `make test` and all Phase 3 checks pass before the phase is marked complete.
+- The Phase 3 gate is not marked complete if any displayed number is fabricated
+  or any live verification gap is presented as a pass.
+
+**Tests/checks:** focused backend/frontend tests, `make lint`, `make test`,
+`python3 scripts/check_migration.py`, frontend production build, and the
+manual reference comparison required by `docs/AGENT.md`.
+
+**Risks:** Live Supabase and browser verification may remain unavailable; record
+that evidence gap explicitly and do not block the offline gate on credentials.
+
+**Needed from the user:** Nothing for the offline gate. Live remote verification
+requires explicit authorization and configured credentials.
+
 ## Phase 4 — Column mapping, cleaning and validation
 
 **Goal:** Confirm canonical mappings and provide preview-then-apply, audited, versioned cleaning with validation.
@@ -811,6 +1021,19 @@ environment and explicit authorization.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-21 — Completed Phase 3.1 locally: added typed profile contracts and a
+  deterministic Parquet profiler for dimensions, missingness, duplicates,
+  numeric/categorical summaries, conversion anomalies, negative values, and
+  IQR outlier observations. Focused profile tests pass (5 tests); `make lint`
+  passes; `make test` passes with 104 backend tests and 11 frontend tests. The
+  existing Starlette/httpx deprecation warning remains. The profile/preview API
+  and UI are not started until the required push decision is received.
+
+- 2026-10-21 — Planned Phase 3 in full before implementation: deterministic
+  profile service, persisted profile and paginated preview APIs, reference-first
+  profile/preview UI, and fixture/integration gate verification. The first build
+  slice is 3.1; no Phase 3 implementation is claimed yet.
 
 - 2026-10-20 — Completed Phase 2.5 locally and passed the Phase 2 gate: expanded
   the invalid CSV/XLSX matrix, added multipart error-envelope and no-side-effect
