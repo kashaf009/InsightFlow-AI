@@ -221,7 +221,7 @@ def test_run_response_excludes_internal_plans_and_storage_or_raw_content(
     assert payload["error_code"] == "RUN_FAILED"
 
 
-def test_stale_recovery_interrupts_only_old_ingestion_runs(
+def test_stale_recovery_interrupts_old_ingestion_and_profiling_runs(
     run_fixture: tuple[TestClient, Session, object],
 ) -> None:
     _client, session, _engine = run_fixture
@@ -233,6 +233,28 @@ def test_stale_recovery_interrupts_only_old_ingestion_runs(
     active_run = create_run(session)
     active_run.status = RunStatus.RUNNING.value
     active_run.started_at = now - timedelta(minutes=5)
+    stale_profile_run = RunRepository.create_queued(
+        session,
+        PROJECT_ID,
+        USER_A,
+        run_type="profiling",
+        dataset_id=DATASET_ID,
+        dataset_version_id=VERSION_ID,
+    )
+    assert stale_profile_run is not None
+    stale_profile_run.status = RunStatus.RUNNING.value
+    stale_profile_run.started_at = old_started_at
+    active_profile_run = RunRepository.create_queued(
+        session,
+        PROJECT_ID,
+        USER_A,
+        run_type="profiling",
+        dataset_id=DATASET_ID,
+        dataset_version_id=VERSION_ID,
+    )
+    assert active_profile_run is not None
+    active_profile_run.status = RunStatus.RUNNING.value
+    active_profile_run.started_at = now - timedelta(minutes=5)
     other_run = Run(
         project_id=PROJECT_ID,
         dataset_id=DATASET_ID,
@@ -246,10 +268,15 @@ def test_stale_recovery_interrupts_only_old_ingestion_runs(
 
     recovered = RunRepository.recover_stale(session, stale_before=now - timedelta(hours=1), now=now)
 
-    assert recovered == 1
+    assert recovered == 2
     assert stale_run.status == RunStatus.INTERRUPTED.value
     assert stale_run.finished_at == now.replace(tzinfo=None)
     assert stale_run.error_code == "STALE_RUN_INTERRUPTED"
     assert stale_run.summary_json == {"kind": "startup_recovery"}
     assert active_run.status == RunStatus.RUNNING.value
+    assert stale_profile_run.status == RunStatus.INTERRUPTED.value
+    assert stale_profile_run.finished_at == now.replace(tzinfo=None)
+    assert stale_profile_run.error_code == "STALE_RUN_INTERRUPTED"
+    assert stale_profile_run.summary_json == {"kind": "startup_recovery"}
+    assert active_profile_run.status == RunStatus.RUNNING.value
     assert other_run.status == RunStatus.RUNNING.value

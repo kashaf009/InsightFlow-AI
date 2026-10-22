@@ -343,17 +343,17 @@ class RunRepository:
         max_age: timedelta = timedelta(hours=1),
         now: datetime | None = None,
     ) -> int:
-        """Mark stale ingestion work interrupted and return the row count.
+        """Mark stale ingestion and profiling work interrupted.
 
         This helper deliberately has no owner argument: startup recovery runs
         before a request user exists and operates only on the finite, safe
-        ``running``/``ingestion`` subset.
+        ``running``/background-work subset.
         """
 
         recovery_time = now or _utc_now()
         cutoff = stale_before or recovery_time - max_age
         statement = select(Run).where(
-            Run.run_type == RunType.INGESTION.value,
+            Run.run_type.in_({RunType.INGESTION.value, RunType.PROFILING.value}),
             Run.status == RunStatus.RUNNING.value,
             Run.started_at.is_not(None),
             Run.started_at < cutoff,

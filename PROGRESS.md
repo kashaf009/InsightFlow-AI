@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 3 — Profiling and data-quality report (3.3 implementation complete locally)
-- **Next sub-phase:** Phase 3.3 verification — component-state checks and reference comparison
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1 is pushed, 3.2 is complete locally with persisted profiling runs/results and safe paginated preview reads, and the 3.3 UI implementation is locally complete. Remaining 3.3 verification is the component-state test renderer and authenticated desktop/mobile screenshot comparison; after that, 3.4 is the next implementation slice. Live Supabase/browser verification remains a documented environment gap. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 3 — Profiling and data-quality report (offline verification expanded locally)
+- **Next sub-phase:** Phase 3 gate completion — authenticated desktop/mobile reference comparison
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1 is pushed, 3.2 is complete locally with persisted profiling runs/results and safe paginated preview reads, and 3.3/3.4 offline verification now covers React server-rendered loading/populated/empty/error/preview states, hand-calculated profile fixtures, worker-to-API persistence, invalid pagination, empty previews, retry cleanup, raw/derived artifact immutability, and stale profiling-run recovery. Authenticated desktop/mobile screenshot comparison remains an environment gap. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
 
@@ -15,7 +15,7 @@
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
-| 3 | Profiling and data-quality report | [~] 3.3 implementation complete locally; verification pending | Add component-state checks and reference comparison before 3.4 |
+| 3 | Profiling and data-quality report | [~] Offline 3.3/3.4 verification passes; authenticated screenshot comparison pending | Complete reference comparison, then plan Phase 4 |
 | 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
@@ -1032,6 +1032,15 @@ requires explicit authorization and configured credentials.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-22 — Expanded offline Phase 3 verification: added a hand-calculated
+  sales-quality Parquet fixture, worker-to-persistence-to-API profile/preview
+  coverage, invalid pagination and empty-preview checks, profile failure cleanup
+  with retry success, stale profiling-run recovery, and ReactDOMServer checks for
+  populated/loading/empty/error/preview frontend states. `make test` passes with
+  115 backend tests and 20 frontend tests; the frontend production build passes.
+  Authenticated desktop/mobile screenshot comparison remains unavailable because
+  no configured browser session/runtime is present.
 
 - 2026-10-21 — Implemented Phase 3.3 locally: added typed profile/preview API
   clients, protected project-scoped profile and preview routes, backend-derived

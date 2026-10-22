@@ -5,6 +5,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from app.services.profile import profile_parquet, profile_table
 
+from phase3_fixtures import PHASE3_EXPECTED_PROFILE, phase3_sales_parquet_bytes
+
 
 def parquet_bytes(table: pa.Table) -> bytes:
     output = BytesIO()
@@ -132,3 +134,16 @@ def test_profile_counts_repeated_rows_and_handles_empty_tables() -> None:
     assert empty_profile.missing_value_percent == 0
     assert empty_profile.columns[0].inferred_type == "empty"
     assert empty_profile.columns[0].anomalies == []
+
+
+def test_phase3_sales_fixture_matches_hand_calculated_profile() -> None:
+    source = phase3_sales_parquet_bytes()
+    original_source = bytes(source)
+
+    profile = profile_parquet(source)
+
+    assert profile.model_dump(mode="json", by_alias=True) == PHASE3_EXPECTED_PROFILE
+    assert profile_parquet(source).model_dump(mode="json", by_alias=True) == (
+        PHASE3_EXPECTED_PROFILE
+    )
+    assert source == original_source

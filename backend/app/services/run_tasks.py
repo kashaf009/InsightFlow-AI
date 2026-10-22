@@ -207,7 +207,7 @@ def process_profile_run(
 
 
 def recover_stale_ingestion_runs(settings: Settings) -> int:
-    """Recover stale ingestion runs without blocking health startup."""
+    """Recover stale ingestion and profiling runs without blocking startup."""
 
     database_url = settings.resolved_database_url
     if not database_url:
