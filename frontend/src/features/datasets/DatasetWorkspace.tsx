@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 
 import {
   ApiError,
@@ -31,7 +31,7 @@ type DatasetWorkspaceProps = {
   view: DatasetView;
 };
 
-type RequestFailure = {
+export type RequestFailure = {
   code?: string;
   message: string;
   nextStep: string;
@@ -380,7 +380,7 @@ function DatasetTabs({
   );
 }
 
-function ProfileView({
+export function ProfileView({
   dataset,
   datasetId,
   loading,
@@ -597,7 +597,7 @@ function ProfileContent({
   );
 }
 
-function PreviewView({
+export function PreviewView({
   dataset,
   error,
   loading,

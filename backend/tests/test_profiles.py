@@ -20,13 +20,22 @@ from app.db.models import (
     RunStatus,
     RunType,
 )
+from app.db.repositories.runs import RunRepository
 from app.db.session import get_db_session
 from app.main import create_app
+from app.services.run_tasks import process_profile_run
 from app.services.storage import get_cleaned_storage
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+
+from phase3_fixtures import (
+    PHASE3_EXPECTED_PREVIEW_ROWS,
+    PHASE3_EXPECTED_PROFILE,
+    empty_preview_parquet_bytes,
+    phase3_sales_parquet_bytes,
+)
 
 TEST_SECRET = "profile-test-secret-that-is-long-enough"
 USER_A = UUID("11111111-1111-4111-8111-111111111111")
@@ -289,3 +298,194 @@ def test_profile_and_preview_report_not_ready_artifacts(
     assert profile_response.json()["status"] == "not_ready"
     assert preview_response.status_code == 409
     assert preview_response.json()["error"]["code"] == "DATASET_NOT_READY"
+
+
+def test_profile_worker_persists_fixture_and_api_reads_back_profile_and_preview(
+    profile_client: tuple[TestClient, Session, MemoryStorage, object], monkeypatch
+) -> None:
+    client, session, storage, engine = profile_client
+    version = session.get(DatasetVersion, VERSION_ID)
+    dataset = session.get(Dataset, DATASET_ID)
+    assert version is not None
+    assert dataset is not None
+    artifact_key = version.parquet_storage_path
+    assert artifact_key is not None
+    artifact = phase3_sales_parquet_bytes()
+    storage.objects[artifact_key] = artifact
+    version.row_count = 6
+    dataset.row_count = 6
+    dataset.column_count = 4
+    session.commit()
+
+    run = Run(
+        project_id=PROJECT_ID,
+        dataset_id=DATASET_ID,
+        dataset_version_id=VERSION_ID,
+        run_type=RunType.PROFILING.value,
+        status=RunStatus.QUEUED.value,
+    )
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+    monkeypatch.setattr("app.services.run_tasks.get_engine", lambda _url: engine)
+
+    process_profile_run(
+        run.id,
+        USER_A,
+        Settings(_env_file=None, database_url="sqlite+pysqlite://"),
+        storage,
+    )
+
+    session.expire_all()
+    refreshed_run = session.get(Run, run.id)
+    result = session.query(AnalysisResult).filter(AnalysisResult.run_id == run.id).one()
+    assert refreshed_run is not None
+    assert refreshed_run.status == RunStatus.SUCCEEDED.value
+    assert result.payload_json == PHASE3_EXPECTED_PROFILE
+    assert storage.objects[artifact_key] == artifact
+
+    profile_response = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/profile",
+        headers=auth_header(USER_A),
+    )
+    assert profile_response.status_code == 200
+    assert profile_response.json()["profile"] == PHASE3_EXPECTED_PROFILE
+
+    preview_text = ""
+    for page, expected_rows in enumerate(
+        (
+            PHASE3_EXPECTED_PREVIEW_ROWS[0:2],
+            PHASE3_EXPECTED_PREVIEW_ROWS[2:4],
+            PHASE3_EXPECTED_PREVIEW_ROWS[4:6],
+        ),
+        start=1,
+    ):
+        preview_response = client.get(
+            f"/api/v1/datasets/{DATASET_ID}/preview?page={page}&page_size=2",
+            headers=auth_header(USER_A),
+        )
+        assert preview_response.status_code == 200
+        assert preview_response.json()["rows"] == expected_rows
+        assert preview_response.json()["total_rows"] == 6
+        assert preview_response.json()["total_pages"] == 3
+        preview_text = preview_response.text
+
+    assert "storage_path" not in profile_response.text
+    assert "storage_path" not in preview_text
+
+
+@pytest.mark.parametrize("query", ["page=0", "page_size=0", "page_size=101"])
+def test_preview_rejects_invalid_pagination(
+    profile_client: tuple[TestClient, Session, MemoryStorage, object], query: str
+) -> None:
+    client, _session, _storage, _engine = profile_client
+
+    response = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/preview?{query}",
+        headers=auth_header(USER_A),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.json()["error"]["request_id"] == response.headers["x-request-id"]
+
+
+def test_preview_returns_empty_page_for_empty_artifact(
+    profile_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, session, storage, _engine = profile_client
+    version = session.get(DatasetVersion, VERSION_ID)
+    assert version is not None
+    assert version.parquet_storage_path is not None
+    storage.objects[version.parquet_storage_path] = empty_preview_parquet_bytes()
+
+    response = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/preview?page=1&page_size=10",
+        headers=auth_header(USER_A),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "dataset_id": str(DATASET_ID),
+        "version": 1,
+        "page": 1,
+        "page_size": 10,
+        "total_rows": 0,
+        "total_pages": 0,
+        "columns": [
+            {"name": "order_id", "inferred_type": "string"},
+            {"name": "amount", "inferred_type": "string"},
+            {"name": "segment", "inferred_type": "string"},
+            {"name": "closed_at", "inferred_type": "string"},
+        ],
+        "rows": [],
+    }
+
+
+def test_failed_profile_retains_artifact_and_retry_can_succeed(
+    profile_client: tuple[TestClient, Session, MemoryStorage, object], monkeypatch
+) -> None:
+    client, session, storage, engine = profile_client
+    version = session.get(DatasetVersion, VERSION_ID)
+    assert version is not None
+    assert version.parquet_storage_path is not None
+    artifact = phase3_sales_parquet_bytes()
+    storage.objects[version.parquet_storage_path] = artifact
+    failed_run = RunRepository.create_queued(
+        session,
+        PROJECT_ID,
+        USER_A,
+        run_type=RunType.PROFILING,
+        dataset_id=DATASET_ID,
+        dataset_version_id=VERSION_ID,
+    )
+    assert failed_run is not None
+    monkeypatch.setattr("app.services.run_tasks.get_engine", lambda _url: engine)
+
+    def fail_profile(_content: bytes):
+        raise RuntimeError("profile fixture failure")
+
+    with monkeypatch.context() as context:
+        context.setattr("app.services.run_tasks.profile_parquet", fail_profile)
+        process_profile_run(
+            failed_run.id,
+            USER_A,
+            Settings(_env_file=None, database_url="sqlite+pysqlite://"),
+            storage,
+        )
+
+    session.expire_all()
+    failed = session.get(Run, failed_run.id)
+    assert failed is not None
+    assert failed.status == RunStatus.FAILED.value
+    assert failed.error_code == "PROFILE_FAILED"
+    assert failed.finished_at is not None
+    assert session.query(AnalysisResult).filter(AnalysisResult.run_id == failed_run.id).count() == 0
+    assert storage.objects[version.parquet_storage_path] == artifact
+
+    with monkeypatch.context() as context:
+        context.setattr("app.api.endpoints.profiles.process_profile_run", lambda *args: None)
+        retry_response = client.post(
+            f"/api/v1/datasets/{DATASET_ID}/profile/retry",
+            headers=auth_header(USER_A),
+        )
+
+    assert retry_response.status_code == 200
+    retry_run_id = retry_response.json()["run"]["id"]
+    assert retry_run_id != str(failed_run.id)
+    assert retry_response.json()["status"] == RunStatus.QUEUED.value
+
+    process_profile_run(
+        UUID(retry_run_id),
+        USER_A,
+        Settings(_env_file=None, database_url="sqlite+pysqlite://"),
+        storage,
+    )
+    session.expire_all()
+    retry_run = session.get(Run, UUID(retry_run_id))
+    assert retry_run is not None
+    assert retry_run.status == RunStatus.SUCCEEDED.value
+    retry_result = (
+        session.query(AnalysisResult).filter(AnalysisResult.run_id == UUID(retry_run_id)).one()
+    )
+    assert retry_result.payload_json == PHASE3_EXPECTED_PROFILE
