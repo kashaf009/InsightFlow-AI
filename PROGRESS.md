@@ -2,11 +2,11 @@
 
 ## Current focus
 
-- **Active phase:** Phase 3 — Profiling and data-quality report (offline verification expanded locally)
-- **Next sub-phase:** Phase 3 gate completion — authenticated desktop/mobile reference comparison
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 has been fully planned before implementation; 3.1 is pushed, 3.2 is complete locally with persisted profiling runs/results and safe paginated preview reads, and 3.3/3.4 offline verification now covers React server-rendered loading/populated/empty/error/preview states, hand-calculated profile fixtures, worker-to-API persistence, invalid pagination, empty previews, retry cleanup, raw/derived artifact immutability, and stale profiling-run recovery. Authenticated desktop/mobile screenshot comparison remains an environment gap. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 4 — Column mapping, cleaning and validation (4.1 planned; user-requested out-of-order start)
+- **Next sub-phase:** Phase 4.2 — deterministic cleaning functions
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1 is complete locally and 4.2 is next. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
-- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user has now requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate.
+- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
 
 ## Overview
 
@@ -15,8 +15,8 @@
 | 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
-| 3 | Profiling and data-quality report | [~] Offline 3.3/3.4 verification passes; authenticated screenshot comparison pending | Complete reference comparison, then plan Phase 4 |
-| 4 | Column mapping, cleaning and validation | [ ] Not started | Start after Phase 3 gate passes |
+| 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
+| 4 | Column mapping, cleaning and validation | [~] Fully planned; 4.1 complete locally | Implement deterministic cleaning functions (4.2) |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
@@ -990,6 +990,167 @@ requires explicit authorization and configured credentials.
 **Gate:** The raw file is unchanged and the user can inspect exactly what changed.
 
 **Planned sub-phases:** 4.1 mapping suggestions and confirmation; 4.2 deterministic cleaning functions; 4.3 preview/approval/apply API; 4.4 versioning and audit log; 4.5 validation and cleaning UI.
+
+### 4.1 — Mapping suggestions and confirmation [x]
+
+**Goal:** Suggest canonical sales fields from the persisted profile/schema, let the owner
+review or edit those suggestions, and save only an explicit owner-confirmed mapping.
+
+**Steps:**
+
+- [x] Define the canonical mapping contract for date, revenue, quantity, unit price,
+  order ID, product, category, and region, including nullable fields and suggestion
+  confidence/reasons.
+- [x] Implement deterministic alias/type-based suggestions without changing source
+  values or treating a suggestion as confirmed.
+- [x] Add owner-scoped read and confirmation endpoints; validate that mapped columns
+  exist in the dataset and reject duplicate source-column assignments.
+- [x] Persist the confirmed mapping in `datasets.column_mapping` with a stable schema
+  version and confirmation timestamp; preserve empty/unmapped fields explicitly.
+- [x] Add focused tests for aliases, inferred-type fallback, ambiguous/no-match
+  suggestions, invalid columns, duplicate assignments, ownership isolation, and
+  readback after confirmation.
+- [x] Run the fast backend test/lint/format checks, update this record, and commit
+  only 4.1. Do not start cleaning logic or UI in this slice.
+
+**Files involved:** `backend/app/services/mapping.py`, `backend/app/schemas/mapping.py`,
+`backend/app/db/repositories/datasets.py`, `backend/app/api/endpoints/mapping.py`,
+`backend/app/main.py`, `backend/app/core/errors.py`, `backend/tests/test_mapping.py`,
+`PROGRESS.md`, and README/API documentation only if the final route changes require it.
+
+**Acceptance criteria:**
+
+- A dataset owner can read deterministic suggestions for all canonical fields.
+- Suggestions expose confidence and a safe reason, but are not persisted as confirmed
+  until the owner submits a mapping.
+- A confirmed mapping is owner-scoped, rejects unknown/duplicate source columns, and
+  round-trips from the database with explicit nulls for unmapped fields.
+- Another user receives the standard not-found response and learns nothing about the
+  dataset or its mapping.
+- Raw upload bytes, Parquet artifacts, profile values, and dataset versions are not
+  modified by mapping confirmation.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_mapping.py`, Ruff,
+backend format check, and `make test` if the focused checks pass.
+
+**Risks:** Alias matching can be ambiguous; the service must return low-confidence or
+  null suggestions rather than silently choosing a conflicting column. Mapping is
+  metadata only and must not begin cleaning or type conversion.
+
+**Needed from the user:** Nothing for the local implementation. No migration is needed
+because `datasets.column_mapping` already exists; no remote database operation is
+performed.
+
+### 4.2 — Deterministic cleaning functions [ ]
+
+**Goal:** Implement pure, tested transformations for whitespace, column names, explicit
+date/number parsing, duplicates, and missing-value policies without applying changes.
+
+**Steps:**
+
+- [ ] Define operation schemas, parameters, affected row/cell counts, and quarantine
+  outputs.
+- [ ] Implement pure transformations against Parquet tables with stable ordering and
+  JSON-safe summaries.
+- [ ] Cover key-column safeguards, anomaly labels, parse failures, and outlier policy.
+- [ ] Add hand-calculated transformation fixtures and tests.
+
+**Files involved:** `backend/app/services/cleaning.py`, schemas, tests, and shared
+serialization helpers.
+
+**Acceptance criteria:** Same input and rules produce the same preview; no operation
+silently deletes outliers or fills key columns.
+
+**Tests/checks:** Focused cleaning tests, Ruff, format check, and `make test`.
+
+**Risks:** Implicit coercion could change values; all parsing formats and missing-value
+policies must be explicit.
+
+**Needed from the user:** Nothing for the offline deterministic implementation.
+
+### 4.3 — Cleaning preview, approval, and apply API [ ]
+
+**Goal:** Expose a two-step preview/apply flow with explicit approval for high-impact
+operations and safe run lifecycle behavior.
+
+**Steps:**
+
+- [ ] Add preview request/response contracts and owner-scoped preview persistence.
+- [ ] Add `POST /datasets/{id}/cleaning-previews` with no data mutation.
+- [ ] Add `POST /cleaning-previews/{id}/apply` with approval requirements and run IDs.
+- [ ] Add failure, retry, interruption, and artifact cleanup behavior.
+- [ ] Add API tests for ownership, no-op previews, high-impact approval, and failures.
+
+**Files involved:** cleaning endpoints, models/repositories, run tasks, schemas, tests,
+and a migration only if the existing schema cannot support the preview lifecycle.
+
+**Acceptance criteria:** Preview never mutates the raw or cleaned artifact; apply is
+blocked without required approval and returns a safe tracked run.
+
+**Tests/checks:** Focused API/run tests, migration checks if needed, and `make test`.
+
+**Risks:** Background work can be interrupted; stale states must be visible and retryable.
+
+**Needed from the user:** Explicit authorization before any remote migration.
+
+### 4.4 — Versioning and audit log [ ]
+
+**Goal:** Save applied cleaning as a new Parquet dataset version with parent linkage and
+complete operation metadata.
+
+**Steps:**
+
+- [ ] Persist operation type, parameters, affected counts, approver, timestamps, and
+  source/result references.
+- [ ] Create cleaned versions with `parent_version_id` while leaving raw v1 immutable.
+- [ ] Add version-history readback and deletion/rollback-safe behavior.
+- [ ] Test exact audit and raw-byte immutability.
+
+**Files involved:** models/migrations, repositories, run tasks, schemas, endpoints, tests,
+and setup documentation.
+
+**Acceptance criteria:** Every applied change is inspectable and linked to the exact
+source version and approval.
+
+**Tests/checks:** Focused persistence tests, migration static checks, and `make test`.
+
+**Risks:** Partial writes can orphan artifacts; metadata and storage writes need cleanup.
+
+**Needed from the user:** Explicit authorization before any remote migration.
+
+### 4.5 — Validation and cleaning UI [ ]
+
+**Goal:** Build the reference-first mapping/cleaning/validation workflow with before/after
+previews, approval controls, version history, and real backend states.
+
+**Steps:**
+
+- [ ] Inspect matching `UI/` references and `docs/DESIGN.md` before frontend edits.
+- [ ] Add mapping editor and confirmation state from the 4.1 API.
+- [ ] Add cleaning review, before/after diff, approval dialog, and validation status.
+- [ ] Add loading, empty, error, interrupted, session-expired, and mobile states.
+- [ ] Add component/API tests and compare authenticated desktop/mobile screenshots.
+
+**Files involved:** reference assets, frontend feature/routes/API clients/tests, and
+`README.md` only for final route documentation.
+
+**Acceptance criteria:** The user can inspect and explicitly approve each applicable
+change; raw v1 is visibly immutable and no prototype values are presented as real data.
+
+**Tests/checks:** Frontend lint, type-check, format, tests, production build, and manual
+reference comparison.
+
+**Risks:** Prototype controls may imply behavior not yet backed by the API; keep future
+features disabled until their backend contracts exist.
+
+**Needed from the user:** Authenticated browser/session access for live screenshot and
+interaction verification.
+
+**Phase 4 plan log:** 2026-10-23 — Planned all five sub-phases before implementation;
+4.1 was implemented as the first active slice. Verification on 2026-10-23:
+`make test` passed with 121 backend tests and 20 frontend tests; backend Ruff and
+format checks also passed. No cleaning logic, UI, migration, or remote database
+operation was started.
 
 ## Phase 5 — Deterministic analytics and KPI library
 
