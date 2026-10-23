@@ -111,6 +111,19 @@ class DatasetNotReadyError(AppError):
         )
 
 
+class InvalidColumnMappingError(AppError):
+    """A confirmed mapping references unsafe or conflicting source columns."""
+
+    def __init__(self, details: dict[str, Any] | None = None) -> None:
+        super().__init__(
+            400,
+            "INVALID_COLUMN_MAPPING",
+            "The column mapping contains an unknown or conflicting source column.",
+            "Choose each source column at most once and confirm the mapping again.",
+            details,
+        )
+
+
 class ProfileUnavailableError(AppError):
     """A stored profile or preview could not be read safely."""
 

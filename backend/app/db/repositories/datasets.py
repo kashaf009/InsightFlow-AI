@@ -143,3 +143,26 @@ class DatasetRepository:
         session.commit()
         session.refresh(version)
         return version
+
+    @staticmethod
+    def set_column_mapping(
+        session: Session,
+        *,
+        dataset_id: UUID,
+        owner_id: UUID,
+        column_mapping: dict,
+    ) -> Dataset | None:
+        """Persist mapping metadata only through the owning project boundary."""
+
+        statement = (
+            select(Dataset)
+            .join(Project, Project.id == Dataset.project_id)
+            .where(Dataset.id == dataset_id, Project.owner_id == owner_id)
+        )
+        dataset = session.scalar(statement)
+        if dataset is None:
+            return None
+        dataset.column_mapping = column_mapping
+        session.commit()
+        session.refresh(dataset)
+        return dataset

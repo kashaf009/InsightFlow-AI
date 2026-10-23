@@ -3,8 +3,8 @@
 ## Current focus
 
 - **Active phase:** Phase 4 — Column mapping, cleaning and validation (4.1 planned; user-requested out-of-order start)
-- **Next sub-phase:** Phase 4.1 — mapping suggestions and confirmation
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; only 4.1 is active in this working loop. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Next sub-phase:** Phase 4.2 — deterministic cleaning functions
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1 is complete locally and 4.2 is next. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
 
@@ -16,7 +16,7 @@
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
-| 4 | Column mapping, cleaning and validation | [~] Fully planned; 4.1 active | Implement mapping suggestions and confirmation |
+| 4 | Column mapping, cleaning and validation | [~] Fully planned; 4.1 complete locally | Implement deterministic cleaning functions (4.2) |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
@@ -991,26 +991,26 @@ requires explicit authorization and configured credentials.
 
 **Planned sub-phases:** 4.1 mapping suggestions and confirmation; 4.2 deterministic cleaning functions; 4.3 preview/approval/apply API; 4.4 versioning and audit log; 4.5 validation and cleaning UI.
 
-### 4.1 — Mapping suggestions and confirmation [~]
+### 4.1 — Mapping suggestions and confirmation [x]
 
 **Goal:** Suggest canonical sales fields from the persisted profile/schema, let the owner
 review or edit those suggestions, and save only an explicit owner-confirmed mapping.
 
 **Steps:**
 
-- [ ] Define the canonical mapping contract for date, revenue, quantity, unit price,
+- [x] Define the canonical mapping contract for date, revenue, quantity, unit price,
   order ID, product, category, and region, including nullable fields and suggestion
   confidence/reasons.
-- [ ] Implement deterministic alias/type-based suggestions without changing source
+- [x] Implement deterministic alias/type-based suggestions without changing source
   values or treating a suggestion as confirmed.
-- [ ] Add owner-scoped read and confirmation endpoints; validate that mapped columns
+- [x] Add owner-scoped read and confirmation endpoints; validate that mapped columns
   exist in the dataset and reject duplicate source-column assignments.
-- [ ] Persist the confirmed mapping in `datasets.column_mapping` with a stable schema
+- [x] Persist the confirmed mapping in `datasets.column_mapping` with a stable schema
   version and confirmation timestamp; preserve empty/unmapped fields explicitly.
-- [ ] Add focused tests for aliases, inferred-type fallback, ambiguous/no-match
+- [x] Add focused tests for aliases, inferred-type fallback, ambiguous/no-match
   suggestions, invalid columns, duplicate assignments, ownership isolation, and
   readback after confirmation.
-- [ ] Run the fast backend test/lint/format checks, update this record, and commit
+- [x] Run the fast backend test/lint/format checks, update this record, and commit
   only 4.1. Do not start cleaning logic or UI in this slice.
 
 **Files involved:** `backend/app/services/mapping.py`, `backend/app/schemas/mapping.py`,
@@ -1147,7 +1147,10 @@ features disabled until their backend contracts exist.
 interaction verification.
 
 **Phase 4 plan log:** 2026-10-23 — Planned all five sub-phases before implementation;
-4.1 is the only active slice in this working loop.
+4.1 was implemented as the first active slice. Verification on 2026-10-23:
+`make test` passed with 121 backend tests and 20 frontend tests; backend Ruff and
+format checks also passed. No cleaning logic, UI, migration, or remote database
+operation was started.
 
 ## Phase 5 — Deterministic analytics and KPI library
 

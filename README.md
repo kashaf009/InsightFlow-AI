@@ -86,6 +86,8 @@ GET  /api/v1/runs/{run_id}
 GET  /api/v1/datasets/{dataset_id}/profile
 POST /api/v1/datasets/{dataset_id}/profile/retry
 GET  /api/v1/datasets/{dataset_id}/preview?page=1&page_size=10
+GET  /api/v1/datasets/{dataset_id}/column-mapping
+PUT  /api/v1/datasets/{dataset_id}/column-mapping
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
