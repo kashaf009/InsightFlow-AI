@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..config.settings import Settings
+from ..core.errors import UploadValidationError
 from ..db.models import RunStatus, RunType
 from ..db.repositories.datasets import DatasetRepository
 from ..db.repositories.profiles import ProfileRepository
@@ -34,7 +35,8 @@ def _content_type_for(schema: dict, filename: str) -> str:
 
 
 def _safe_failure_code(exc: Exception) -> str:
-    del exc
+    if isinstance(exc, UploadValidationError):
+        return exc.code
     return "MATERIALIZATION_FAILED"
 
 

@@ -30,6 +30,7 @@ type UploadError = {
   message: string;
   nextStep: string;
   requestId?: string;
+  runId?: string;
 };
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -196,6 +197,7 @@ export function UploadWorkspace({
           setStage("error");
           setError({
             code: latestRun.error_code ?? "RUN_FAILED",
+            runId: latestRun.id,
             message:
               latestRun.status === "interrupted"
                 ? "Ingestion stopped before the file could be prepared."
@@ -668,12 +670,18 @@ function FailureCard({
           </div>
         </div>
 
-        {error?.requestId ? (
+        {error?.requestId || error?.runId || error?.code ? (
           <div className="mt-6 rounded-lg border border-[#e3e3dd] bg-[#f5f4ee] p-4 text-left">
-            <span className="block text-[12px] text-[#717973]">Trace reference</span>
-            <code className="mt-1 block select-all font-mono text-[12px] text-[#414943]">
-              Request ID: {error.requestId}
-            </code>
+            <span className="block text-[12px] text-[#717973]">Failure reference</span>
+            <div className="mt-1 flex flex-col gap-1 font-mono text-[12px] text-[#414943]">
+              {error.code ? <span>Error code: {error.code}</span> : null}
+              {error.runId ? (
+                <span className="select-all">Ingestion run: {error.runId}</span>
+              ) : null}
+              {error.requestId ? (
+                <span className="select-all">Request ID: {error.requestId}</span>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

@@ -15,6 +15,7 @@ from ...core.errors import (
     ProjectNotFoundError,
 )
 from ...core.ownership import owner_id_for
+from ...db.readiness import assert_upload_schema
 from ...db.repositories.datasets import DatasetRepository
 from ...db.repositories.projects import ProjectRepository
 from ...db.repositories.runs import RunRepository
@@ -98,6 +99,7 @@ async def upload_dataset(
         ),
         settings,
     )
+    assert_upload_schema(session)
 
     dataset_id = uuid4()
     version_id = uuid4()

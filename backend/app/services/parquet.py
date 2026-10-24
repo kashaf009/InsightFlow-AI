@@ -10,7 +10,10 @@ Parquet bytes. It never writes, replaces, or mutates the raw upload.
 from __future__ import annotations
 
 import csv
+from datetime import date, datetime, time
+from decimal import Decimal
 from io import BytesIO, StringIO
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -35,8 +38,10 @@ def _csv_rows(content: bytes, validation: UploadValidationResult) -> list[tuple[
         delimiter=validation.delimiter or ",",
         strict=True,
     )
-    rows = [tuple(row) for row in reader if any(cell.strip() for cell in row)]
-    header = tuple(value.strip() for value in rows.pop(0))
+    rows: list[tuple[object, ...]] = [
+        tuple(row) for row in reader if any(cell.strip() for cell in row)
+    ]
+    header = tuple(str(value).strip() for value in rows.pop(0))
     if header != validation.columns or len(rows) != validation.row_count:
         raise UploadValidationError(
             "MATERIALIZATION_DIMENSION_MISMATCH",
@@ -99,8 +104,73 @@ def _xlsx_rows(content: bytes, validation: UploadValidationResult) -> list[tuple
         workbook.close()
 
 
+def _stable_cell_text(value: Any) -> str | None:
+    """Serialize a mixed Excel cell to deterministic text without losing nulls."""
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None).isoformat(sep=" ")
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def _datetime_value(value: date | datetime) -> datetime:
+    """Normalize Excel date values to one timezone-free timestamp type."""
+
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
+    return datetime.combine(value, time.min)
+
+
+def _column_array(values: list[object]) -> pa.Array:
+    """Build a Parquet-safe array while preserving homogeneous Excel types.
+
+    Excel permits a column to contain different cell types. PyArrow rejects
+    combinations such as a number followed by ``unknown`` or a boolean followed
+    by ``1``. Homogeneous columns retain their native type; genuinely mixed
+    columns become deterministic text so ingestion succeeds and the profiler can
+    report the mixed values as a data-quality anomaly later.
+    """
+
+    non_null = [value for value in values if value is not None]
+    if not non_null:
+        return pa.array([None] * len(values), type=pa.string())
+
+    if all(isinstance(value, bool) for value in non_null):
+        return pa.array(values, type=pa.bool_())
+
+    if all(isinstance(value, int) and not isinstance(value, bool) for value in non_null):
+        return pa.array(values, type=pa.int64())
+
+    if all(
+        isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
+        for value in non_null
+    ):
+        return pa.array(values, type=pa.float64())
+
+    if all(isinstance(value, (date, datetime)) for value in non_null):
+        normalized: list[datetime | None] = []
+        for value in values:
+            if value is None:
+                normalized.append(None)
+            elif isinstance(value, (date, datetime)):
+                normalized.append(_datetime_value(value))
+            else:
+                normalized.append(None)
+        return pa.array(normalized, type=pa.timestamp("us"))
+
+    if all(isinstance(value, str) for value in non_null):
+        return pa.array(values, type=pa.string())
+
+    return pa.array([_stable_cell_text(value) for value in values], type=pa.string())
+
+
 def _parquet_bytes(columns: tuple[str, ...], rows: list[tuple[object, ...]]) -> bytes:
-    arrays = [pa.array([row[index] for row in rows]) for index in range(len(columns))]
+    arrays = [_column_array([row[index] for row in rows]) for index in range(len(columns))]
     table = pa.Table.from_arrays(arrays, names=list(columns))
     output = BytesIO()
     pq.write_table(
