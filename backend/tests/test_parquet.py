@@ -97,6 +97,46 @@ def test_xlsx_materialization_uses_selected_sheet_and_cached_values() -> None:
     ]
 
 
+def test_xlsx_materialization_handles_mixed_cell_types_without_dropping_rows() -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Sales"
+    sheet.append(["id", "amount", "event_date", "active", "status"])
+    sheet.append(["A-100", 12.5, date(2026, 1, 1), True, "#N/A"])
+    sheet.append(["A-101", "unknown", "2026-01-02", 1, 7])
+    output = BytesIO()
+    workbook.save(output)
+    workbook.close()
+
+    candidate = UploadCandidate(
+        "sales.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        output.getvalue(),
+        worksheet="Sales",
+    )
+
+    table = read_table(materialize_to_parquet(candidate))
+
+    assert table.column_names == ["id", "amount", "event_date", "active", "status"]
+    assert table.num_rows == 2
+    assert table.to_pylist() == [
+        {
+            "id": "A-100",
+            "amount": "12.5",
+            "event_date": "2026-01-01 00:00:00",
+            "active": "TRUE",
+            "status": "#N/A",
+        },
+        {
+            "id": "A-101",
+            "amount": "unknown",
+            "event_date": "2026-01-02",
+            "active": "1",
+            "status": "7",
+        },
+    ]
+
+
 def test_materialization_keeps_existing_validation_limits() -> None:
     settings = Settings(_env_file=None, max_rows=1)
     candidate = UploadCandidate("sales.csv", "text/csv", b"name\nA-100\nA-101\n")

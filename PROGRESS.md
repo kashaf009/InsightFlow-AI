@@ -1203,6 +1203,14 @@ operation was started.
   regression coverage. `make test` passes with 123 backend tests and 20 frontend
   tests; the existing Starlette/httpx deprecation warning remains.
 
+- 2026-10-24 — Fixed Excel ingestion failures caused by mixed worksheet cell
+  types being passed directly to PyArrow. Homogeneous Excel columns retain their
+  native numeric, boolean, date, or string types; mixed columns use deterministic
+  text values so ingestion succeeds and profiling can report anomalies. Preserved
+  safe validation error codes in failed runs, exposed the error code and ingestion
+  run ID in the upload failure state, and added mixed-type Excel materialization
+  plus worker regression coverage.
+
 - 2026-10-22 — Expanded offline Phase 3 verification: added a hand-calculated
   sales-quality Parquet fixture, worker-to-persistence-to-API profile/preview
   coverage, invalid pagination and empty-preview checks, profile failure cleanup
