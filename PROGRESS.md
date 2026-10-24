@@ -5,7 +5,7 @@
 - **Active phase:** Phase 4 — Column mapping, cleaning and validation (4.1 planned; user-requested out-of-order start)
 - **Next sub-phase:** Phase 4.2 — deterministic cleaning functions
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1 is complete locally and 4.2 is next. `main` is the release branch and `feature/dev` is the development branch for future commits.
-- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. The Phase 2.3 migration has not been applied to a remote Supabase project; that requires explicit authorization.
+- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. Live authenticated browser upload verification remains pending because no user session/token is configured in this workspace.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
 
 ## Overview
@@ -1193,6 +1193,15 @@ operation was started.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-24 — Repaired the CSV/XLSX upload persistence failure reported by the
+  user. The configured database had only migration `0001`, so the upload's
+  `ingestion` run insert violated the old `runs_run_type_check` constraint and
+  `dataset_versions.parquet_storage_path` was absent. Applied and verified
+  `0002_phase_2_3_ingestion_runs.sql` remotely, added an upload-schema readiness
+  guard with a stable `DATABASE_MIGRATION_REQUIRED` error, and added stale-schema
+  regression coverage. `make test` passes with 123 backend tests and 20 frontend
+  tests; the existing Starlette/httpx deprecation warning remains.
 
 - 2026-10-22 — Expanded offline Phase 3 verification: added a hand-calculated
   sales-quality Parquet fixture, worker-to-persistence-to-API profile/preview

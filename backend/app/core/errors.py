@@ -62,6 +62,18 @@ class DatabaseConfigurationError(AppError):
         )
 
 
+class DatabaseMigrationRequiredError(AppError):
+    """The database is reachable but is missing the upload schema revision."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "DATABASE_MIGRATION_REQUIRED",
+            "The data service is not ready to save uploads yet.",
+            "Apply the latest database migrations, then retry the upload.",
+        )
+
+
 class ProjectNotFoundError(AppError):
     """A project is absent or belongs to a different user."""
 

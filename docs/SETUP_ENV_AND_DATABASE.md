@@ -388,6 +388,7 @@ Run these checks in order.
 | `password authentication failed` | Wrong password, or special characters not URL-encoded. The pooler username is `postgres.PROJECT-REF`, not just `postgres`. |
 | Browser CORS error | `CORS_ALLOWED_ORIGINS` lacks the exact frontend origin (scheme, host, port). |
 | 401 on valid sign-in | JWT audience, algorithm or key mismatch (JWKS vs HS256 secret). |
+| Upload says the data service is not ready | Apply all migrations, including `0002_phase_2_3_ingestion_runs.sql`, then restart the backend. The upload schema must include `dataset_versions.parquet_storage_path` and allow `runs.run_type = 'ingestion'`. |
 | Browser can read nothing from tables | Expected. RLS has no policies; data goes through FastAPI. |
 | Env change ignored in Next.js | Restart `next dev`; `NEXT_PUBLIC_` values are inlined at build time. |
 
