@@ -12,6 +12,10 @@ export function listProjects(accessToken: string): Promise<Project[]> {
   return apiRequest<Project[]>("/projects", accessToken);
 }
 
+export function getProject(accessToken: string, projectId: string): Promise<Project> {
+  return apiRequest<Project>(`/projects/${encodeURIComponent(projectId)}`, accessToken);
+}
+
 export function createProject(accessToken: string, name: string): Promise<Project> {
   return apiRequest<Project>("/projects", accessToken, {
     body: JSON.stringify({ name }),
