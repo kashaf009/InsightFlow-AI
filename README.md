@@ -192,7 +192,8 @@ PROGRESS.md     Canonical implementation progress record
 
 The health route is public by design. `/login`, `/signup`, and `/auth/callback`
 use the browser-safe Supabase client with persistent sessions and token refresh.
-`/projects` requires a Supabase session, while the backend project routes require
+`/projects` and the authenticated `/projects/[projectId]` overview require a
+Supabase session, while the backend project routes require
 Supabase JWT verification and ownership checks. The backend's Phase 2 validator
 accepts only hardened CSV/XLSX candidates, rejects unsafe or malformed input with
 stable errors, returns safe request-correlated error envelopes, and does not

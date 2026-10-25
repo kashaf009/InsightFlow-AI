@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, createProject, listProjects } from "./projects";
+import { ApiError, createProject, getProject, listProjects } from "./projects";
 
 describe("projects API client", () => {
   afterEach(() => {
@@ -27,6 +27,36 @@ describe("projects API client", () => {
 
     expect(fetch).toHaveBeenCalledWith(
       "http://localhost:8000/api/v1/projects",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+      }),
+    );
+  });
+
+  it("loads one owner-scoped project for the overview route", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ id: "project-1", name: "Sales", created_at: "2026-01-01" }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      ),
+    );
+
+    await expect(getProject("access-token", "project-1")).resolves.toEqual({
+      id: "project-1",
+      name: "Sales",
+      created_at: "2026-01-01",
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/projects/project-1",
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: "Bearer access-token",

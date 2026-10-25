@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import React from "react";
 
 import {
   ApiError,
@@ -241,12 +242,12 @@ export function UploadWorkspace({
       activeSection="datasets"
       datasetsHref={`/projects/${encodeURIComponent(projectId)}/datasets/upload`}
     >
-      <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-8 px-5 py-8 sm:px-6 lg:gap-10 lg:px-8 lg:py-10">
-        <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div className="flex max-w-2xl flex-col gap-2">
+      <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-5 py-8 sm:px-6 lg:gap-10 lg:px-10 lg:py-12">
+        <header className="flex flex-col gap-6 border-b border-[#e3e3dd] pb-8 md:flex-row md:items-end md:justify-between">
+          <div className="flex max-w-3xl flex-col gap-3">
             <nav
               aria-label="Breadcrumb"
-              className="mb-1 flex items-center gap-2 text-[12px] text-[#717973]"
+              className="flex items-center gap-2 text-[12px] text-[#717973]"
             >
               <Link className="hover:text-[#1b1c19]" href="/projects">
                 Projects
@@ -260,65 +261,95 @@ export function UploadWorkspace({
               </span>
               <span className="font-medium text-[#1b1c19]">Upload</span>
             </nav>
-            <h1 className="font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[36px]">
-              Upload your data
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-2 rounded-full bg-[#d2e8d8]/65 px-3 py-1 text-[12px] font-semibold text-[#2f5844]">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-[#47715b]"
+                />
+                Secure data intake
+              </span>
+              <span className="text-[12px] text-[#717973]">Private to this project</span>
+            </div>
+            <h1 className="font-display text-[36px] font-normal leading-[1.08] tracking-[-0.03em] text-[#1b1c19] sm:text-[46px]">
+              Bring your data into focus.
             </h1>
             <p className="max-w-2xl text-[14px] leading-6 text-[#414943] sm:text-[16px]">
-              Import structured sales records or tabular spreadsheets into this project.
+              Upload a clean CSV or Excel file and InsightFlow will validate the source,
+              infer its structure, and prepare it for analysis.
             </p>
           </div>
-        </div>
+          <div className="hidden shrink-0 items-center gap-2 text-right text-[12px] text-[#717973] md:flex">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#efeee8] text-[#4f6356]">
+              <span aria-hidden="true" className="home-icon text-[18px]">
+                lock
+              </span>
+            </span>
+            <span>
+              <span className="block font-semibold text-[#1b1c19]">
+                Protected workspace
+              </span>
+              <span className="block">Your original file stays unchanged</span>
+            </span>
+          </div>
+        </header>
 
-        <section
-          aria-live="polite"
-          aria-label="Upload status"
-          aria-busy={stage === "uploading" || stage === "processing"}
-        >
-          {stage === "idle" ? (
-            <InitialDropZone
-              fileInputRef={fileInputRef}
-              isDragActive={isDragActive}
-              onChoose={() => fileInputRef.current?.click()}
-              onDragEnter={() => setIsDragActive(true)}
-              onDragLeave={() => setIsDragActive(false)}
-              onDrop={(droppedFile) => {
-                setIsDragActive(false);
-                selectFile(droppedFile);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
-              onFileChange={(selectedFile) => selectFile(selectedFile)}
-            />
-          ) : stage === "selected" || stage === "uploading" || stage === "processing" ? (
-            <SelectedFileCard
-              availableWorksheets={availableWorksheets}
-              error={error}
-              file={file}
-              isProcessing={stage === "processing"}
-              isUploading={stage === "uploading"}
-              onRemove={resetUpload}
-              onSubmit={() => void handleUpload()}
-              onWorksheetChange={setWorksheet}
-              worksheet={worksheet}
-            />
-          ) : stage === "success" && dataset ? (
-            <SuccessCard
-              dataset={dataset}
-              onShowDetails={() => setShowDatasetDetails((current) => !current)}
-              onUploadAnother={resetUpload}
-              showDetails={showDatasetDetails}
-            />
-          ) : (
-            <FailureCard
-              error={error}
-              onRetry={() => setStage(file ? "selected" : "idle")}
-            />
-          )}
-        </section>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.75fr)]">
+          <section
+            aria-live="polite"
+            aria-label="Upload status"
+            aria-busy={stage === "uploading" || stage === "processing"}
+          >
+            {stage === "idle" ? (
+              <InitialDropZone
+                fileInputRef={fileInputRef}
+                isDragActive={isDragActive}
+                onChoose={() => fileInputRef.current?.click()}
+                onDragEnter={() => setIsDragActive(true)}
+                onDragLeave={() => setIsDragActive(false)}
+                onDrop={(droppedFile) => {
+                  setIsDragActive(false);
+                  selectFile(droppedFile);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onFileChange={(selectedFile) => selectFile(selectedFile)}
+              />
+            ) : stage === "selected" ||
+              stage === "uploading" ||
+              stage === "processing" ? (
+              <SelectedFileCard
+                availableWorksheets={availableWorksheets}
+                error={error}
+                file={file}
+                isProcessing={stage === "processing"}
+                isUploading={stage === "uploading"}
+                onRemove={resetUpload}
+                onSubmit={() => void handleUpload()}
+                onWorksheetChange={setWorksheet}
+                worksheet={worksheet}
+              />
+            ) : stage === "success" && dataset ? (
+              <SuccessCard
+                dataset={dataset}
+                onShowDetails={() => setShowDatasetDetails((current) => !current)}
+                onUploadAnother={resetUpload}
+                showDetails={showDatasetDetails}
+              />
+            ) : (
+              <FailureCard
+                error={error}
+                onRetry={() => setStage(file ? "selected" : "idle")}
+              />
+            )}
+          </section>
+
+          <UploadGuide />
+        </div>
 
         <UploadContext />
       </div>
@@ -348,10 +379,10 @@ function InitialDropZone({
   return (
     <div className="flex flex-col items-center">
       <div
-        className={`group flex w-full max-w-2xl cursor-pointer flex-col items-center rounded-xl border border-dashed p-8 text-center shadow-[0_1px_3px_rgba(20,32,25,0.03)] transition-all duration-200 sm:p-12 ${
+        className={`group flex w-full cursor-pointer flex-col items-center rounded-2xl border border-dashed p-6 text-center shadow-[0_1px_3px_rgba(20,32,25,0.03)] transition-all duration-200 sm:p-10 ${
           isDragActive
-            ? "border-[#2f5844] bg-[#efeee8]"
-            : "border-[#717973]/50 bg-white hover:border-[#2f5844] hover:bg-[#f5f4ee]"
+            ? "border-[#2f5844] bg-[#efeee8] ring-4 ring-[#d2e8d8]/55"
+            : "border-[#aab4ac] bg-white hover:border-[#2f5844] hover:bg-[#f5f4ee]"
         }`}
         onClick={onChoose}
         onDragEnter={(event) => {
@@ -380,15 +411,25 @@ function InitialDropZone({
           ref={fileInputRef}
           type="file"
         />
-        <span className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#f5f4ee] text-[#4f6356] transition-colors group-hover:bg-[#d2e8d8]/60 group-hover:text-[#2f5844]">
-          <span aria-hidden="true" className="home-icon text-[32px]">
-            upload_file
+        <div className="mb-7 flex items-center gap-3 self-stretch text-left">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#d2e8d8]/70 text-[#2f5844]">
+            <span aria-hidden="true" className="home-icon text-[24px]">
+              upload_file
+            </span>
           </span>
-        </span>
-        <h2 className="font-display text-[20px] font-normal leading-7 tracking-[-0.01em] text-[#1b1c19]">
-          Drag a CSV or Excel file here, or{" "}
+          <div>
+            <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#4f6356]">
+              Source file
+            </p>
+            <p className="mt-1 text-[12px] text-[#717973]">
+              Start with one file per dataset
+            </p>
+          </div>
+        </div>
+        <h2 className="font-display text-[25px] font-normal leading-8 tracking-[-0.02em] text-[#1b1c19] sm:text-[28px]">
+          Drop your file here, or{" "}
           <button
-            className="font-sans text-[14px] font-semibold text-[#2f5844] underline decoration-[#47715b]/40 underline-offset-4 hover:text-[#254f3b] hover:decoration-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+            className="font-sans text-[16px] font-semibold text-[#2f5844] underline decoration-[#47715b]/40 underline-offset-4 hover:text-[#254f3b] hover:decoration-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
             onClick={(event) => {
               event.stopPropagation();
               onChoose();
@@ -398,26 +439,27 @@ function InitialDropZone({
             choose a file
           </button>
         </h2>
-        <p className="mt-2 text-[12px] leading-4 text-[#717973]">
-          CSV or XLSX, up to 50 MB
+        <p className="mt-3 max-w-md text-[13px] leading-5 text-[#717973]">
+          We&apos;ll validate the file before it enters your workspace. XLSX worksheets
+          can be selected after the file is scanned.
         </p>
-        <div className="flex items-center gap-2 pt-3">
-          <span className="rounded border border-[#c1c8c1] bg-[#efeee8] px-2 py-0.5 font-mono text-[11px] font-medium text-[#414943]">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+          <span className="rounded-md border border-[#c1c8c1] bg-[#efeee8] px-2.5 py-1 font-mono text-[11px] font-medium text-[#414943]">
             .CSV
           </span>
-          <span className="rounded border border-[#c1c8c1] bg-[#efeee8] px-2 py-0.5 font-mono text-[11px] font-medium text-[#414943]">
+          <span className="rounded-md border border-[#c1c8c1] bg-[#efeee8] px-2.5 py-1 font-mono text-[11px] font-medium text-[#414943]">
             .XLSX
           </span>
-          <span className="rounded border border-[#c1c8c1] bg-[#efeee8] px-2 py-0.5 font-mono text-[11px] font-medium text-[#414943]">
-            UTF-8
+          <span className="rounded-md border border-[#c1c8c1] bg-[#efeee8] px-2.5 py-1 text-[11px] font-medium text-[#414943]">
+            Up to 50 MB
           </span>
         </div>
       </div>
       <div className="mt-4 flex items-center gap-1.5 text-[12px] text-[#717973]">
         <span aria-hidden="true" className="home-icon text-[16px]">
-          lock_open_right
+          verified_user
         </span>
-        Your original file is never changed.
+        Validated before storage · original file remains immutable
       </div>
     </div>
   );
@@ -725,6 +767,134 @@ function InlineUploadError({ error }: { error: UploadError }) {
   );
 }
 
+function UploadGuide() {
+  return (
+    <aside className="flex flex-col gap-4" aria-label="Upload guidance">
+      <section className="rounded-2xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#4f6356]">
+              Upload checklist
+            </p>
+            <h2 className="mt-2 font-display text-[22px] font-medium leading-7 tracking-[-0.02em] text-[#1b1c19]">
+              Ready when you are.
+            </h2>
+          </div>
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#d2e8d8]/70 text-[#2f5844]">
+            <span aria-hidden="true" className="home-icon text-[20px]">
+              checklist
+            </span>
+          </span>
+        </div>
+
+        <ul className="mt-5 flex flex-col gap-4">
+          <GuideItem
+            icon="description"
+            title="CSV or XLSX"
+            description="Tabular files only"
+          />
+          <GuideItem
+            icon="data_usage"
+            title="Up to 50 MB"
+            description="Keep large files focused"
+          />
+          <GuideItem
+            icon="lock"
+            title="Private by default"
+            description="Scoped to this project"
+          />
+        </ul>
+      </section>
+
+      <section className="rounded-2xl border border-[#d2e8d8] bg-[#edf6ef] p-5 sm:p-6">
+        <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-[#2f5844]">
+          <span aria-hidden="true" className="home-icon text-[18px]">
+            route
+          </span>
+          What happens next
+        </div>
+        <ol className="mt-5 flex flex-col gap-0">
+          <PipelineStep
+            number="01"
+            title="Validate"
+            description="We check the format and file safety."
+          />
+          <PipelineStep
+            number="02"
+            title="Prepare"
+            description="A clean, queryable version is created."
+          />
+          <PipelineStep
+            number="03"
+            title="Explore"
+            description="Review the profile and preview your data."
+            last
+          />
+        </ol>
+      </section>
+    </aside>
+  );
+}
+
+function GuideItem({
+  description,
+  icon,
+  title,
+}: {
+  description: string;
+  icon: string;
+  title: string;
+}) {
+  return (
+    <li className="flex items-center gap-3">
+      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f5f4ee] text-[#4f6356]">
+        <span aria-hidden="true" className="home-icon text-[18px]">
+          {icon}
+        </span>
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[13px] font-semibold text-[#1b1c19]">{title}</span>
+        <span className="mt-0.5 block text-[12px] text-[#717973]">{description}</span>
+      </span>
+      <span aria-hidden="true" className="home-icon ml-auto text-[17px] text-[#47715b]">
+        check
+      </span>
+    </li>
+  );
+}
+
+function PipelineStep({
+  description,
+  last = false,
+  number,
+  title,
+}: {
+  description: string;
+  last?: boolean;
+  number: string;
+  title: string;
+}) {
+  return (
+    <li className="relative flex gap-3 pb-5 last:pb-0">
+      {!last ? (
+        <span
+          aria-hidden="true"
+          className="absolute left-[13px] top-7 h-[calc(100%-12px)] w-px bg-[#b9d7c1]"
+        />
+      ) : null}
+      <span className="relative z-[1] inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#9bc5a6] bg-[#edf6ef] font-mono text-[10px] font-semibold text-[#2f5844]">
+        {number}
+      </span>
+      <span className="pt-0.5">
+        <span className="block text-[13px] font-semibold text-[#1b1c19]">{title}</span>
+        <span className="mt-0.5 block text-[12px] leading-5 text-[#4f6356]">
+          {description}
+        </span>
+      </span>
+    </li>
+  );
+}
+
 function DatasetDetails({ dataset }: { dataset: Dataset }) {
   const schema = dataset.dataset_schema;
   const run = dataset.ingestion_run;
@@ -765,7 +935,7 @@ function Detail({ label, value }: { label: string; value: string }) {
 
 function UploadContext() {
   return (
-    <div className="grid grid-cols-1 gap-6 border-t border-[#e3e3dd] pt-6 md:grid-cols-3 lg:gap-8">
+    <div className="grid grid-cols-1 gap-3 border-t border-[#e3e3dd] pt-8 md:grid-cols-3 lg:gap-4">
       <ContextItem
         description="Uploads are validated before storage and remain behind the authenticated API boundary."
         icon="verified"
@@ -795,7 +965,7 @@ function ContextItem({
   title: string;
 }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1 rounded-xl border border-[#e3e3dd] bg-white/60 p-4">
       <span className="flex items-center gap-1.5 text-[14px] font-semibold text-[#1b1c19]">
         <span aria-hidden="true" className="home-icon text-[18px] text-[#4f6356]">
           {icon}

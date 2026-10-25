@@ -1203,6 +1203,16 @@ operation was started.
 
 ## Log
 
+- 2026-10-25 — Implemented the authenticated `/projects/[projectId]` project
+  overview from `UI/insightflow_ai_project_overview`: reference-first workspace
+  shell, breadcrumb/header, real project metadata, upload CTA, truthful empty
+  dataset/dashboard metrics, next-step guidance, persisted project-created
+  activity, action menu, typed-name delete dialog, loading/error/retry states,
+  and session-expiry handling. Added the owner-scoped project read client and
+  route/component coverage. Frontend lint, type-check, formatting, 22 frontend
+  tests, production build, and root `make test` pass. Authenticated desktop/mobile
+  screenshot comparison remains unavailable in this workspace.
+
 - 2026-10-25 — Implemented the Phase 4.2 deterministic cleaning boundary locally:
   typed operation schemas, ordered pure Parquet-table transformations, stable
   affected row/cell percentages, JSON-safe summaries, parse-failure quarantine,
