@@ -202,3 +202,19 @@ def materialize_to_parquet(
     else:
         rows = _xlsx_rows(candidate.content, validation)
     return _parquet_bytes(validation.columns, rows)
+
+
+def table_to_parquet(table: pa.Table) -> bytes:
+    """Serialize an already-cleaned Arrow table with deterministic settings."""
+
+    output = BytesIO()
+    pq.write_table(
+        table,
+        output,
+        compression="snappy",
+        data_page_version="1.0",
+        row_group_size=max(table.num_rows, 1),
+        use_dictionary=False,
+        write_statistics=True,
+    )
+    return output.getvalue()

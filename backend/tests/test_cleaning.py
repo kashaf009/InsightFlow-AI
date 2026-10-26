@@ -131,6 +131,23 @@ def test_missing_values_fill_is_explicit_and_key_columns_are_protected() -> None
         )
     assert error.value.code == "KEY_COLUMN_FILL_REQUIRES_APPROVAL"
 
+    approved_preview = clean_table(
+        table,
+        make_plan(
+            operations=[
+                {
+                    "operation": "missing_values",
+                    "columns": ["order_id"],
+                    "policy": "fill_constant",
+                    "fill_value": "unknown",
+                }
+            ],
+            key_columns=["order_id"],
+        ),
+        allow_key_column_fill=True,
+    )
+    assert approved_preview.summary.operations[0].requires_approval is True
+
 
 def test_duplicates_and_outliers_are_flagged_without_row_deletion() -> None:
     table = pa.Table.from_pylist(

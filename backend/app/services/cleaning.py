@@ -114,8 +114,12 @@ def clean_table(
         affected_cells = changed_cells
         row_percent = _percentage(affected_rows, rows_before)
         cell_percent = _percentage(affected_cells, cells_before)
+        key_column_fill = isinstance(operation, MissingValuesOperation) and (
+            operation.policy == "fill_constant"
+            and any(column in plan.key_columns for column in operation.columns)
+        )
         requires_approval = operation.operation not in {"flag_duplicates", "flag_outliers"} and (
-            bool(quarantined) or row_percent > 5 or cell_percent > 5
+            key_column_fill or bool(quarantined) or row_percent > 5 or cell_percent > 5
         )
         operation_summaries.append(
             CleaningOperationSummary(

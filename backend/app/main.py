@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
+from .api.endpoints.cleaning import router as cleaning_router
 from .api.endpoints.datasets import router as datasets_router
 from .api.endpoints.health import router as health_router
 from .api.endpoints.mapping import router as mapping_router
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(projects_router)
     application.include_router(datasets_router)
+    application.include_router(cleaning_router)
     application.include_router(mapping_router)
     application.include_router(profiles_router)
     application.include_router(runs_router)

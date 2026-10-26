@@ -88,6 +88,9 @@ POST /api/v1/datasets/{dataset_id}/profile/retry
 GET  /api/v1/datasets/{dataset_id}/preview?page=1&page_size=10
 GET  /api/v1/datasets/{dataset_id}/column-mapping
 PUT  /api/v1/datasets/{dataset_id}/column-mapping
+POST /api/v1/datasets/{dataset_id}/cleaning-previews
+GET  /api/v1/cleaning-previews/{preview_id}
+POST /api/v1/cleaning-previews/{preview_id}/apply
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -118,6 +121,12 @@ The profile view renders only persisted backend profile values and labels
 anomalies as possible issues. The preview view uses the API's stable page and
 page-size contract, with horizontal scrolling for wide tables and no prototype
 sample rows.
+
+Cleaning previews are calculated from the latest immutable dataset version and
+persisted behind the same owner boundary. High-impact changes require an
+explicit approval before the apply run creates a separate cleaned Parquet
+version; the raw upload remains unchanged. Apply runs are available through the
+existing `/api/v1/runs/{run_id}` polling endpoint.
 
 ### Supabase auth setup
 
@@ -208,7 +217,8 @@ owner-scoped paginated preview API; Phase 3.3 adds the authenticated profile and
 preview frontend routes with real loading, empty, not-ready, failure, and
 session-expired states.
 The application will not let an LLM invent metric values or execute arbitrary
-code; those rules are defined in the PRD and guide all later phases.
+code; those rules are defined in the PRD and guide all later phases. Cleaning
+operations are deterministic, approval-gated, and auditable.
 
 ## Data retention and deletion
 
