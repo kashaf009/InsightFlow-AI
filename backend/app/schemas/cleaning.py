@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .runs import RunResponse
 
 
 class TrimWhitespaceOperation(BaseModel):
@@ -162,3 +166,41 @@ class CleaningPreviewSummary(BaseModel):
     operations: list[CleaningOperationSummary]
     quarantined_row_count: int = Field(ge=0)
     quarantined_rows: list[QuarantinedRow]
+
+
+class CleaningPreviewRequest(BaseModel):
+    """Request to calculate and persist one deterministic cleaning preview."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan: CleaningPlan
+
+
+class CleaningPreviewResponse(BaseModel):
+    """Persisted preview details safe for the owning user to inspect."""
+
+    id: UUID
+    dataset_id: UUID
+    source_version_id: UUID
+    source_version: int = Field(ge=1)
+    run_id: UUID
+    status: Literal["succeeded"]
+    requires_approval: bool
+    summary: CleaningPreviewSummary
+    created_at: datetime
+
+
+class CleaningApplyRequest(BaseModel):
+    """Explicit approval for applying a preview."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    approved: bool = False
+
+
+class CleaningApplyResponse(BaseModel):
+    """Tracked apply run returned after approval checks."""
+
+    preview_id: UUID
+    approved: bool
+    run: RunResponse

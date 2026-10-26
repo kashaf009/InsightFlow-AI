@@ -118,6 +118,49 @@ class DatasetRepository:
         return (row[0], row[1]) if row else None
 
     @staticmethod
+    def get_version_for_owner(
+        session: Session,
+        *,
+        dataset_version_id: UUID,
+        owner_id: UUID,
+    ) -> tuple[Dataset, DatasetVersion] | None:
+        """Fetch one exact dataset version through its project owner."""
+
+        statement = (
+            select(Dataset, DatasetVersion)
+            .join(Project, Project.id == Dataset.project_id)
+            .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
+            .where(
+                DatasetVersion.id == dataset_version_id,
+                Project.owner_id == owner_id,
+            )
+        )
+        row = session.execute(statement).first()
+        return (row[0], row[1]) if row else None
+
+    @staticmethod
+    def get_latest_version_for_owner(
+        session: Session,
+        *,
+        dataset_id: UUID,
+        owner_id: UUID,
+    ) -> tuple[Dataset, DatasetVersion] | None:
+        """Fetch the latest immutable version through the project owner."""
+
+        statement = (
+            select(Dataset, DatasetVersion)
+            .join(Project, Project.id == Dataset.project_id)
+            .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
+            .where(
+                Dataset.id == dataset_id,
+                Project.owner_id == owner_id,
+            )
+            .order_by(DatasetVersion.version.desc())
+        )
+        row = session.execute(statement).first()
+        return (row[0], row[1]) if row else None
+
+    @staticmethod
     def set_parquet_storage_path(
         session: Session,
         *,

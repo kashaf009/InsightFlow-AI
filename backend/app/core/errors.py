@@ -148,6 +148,56 @@ class ProfileUnavailableError(AppError):
         )
 
 
+class InvalidCleaningPlanError(AppError):
+    """A deterministic cleaning plan cannot be safely previewed or applied."""
+
+    def __init__(self, code: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(
+            400,
+            code,
+            "The cleaning plan could not be applied safely.",
+            "Review the cleaning rule and retry the preview.",
+            details,
+        )
+
+
+class CleaningPreviewNotFoundError(AppError):
+    """A cleaning preview is absent or belongs to another user."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "CLEANING_PREVIEW_NOT_FOUND",
+            "Cleaning preview not found.",
+            "Create a new preview for this dataset, then retry.",
+        )
+
+
+class CleaningPreviewUnavailableError(AppError):
+    """A preview source artifact or persisted result is unavailable."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "CLEANING_PREVIEW_UNAVAILABLE",
+            "The cleaning preview is no longer available to apply.",
+            "Create a fresh preview from the current dataset version, then retry.",
+        )
+
+
+class CleaningApprovalRequiredError(AppError):
+    """A high-impact cleaning plan needs explicit owner approval."""
+
+    def __init__(self, details: dict[str, Any] | None = None) -> None:
+        super().__init__(
+            409,
+            "CLEANING_APPROVAL_REQUIRED",
+            "This cleaning plan contains high-impact changes and needs approval.",
+            "Inspect the preview and approve the changes before applying them.",
+            details,
+        )
+
+
 class StorageConfigurationError(AppError):
     """Private raw storage is not configured safely."""
 

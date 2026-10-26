@@ -353,7 +353,9 @@ class RunRepository:
         recovery_time = now or _utc_now()
         cutoff = stale_before or recovery_time - max_age
         statement = select(Run).where(
-            Run.run_type.in_({RunType.INGESTION.value, RunType.PROFILING.value}),
+            Run.run_type.in_(
+                {RunType.INGESTION.value, RunType.PROFILING.value, RunType.CLEANING.value}
+            ),
             Run.status == RunStatus.RUNNING.value,
             Run.started_at.is_not(None),
             Run.started_at < cutoff,
