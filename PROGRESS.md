@@ -2,8 +2,8 @@
 
 ## Current focus
 
-- **Active phase:** Phase 5 — Deterministic analytics and KPI library (5.1–5.3 complete on `feature/dev`)
-- **Next sub-phase:** Phase 5.4 — Persisted typed metrics API. Phase 4.5 remains complete except its blocked authenticated screenshot comparison.
+- **Active phase:** Phase 5 — Deterministic analytics and KPI library (5.1–5.4 complete on `feature/dev`)
+- **Next sub-phase:** Phase 5.5 — Edge-case verification and phase gate. Phase 4.5 remains complete except its blocked authenticated screenshot comparison.
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, 4.4, and 4.5 are complete locally. 4.5 added the reference-matched mapping, cleaning, validation, and version screens plus bounded preview samples and a read-only validation endpoint; its only open item is authenticated screenshot comparison. Phase 5 is fully planned below and starts with the KPI specification and hand-calculated fixtures. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. Live authenticated browser upload verification remains pending because no user session/token is configured in this workspace.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
@@ -17,7 +17,7 @@
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
 | 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
-| 5 | Deterministic analytics and KPI library | [~] 5.1–5.3 complete; 5.4 next | Implement 5.4 metrics API |
+| 5 | Deterministic analytics and KPI library | [~] 5.1–5.4 complete; 5.5 next | Run 5.5 edge cases and gate |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
 | 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
@@ -1328,26 +1328,26 @@ inclusive/exclusive rules and the fixtures pin them.
 
 **Needed from the user:** none.
 
-### 5.4 — Persisted typed metrics API [ ]
+### 5.4 — Persisted typed metrics API [x]
 
 **Goal:** Expose the non-LLM `POST /api/v1/datasets/{dataset_id}/metrics/query`
 endpoint with typed JSON, owner-scoped version selection and persisted results.
 
 **Steps:**
 
-- [ ] Add request/response schemas with bounded metrics, filters, groups, buckets
+- [x] Add request/response schemas with bounded metrics, filters, groups, buckets
   and range options; unknown fields are rejected.
-- [ ] Add an owner-scoped analytics repository that resolves the latest or explicit
+- [x] Add an owner-scoped analytics repository that resolves the latest or explicit
   version and persists one succeeded `analysis` run plus one `analysis_results`
   row (`result_type="metrics_query"`).
-- [ ] Implement the endpoint: 404 for an unowned dataset or version, 409 when the
+- [x] Implement the endpoint: 404 for an unowned dataset or version, 409 when the
   Parquet artifact is not ready, 200 with typed unavailable metrics for missing
   fields or mixed currency, and the standard error envelope otherwise.
-- [ ] Return the resolved version, anchor date, date range, filters, assumptions,
+- [x] Return the resolved version, anchor date, date range, filters, assumptions,
   warnings, missing fields, metric version and `result_id`.
-- [ ] Add endpoint tests for happy path, persistence readback, two-user isolation,
+- [x] Add endpoint tests for happy path, persistence readback, two-user isolation,
   explicit version, not-ready artifact, invalid ranges and repeated-query equality.
-- [ ] Update `README.md` route documentation, run the checks, and commit only 5.4.
+- [x] Update `README.md` route documentation, run the checks, and commit only 5.4.
 
 **Files involved:** `backend/app/schemas/analytics.py`,
 `backend/app/db/repositories/analytics.py`,
@@ -1428,6 +1428,18 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-30 — Completed Phase 5.4 locally: added the owner-scoped
+  `POST /api/v1/datasets/{dataset_id}/metrics/query` endpoint, bounded request and
+  response schemas, latest-or-explicit version selection, and persistence of one
+  succeeded `analysis` run plus one `analysis_results` row per query. Unowned
+  datasets and versions return 404, unready artifacts return 409, unreadable
+  artifacts return 503, and invalid periods or oversized series return stable 422
+  errors. Endpoint tests cover hand-calculated KPIs, persistence readback, version
+  selection, two-user isolation, mixed currency, grouped comparison, repeated-query
+  determinism, and request bounds (9 tests). Focused suites pass with 29 tests;
+  Ruff lint/format pass. README route documentation is updated. No migration was
+  added.
 
 - 2026-10-30 — Completed Phase 5.3 locally: added absolute/relative/full range
   resolution anchored to the dataset maximum date with offset support, ordered

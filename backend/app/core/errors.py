@@ -210,6 +210,19 @@ class CleaningApprovalRequiredError(AppError):
         )
 
 
+class MetricsUnavailableError(AppError):
+    """A dataset artifact could not be read for deterministic analytics."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "METRICS_UNAVAILABLE",
+            "The dataset could not be read for metrics.",
+            "Retry the request. If it continues, re-run cleaning or contact support "
+            "with the request ID.",
+        )
+
+
 class InvalidPeriodsError(AppError):
     """A comparison request contains invalid, overlapping or unordered periods."""
 
