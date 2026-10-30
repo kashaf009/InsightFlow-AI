@@ -122,6 +122,12 @@ backend services.
 - Relative ranges anchor to the dataset maximum valid date, which is returned as
   `anchor_date`. `offset` shifts a window back so "previous six months" is
   expressible without client-side date math.
+- A dataset with no parseable date still supports full-range metrics: every row is
+  included and `anchor_date`, `date_range.start` and `date_range.end` are `null`.
+  Relative ranges and time series require dates and fail with `INVALID_PERIODS`.
+  Rows with empty or unparseable dates are excluded from date-bounded metrics and
+  reported through dataset-level `MISSING_DATE_VALUES` /
+  `UNPARSEABLE_DATE_VALUES` warnings.
 - Comparison periods must be explicit and non-overlapping unless overlap is
   allowed. Overlap is rejected rather than reinterpreted.
 - Contribution percentages are suppressed when the total delta is at or below

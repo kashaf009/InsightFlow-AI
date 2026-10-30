@@ -6,6 +6,7 @@ import csv
 from datetime import date
 from decimal import Decimal
 from io import StringIO
+from time import perf_counter
 from uuid import UUID
 
 import pyarrow as pa
@@ -42,6 +43,7 @@ from phase5_fixtures import (
     PHASE5_EXPECTED_MONTHLY_REVENUE,
     PHASE5_GROUP_SHIFT_CSV,
     PHASE5_GROUP_SHIFT_MAPPING,
+    PHASE5_LEAP_DAY_CSV,
     PHASE5_MAPPING,
     PHASE5_MISSING_FIELDS_CSV,
     PHASE5_MIXED_CURRENCY_CSV,
@@ -590,3 +592,154 @@ def test_filters_apply_to_metrics_and_groups() -> None:
     assert decimal_value(values["units_sold"]) == Decimal("11")
     assert decimal_value(values["order_count"]) == Decimal("7")
     assert response.filters[0].field == "category"
+
+
+def test_empty_period_returns_zero_additive_metrics() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    rows = rows_in_range(table.rows, date(2025, 1, 1), date(2025, 1, 31))
+    evaluation = evaluate_kpis(table, rows, list(SUPPORTED_METRICS), "net")
+    by_metric = {result.metric: result for result in evaluation.metrics}
+
+    assert decimal_value(by_metric["revenue"].value) == Decimal("0")
+    assert decimal_value(by_metric["units_sold"].value) == Decimal("0")
+    assert decimal_value(by_metric["order_count"].value) == Decimal("0")
+    assert by_metric["average_order_value"].available is False
+    assert by_metric["average_order_value"].reason_code == "ZERO_ORDERS"
+
+
+def test_all_unparseable_revenue_values_are_unavailable() -> None:
+    table = normalized(
+        b"order_id,order_date,revenue,quantity,unit_price\n"
+        b"X-1,2026-01-01,abc,1,10.00\n"
+        b"X-2,2026-01-02,def,2,10.00\n"
+    )
+    evaluation = evaluate_kpis(table, table.rows, list(SUPPORTED_METRICS), "net")
+    by_metric = {result.metric: result for result in evaluation.metrics}
+
+    assert by_metric["revenue"].available is False
+    assert by_metric["revenue"].reason_code == "INVALID_VALUES"
+    assert by_metric["average_order_value"].reason_code == "INVALID_VALUES"
+    assert decimal_value(by_metric["units_sold"].value) == Decimal("3")
+    assert decimal_value(by_metric["order_count"].value) == Decimal("2")
+
+
+def test_empty_order_ids_are_excluded_from_order_count() -> None:
+    table = normalized(
+        b"order_id,order_date,revenue,quantity,unit_price\n"
+        b",2026-01-01,10.00,1,10.00\n"
+        b",2026-01-02,20.00,2,10.00\n"
+    )
+    evaluation = evaluate_kpis(table, table.rows, list(SUPPORTED_METRICS), "net")
+    by_metric = {result.metric: result for result in evaluation.metrics}
+
+    assert decimal_value(by_metric["revenue"].value) == Decimal("30")
+    assert decimal_value(by_metric["order_count"].value) == Decimal("0")
+    assert by_metric["average_order_value"].reason_code == "ZERO_ORDERS"
+    warning_counts = {warning.code: warning.count for warning in evaluation.warnings}
+    assert warning_counts["MISSING_ORDER_ID_VALUES"] == 2
+
+
+def test_leap_day_single_rows_are_handled() -> None:
+    table = normalized(PHASE5_LEAP_DAY_CSV)
+    evaluation = evaluate_kpis(table, table.rows, ["revenue"], "net")
+    assert decimal_value(evaluation.metrics[0].value) == Decimal("30")
+
+    series = build_series(
+        table,
+        table.rows,
+        ["revenue"],
+        "day",
+        date(2024, 2, 29),
+        date(2024, 3, 1),
+        "net",
+    )
+    buckets = series[0].buckets
+    assert [bucket.start for bucket in buckets] == [
+        date(2024, 2, 29),
+        date(2024, 3, 1),
+    ]
+    assert [decimal_value(bucket.value) for bucket in buckets] == [
+        Decimal("10"),
+        Decimal("20"),
+    ]
+
+
+def test_series_accepts_exactly_the_bucket_limit() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    series = build_series(
+        table,
+        table.rows,
+        ["revenue"],
+        "day",
+        date(2024, 1, 1),
+        date(2025, 5, 14),
+        "net",
+    )
+    assert len(series[0].buckets) == 500
+
+
+def test_undated_dataset_supports_full_metrics_but_not_series() -> None:
+    mapping = {field: value for field, value in PHASE5_MAPPING.items() if field != "date"}
+    table = normalized(
+        b"order_id,revenue,quantity,unit_price\nU-1,10.00,1,10.00\nU-2,20.00,2,10.00\n",
+        mapping,
+    )
+    response = response_for(table, metrics_request())
+    values = {result.metric: result.value for result in response.metrics}
+
+    assert response.anchor_date is None
+    assert response.date_range is not None
+    assert response.date_range.kind == "full"
+    assert response.date_range.start is None
+    assert response.date_range.end is None
+    assert decimal_value(values["revenue"]) == Decimal("30")
+    assert decimal_value(values["order_count"]) == Decimal("2")
+
+    with pytest.raises(InvalidPeriodsError):
+        response_for(table, metrics_request(granularity="month"))
+
+
+def test_unparseable_dates_are_warned_and_excluded() -> None:
+    table = normalized(
+        b"order_id,order_date,revenue,quantity,unit_price\n"
+        b"D-1,2026-01-01,10.00,1,10.00\n"
+        b"D-2,not-a-date,20.00,2,20.00\n"
+    )
+    response = response_for(table, metrics_request(metrics=["revenue"]))
+    values = {result.metric: result.value for result in response.metrics}
+
+    assert decimal_value(values["revenue"]) == Decimal("10")
+    warning_counts = {warning.code: warning.count for warning in response.warnings}
+    assert warning_counts["UNPARSEABLE_DATE_VALUES"] == 1
+    assert any("without a valid date" in line for line in response.assumptions)
+
+
+def test_bounded_row_count_completes_within_a_sane_time() -> None:
+    generated = [
+        {
+            "order_id": f"P-{index}",
+            "order_date": f"2026-{index % 12 + 1:02d}-15",
+            "revenue": str(index % 100 + 1),
+            "quantity": "1",
+            "unit_price": str(index % 100 + 1),
+            "product": f"Product {index % 10}",
+            "category": f"Category {index % 5}",
+            "region": f"Region {index % 3}",
+        }
+        for index in range(10_000)
+    ]
+    table = pa.table({key: [row[key] for row in generated] for key in generated[0]})
+    normalized_table = normalize_table(table, ConfirmedMapping(**PHASE5_MAPPING))
+
+    started = perf_counter()
+    response = response_for(
+        normalized_table,
+        metrics_request(group_by="category", granularity="month"),
+    )
+    elapsed = perf_counter() - started
+
+    assert response.row_count == 10_000
+    assert len(response.metrics) == 4
+    assert response.groups is not None and len(response.groups) == 4
+    assert response.series is not None and len(response.series) == 4
+    assert elapsed < 10

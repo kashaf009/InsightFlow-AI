@@ -230,8 +230,6 @@ def resolve_range(
     """Resolve an absolute, relative or full range to inclusive dates."""
 
     if date_range is None:
-        if table.first_date is None or table.anchor_date is None:
-            raise InvalidPeriodsError("The dataset has no valid parsed dates.")
         return ResolvedRange(kind="full", start=table.first_date, end=table.anchor_date)
     if isinstance(date_range, AbsoluteDateRange):
         return ResolvedRange(kind="absolute", start=date_range.start, end=date_range.end)
@@ -471,8 +469,11 @@ def build_metrics_response(
         )
     else:
         main_range = resolve_range(request.date_range, table)
+        undated_full_range = main_range.kind == "full" and table.anchor_date is None
         rows_main = apply_filters(
-            rows_in_range(table.rows, main_range.start, main_range.end),
+            table.rows
+            if undated_full_range
+            else rows_in_range(table.rows, main_range.start, main_range.end),
             request.filters,
         )
 
@@ -493,6 +494,8 @@ def build_metrics_response(
         if request.group_by is not None
         else None
     )
+    if request.granularity is not None and (main_range.start is None or main_range.end is None):
+        raise InvalidPeriodsError("Time series require at least one valid dataset date.")
     series = (
         build_series(
             table,
@@ -504,10 +507,19 @@ def build_metrics_response(
             request.returns_policy,
         )
         if request.granularity is not None
+        and main_range.start is not None
+        and main_range.end is not None
         else None
     )
 
     assumptions = list(evaluation.assumptions)
+    if table.anchor_date is None:
+        assumptions.append(
+            "No valid dataset date was found; metrics cover all rows and time "
+            "series are unavailable."
+        )
+    elif _invalid_date_count(table):
+        assumptions.append("Rows without a valid date are excluded from date-bounded metrics.")
     if main_range.kind == "relative":
         assumptions.append(
             f"The relative range is anchored to the dataset maximum date "
@@ -549,7 +561,7 @@ def build_metrics_response(
         series=series,
         comparison=comparison,
         assumptions=assumptions[:25],
-        warnings=evaluation.warnings,
+        warnings=_merge_warnings(evaluation.warnings, _dataset_date_warnings(table)),
         missing_fields=evaluation.missing_fields,
     )
 
@@ -1175,6 +1187,52 @@ def _cell_warnings(
             )
         )
     return warnings
+
+
+def _invalid_date_count(table: NormalizedTable) -> int:
+    if not table.fields["date"]:
+        return 0
+    return sum(1 for row in table.rows if row.date_status != "ok")
+
+
+def _dataset_date_warnings(table: NormalizedTable) -> list[MetricWarning]:
+    if not table.fields["date"]:
+        return []
+    missing = sum(1 for row in table.rows if row.date_status == "missing")
+    unparseable = sum(1 for row in table.rows if row.date_status == "unparseable")
+    warnings: list[MetricWarning] = []
+    if missing:
+        warnings.append(
+            MetricWarning(
+                code="MISSING_DATE_VALUES",
+                count=missing,
+                message=("Rows with an empty date value are excluded from date-bounded metrics."),
+            )
+        )
+    if unparseable:
+        warnings.append(
+            MetricWarning(
+                code="UNPARSEABLE_DATE_VALUES",
+                count=unparseable,
+                message=(
+                    "Rows with an unparseable date value are excluded from date-bounded metrics."
+                ),
+            )
+        )
+    return warnings
+
+
+def _merge_warnings(
+    primary: list[MetricWarning],
+    extra: list[MetricWarning],
+) -> list[MetricWarning]:
+    merged = list(primary)
+    codes = {warning.code for warning in merged}
+    for warning in extra:
+        if warning.code not in codes:
+            merged.append(warning)
+            codes.add(warning.code)
+    return merged[:20]
 
 
 def _build_assumptions(

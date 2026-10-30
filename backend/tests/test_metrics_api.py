@@ -394,3 +394,95 @@ def test_metrics_request_validation_is_bounded(
 
     contribution_without_comparison = query(client, {"contribution_metric": "revenue"})
     assert contribution_without_comparison.status_code == 422
+
+
+def test_metrics_query_returns_zeros_for_an_empty_period(
+    metrics_client: tuple[TestClient, Session, MemoryStorage],
+) -> None:
+    client, _session, _storage = metrics_client
+    response = query(
+        client,
+        {
+            "date_range": {
+                "kind": "absolute",
+                "start": "2025-01-01",
+                "end": "2025-01-31",
+            }
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    values = {result["metric"]: result for result in payload["metrics"]}
+    assert values["revenue"]["value"] == 0.0
+    assert values["units_sold"]["value"] == 0.0
+    assert values["order_count"]["value"] == 0.0
+    assert values["average_order_value"]["available"] is False
+    assert values["average_order_value"]["reason_code"] == "ZERO_ORDERS"
+    assert payload["date_range"]["start"] == "2025-01-01"
+
+
+def test_metrics_query_supports_an_undated_dataset(
+    metrics_client: tuple[TestClient, Session, MemoryStorage],
+) -> None:
+    client, session, storage = metrics_client
+    undated_dataset_id = UUID("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+    undated_version_id = UUID("ffffffff-ffff-4fff-8fff-ffffffffffff")
+    undated_key = "projects/sales/datasets/undated/derived/v1/data.parquet"
+    session.add(
+        Dataset(
+            id=undated_dataset_id,
+            project_id=PROJECT_ID,
+            name="Undated sales",
+            source_filename="undated.csv",
+            original_storage_path="projects/sales/raw/undated/undated.csv",
+            row_count=2,
+            column_count=3,
+            schema_json={"format": "csv"},
+            column_mapping=mapping_to_json(
+                ConfirmedMapping(
+                    order_id="order_id",
+                    revenue="revenue",
+                    quantity="quantity",
+                    unit_price="unit_price",
+                ),
+                CONFIRMED_AT,
+            ),
+        )
+    )
+    session.add(
+        DatasetVersion(
+            id=undated_version_id,
+            dataset_id=undated_dataset_id,
+            version=1,
+            kind="raw",
+            storage_path="projects/sales/raw/undated/undated.csv",
+            parquet_storage_path=undated_key,
+            row_count=2,
+        )
+    )
+    storage.objects[undated_key] = parquet_from_csv(
+        b"order_id,revenue,quantity,unit_price\nU-1,10.00,1,10.00\nU-2,20.00,2,10.00\n"
+    )
+    session.commit()
+
+    response = query(client, dataset_id=undated_dataset_id)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["anchor_date"] is None
+    assert payload["date_range"]["kind"] == "full"
+    assert payload["date_range"]["start"] is None
+    assert payload["date_range"]["end"] is None
+    values = {result["metric"]: result["value"] for result in payload["metrics"]}
+    assert values["revenue"] == 30.0
+    assert values["units_sold"] == 3.0
+    assert values["order_count"] == 2.0
+
+    series = query(
+        client,
+        {"granularity": "month"},
+        dataset_id=undated_dataset_id,
+    )
+    assert series.status_code == 422
+    assert series.json()["error"]["code"] == "INVALID_PERIODS"

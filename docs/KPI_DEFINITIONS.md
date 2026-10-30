@@ -68,6 +68,8 @@ Dates are calendar dates with no timezone conversion. Accepted inputs:
 A date that matches none of these is unparseable: the row is excluded from
 date-bounded calculations and counted in warnings. Mixed formats inside one column
 are allowed as long as each value parses; the applied order is fixed and documented.
+Empty dates are counted as `MISSING_DATE_VALUES` and unparseable dates as
+`UNPARSEABLE_DATE_VALUES` in dataset-level warnings.
 
 ## 2. Field resolution
 
@@ -171,6 +173,11 @@ back by `offset * unit`; for example, `count = 6, unit = "month", offset = 6` is
 six months before the last six months.
 
 If no range is supplied, the full dataset range (`min(date)` to `max(date)`) is used.
+
+When a dataset has no parseable date at all, the full range still covers every row
+and `anchor_date`, `date_range.start` and `date_range.end` are `null`. Relative
+ranges and time series then fail with `INVALID_PERIODS` because they need a date
+anchor.
 
 ### 5.3 Comparison periods
 

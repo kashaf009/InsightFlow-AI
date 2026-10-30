@@ -1,7 +1,7 @@
 # InsightFlow AI
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository has
-completed local Phase 5.1 through 5.4: the Next.js frontend, Supabase
+completed local Phase 5: the Next.js frontend, Supabase
 JWT/project boundary, hardened CSV/XLSX validation, owner-scoped raw upload
 persistence, private Parquet materialization, tracked ingestion runs,
 owner-scoped run polling, profiling, deterministic cleaning previews,

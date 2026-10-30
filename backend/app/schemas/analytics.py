@@ -148,8 +148,8 @@ class ResolvedRange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["absolute", "relative", "full"]
-    start: date
-    end: date
+    start: date | None
+    end: date | None
     unit: str | None = None
     count: int | None = None
     offset: int | None = None

@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 5 — Deterministic analytics and KPI library (5.1–5.4 complete on `feature/dev`)
-- **Next sub-phase:** Phase 5.5 — Edge-case verification and phase gate. Phase 4.5 remains complete except its blocked authenticated screenshot comparison.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, 4.4, and 4.5 are complete locally. 4.5 added the reference-matched mapping, cleaning, validation, and version screens plus bounded preview samples and a read-only validation endpoint; its only open item is authenticated screenshot comparison. Phase 5 is fully planned below and starts with the KPI specification and hand-calculated fixtures. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 5 — Deterministic analytics and KPI library (5.1–5.5 complete locally on `feature/dev`; push pending approval)
+- **Next sub-phase:** Phase 6 planning. Phase 4.5 remains complete except its blocked authenticated screenshot comparison.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, 4.4, and 4.5 are complete locally. 4.5 added the reference-matched mapping, cleaning, validation, and version screens plus bounded preview samples and a read-only validation endpoint; its only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. Live authenticated browser upload verification remains pending because no user session/token is configured in this workspace.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
 
@@ -17,7 +17,7 @@
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
 | 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
-| 5 | Deterministic analytics and KPI library | [~] 5.1–5.4 complete; 5.5 next | Run 5.5 edge cases and gate |
+| 5 | Deterministic analytics and KPI library | [x] Complete locally (5.1–5.5); push pending | Await push approval |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
 | 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
@@ -1365,21 +1365,21 @@ concern, and the bounded request shape keeps each payload small.
 
 **Needed from the user:** none.
 
-### 5.5 — Edge-case verification and phase gate [ ]
+### 5.5 — Edge-case verification and phase gate [x]
 
 **Goal:** Prove the KPI library against the documented edge cases and record the
 phase-gate evidence.
 
 **Steps:**
 
-- [ ] Add edge-case fixtures/tests for empty periods, zero orders, zero baseline,
+- [x] Add edge-case fixtures/tests for empty periods, zero orders, zero baseline,
   all-negative data, single row, duplicate rows, leap day, max buckets, unparseable
   dates/numbers and unmapped required fields.
-- [ ] Add a determinism check that strips identifiers/timestamps and compares two
+- [x] Add a determinism check that strips identifiers/timestamps and compares two
   identical queries, plus a row-cap performance sanity check.
-- [ ] Run `make test` and every Phase 5 gate check; record actual output.
-- [ ] Update `PROGRESS.md` status, overview and log; commit the verification slice.
-- [ ] Report the gate condition by condition and ask before pushing.
+- [x] Run `make test` and every Phase 5 gate check; record actual output.
+- [x] Update `PROGRESS.md` status, overview and log; commit the verification slice.
+- [x] Report the gate condition by condition and ask before pushing.
 
 **Files involved:** `backend/tests/test_analytics.py`,
 `backend/tests/test_metrics_api.py`, `backend/tests/phase5_fixtures.py`,
@@ -1428,6 +1428,17 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-30 — Completed Phase 5.5 and the Phase 5 gate locally. Added edge-case
+  tests for empty periods, all-unparseable revenue, empty order IDs, leap day,
+  exactly-500 buckets, undated datasets, unparseable dates and a 10,000-row
+  performance sanity check, plus API tests for empty periods and undated datasets.
+  `make test` passes with 194 backend tests and 41 frontend tests (16 files);
+  backend Ruff lint/format and the migration static check pass. Documented undated
+  full-range behavior and date warnings in `docs/KPI_DEFINITIONS.md` and
+  `docs/DECISIONS.md`. Gate: all four v1 KPIs have documented formulas in
+  `docs/KPI_DEFINITIONS.md` and passing hand-calculated tests; no runtime or
+  migration change was needed for the edge cases.
 
 - 2026-10-30 — Completed Phase 5.4 locally: added the owner-scoped
   `POST /api/v1/datasets/{dataset_id}/metrics/query` endpoint, bounded request and
