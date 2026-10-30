@@ -2,8 +2,8 @@
 
 ## Current focus
 
-- **Active phase:** Phase 5 — Deterministic analytics and KPI library (planned; 5.1 is the first slice)
-- **Next sub-phase:** Phase 5.1 — KPI definitions and hand-calculated fixtures. Phase 4.5 remains complete except its blocked authenticated screenshot comparison.
+- **Active phase:** Phase 5 — Deterministic analytics and KPI library (5.1 complete on `feature/dev`)
+- **Next sub-phase:** Phase 5.2 — Deterministic KPI service. Phase 4.5 remains complete except its blocked authenticated screenshot comparison.
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, 4.4, and 4.5 are complete locally. 4.5 added the reference-matched mapping, cleaning, validation, and version screens plus bounded preview samples and a read-only validation endpoint; its only open item is authenticated screenshot comparison. Phase 5 is fully planned below and starts with the KPI specification and hand-calculated fixtures. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. Live authenticated browser upload verification remains pending because no user session/token is configured in this workspace.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
@@ -17,7 +17,7 @@
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
 | 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
-| 5 | Deterministic analytics and KPI library | [~] Fully planned; 5.1 in progress | Implement 5.1 KPI spec and fixtures |
+| 5 | Deterministic analytics and KPI library | [~] 5.1 complete; 5.2 next | Implement 5.2 KPI service |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
 | 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
@@ -1218,26 +1218,26 @@ browser session not present in this workspace.
 - Metrics read the latest immutable version by default, falling back to raw version 1; an explicit `version_id` overrides.
 - No database migration is expected: `runs` already supports the `analysis` type and `analysis_results` stores typed payloads.
 
-### 5.1 — KPI definitions and hand-calculated fixtures [ ]
+### 5.1 — KPI definitions and hand-calculated fixtures [x]
 
 **Goal:** Document every v1 KPI formula, policy and edge case before writing runtime code,
 and add deterministic fixtures whose expected values are calculated by hand.
 
 **Steps:**
 
-- [ ] Write `docs/KPI_DEFINITIONS.md` v1: revenue (total column, else quantity x
+- [x] Write `docs/KPI_DEFINITIONS.md` v1: revenue (total column, else quantity x
   unit price), units sold, order count, average order value; metric version numbers;
   required mapped fields; returns/refunds/negative-quantity policy; mixed-currency
   rule; percent-change and contribution formulas; zero-baseline, new/vanished group,
   null, duplicate-row and date-anchor rules; rounding and precision.
-- [ ] Record the phase-5 scope decisions in `docs/DECISIONS.md`, including the
+- [x] Record the phase-5 scope decisions in `docs/DECISIONS.md`, including the
   limitation that cancelled orders cannot be detected without a status column.
-- [ ] Add `backend/tests/phase5_fixtures.py` with a synthetic sales CSV, a
+- [x] Add `backend/tests/phase5_fixtures.py` with a synthetic sales CSV, a
   group-shift CSV, a mixed-currency CSV, a missing-fields CSV, and expected
   KPI/comparison/contribution values derived by hand.
-- [ ] Add fixture checks that independently recompute the expected totals with
+- [x] Add fixture checks that independently recompute the expected totals with
   `Decimal` arithmetic so a wrong hand calculation fails the test.
-- [ ] Run the fast backend checks, update this record, and commit only 5.1.
+- [x] Run the fast backend checks, update this record, and commit only 5.1.
 
 **Files involved:** `docs/KPI_DEFINITIONS.md`, `docs/DECISIONS.md`,
 `backend/tests/phase5_fixtures.py`, `backend/tests/test_analytics_fixtures.py`,
@@ -1428,6 +1428,15 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-30 — Completed Phase 5.1 locally: added `docs/KPI_DEFINITIONS.md` v1
+  (four KPI formulas, returns and mixed-currency policies, anchored periods,
+  percent change, contribution, bounds, rounding and limitations), recorded the
+  Phase 5 decisions, and added hand-calculated sales, group-shift, mixed-currency,
+  single-currency, missing-field, leap-day and all-negative fixtures. An independent
+  `Decimal` recomputation test verifies the expected totals. Focused checks pass
+  (5 tests); backend Ruff lint and format checks pass. No runtime analytics code or
+  migration was added in this slice.
 
 - 2026-10-30 — Planned Phase 5 in full before implementation: documented the four
   v1 KPIs and policy rules, then split the work into 5.1 KPI spec/fixtures, 5.2

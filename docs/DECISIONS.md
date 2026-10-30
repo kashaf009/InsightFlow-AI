@@ -83,3 +83,58 @@ backend services.
   adapter. An unreadable artifact fails the readiness check instead of raising, so
   the owner sees an actionable state rather than a stack trace.
 
+
+# Phase 5 decisions
+
+## Analytics scope and inputs
+
+- Phase 5 is backend and documentation only. KPI cards, charts and dashboard
+  rendering belong to Phase 6.
+- Metrics read the latest immutable dataset version, falling back to raw version 1
+  when no cleaned version exists. An explicit `version_id` overrides the default.
+  The response always states the version, kind, row count and anchor date used.
+- Duplicate rows are preserved in analytics. De-duplication is a cleaning operation
+  with its own approval and audit trail; analytics never removes rows silently.
+- The canonical confirmed mapping is the only source of field meaning. A missing
+  mapped field makes the dependent metric unavailable instead of guessing.
+
+## Returns, negatives and cancellation
+
+- The default returns policy is `net`: negative revenue and negative quantity rows
+  are included, and their counts are reported as warnings and recorded in
+  assumptions. Callers may request `exclude`, which removes those rows from every
+  metric in the query and reports the excluded count.
+- Cancelled orders cannot be detected in v1 because there is no status field in the
+  canonical mapping. The service does not infer cancellation from zero or negative
+  values; the limitation is stated in result assumptions whenever order count is
+  used.
+
+## Currency
+
+- Mixed currency blocks revenue and average order value only, with reason code
+  `MIXED_CURRENCY`; units sold and order count still return. The whole request is
+  not rejected, so a dashboard can show partial results and an actionable warning.
+- Currency symbols are reported as written and never mapped to a country. There is
+  no conversion in the MVP.
+
+## Periods, contribution and bounds
+
+- Relative ranges anchor to the dataset maximum valid date, which is returned as
+  `anchor_date`. `offset` shifts a window back so "previous six months" is
+  expressible without client-side date math.
+- Comparison periods must be explicit and non-overlapping unless overlap is
+  allowed. Overlap is rejected rather than reinterpreted.
+- Contribution percentages are suppressed when the total delta is at or below
+  `max(0.01, 1% of the period A total)`. New and vanished groups are always listed
+  explicitly and keep a contribution value while the total delta is usable.
+- Requests are bounded: at most 4 metrics, 5 filters, 20 filter values each, 20
+  returned groups plus an `other` bucket, and 500 time-series buckets. Larger
+  requests fail with a stable error rather than returning unbounded payloads.
+
+## Persistence
+
+- Every successful metrics query writes one succeeded `analysis` run and one
+  `analysis_results` row with `result_type = "metrics_query"`. Phase 6 dashboards
+  reference these result IDs instead of recomputing values in the browser.
+- No migration was needed; the existing `runs` and `analysis_results` schema
+  supports the relationship.
