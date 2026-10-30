@@ -8,6 +8,7 @@ from .api.endpoints.cleaning import router as cleaning_router
 from .api.endpoints.datasets import router as datasets_router
 from .api.endpoints.health import router as health_router
 from .api.endpoints.mapping import router as mapping_router
+from .api.endpoints.metrics import router as metrics_router
 from .api.endpoints.profiles import router as profiles_router
 from .api.endpoints.projects import router as projects_router
 from .api.endpoints.runs import router as runs_router
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
     application.include_router(versions_router)
     application.include_router(validation_router)
     application.include_router(mapping_router)
+    application.include_router(metrics_router)
     application.include_router(profiles_router)
     application.include_router(runs_router)
     recover_stale_ingestion_runs(settings)

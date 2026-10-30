@@ -1,13 +1,13 @@
 # InsightFlow AI
-stop
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository has
-completed local Phase 4 through the mapping, cleaning, validation, and version
-screens: the Next.js frontend, Supabase JWT/project boundary, hardened CSV/XLSX
-validation, owner-scoped raw upload persistence, private Parquet materialization,
-tracked ingestion runs, owner-scoped run polling, profiling, deterministic
-cleaning previews, and immutable version history are available. Deterministic
-analytics and the agent are still planned work.
+completed local Phase 5: the Next.js frontend, Supabase
+JWT/project boundary, hardened CSV/XLSX validation, owner-scoped raw upload
+persistence, private Parquet materialization, tracked ingestion runs,
+owner-scoped run polling, profiling, deterministic cleaning previews,
+immutable version history, and documented deterministic sales KPIs are
+available. The metrics endpoint is backend-only; dashboards and the agent
+remain planned work.
 
 ## Prerequisites
 
@@ -95,6 +95,7 @@ POST /api/v1/cleaning-previews/{preview_id}/apply
 GET  /api/v1/datasets/{dataset_id}/versions
 GET  /api/v1/datasets/{dataset_id}/versions/{version_id}/audit
 GET  /api/v1/datasets/{dataset_id}/validation
+POST /api/v1/datasets/{dataset_id}/metrics/query
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -143,6 +144,18 @@ current latest version, and never returns storage paths. The per-version audit
 endpoint returns the exact approval flag, approver, preview ID, source version,
 tracked run, and one ordered operation record per applied transformation, so the
 owner can inspect precisely what changed and from which version.
+
+The metrics endpoint runs deterministic, non-LLM sales analytics over the
+latest immutable version, or an explicit `version_id`. It supports revenue,
+units sold, distinct order count, and average order value; absolute, relative
+(anchored to the dataset maximum date) and comparison periods; exact dimension
+filters; bounded category/product/region grouping; day/week/month series; and
+contribution analysis. Every successful query writes one `analysis` run and one
+`analysis_results` row with `result_type = "metrics_query"` and returns the
+result ID. Missing fields and mixed currencies are reported as unavailable
+metrics with reason codes, never as invented values. The formulas, policies,
+bounds, and limitations are documented in `docs/KPI_DEFINITIONS.md` (metric
+version `1.0`).
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value
