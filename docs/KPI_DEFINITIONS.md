@@ -198,7 +198,8 @@ reported as infinity or 100%.
 - Time series granularity: `day`, `week` (Monday start), or `month`.
 - A time series is bounded to 500 buckets; a larger request is rejected with
   `RANGE_TOO_LARGE`.
-- Buckets include empty periods with value `0` so a trend never hides a gap.
+- Buckets include empty periods so a trend never hides a gap: additive metrics
+  report `0`, and AOV reports `null` because there are no orders.
 
 ## 8. Contribution
 

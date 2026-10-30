@@ -161,7 +161,7 @@ class GroupItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: str
-    metric_value: float
+    metric_value: float | None
 
 
 class MetricGroups(BaseModel):
@@ -182,7 +182,7 @@ class TimeBucket(BaseModel):
 
     start: date
     end: date
-    value: float
+    value: float | None
 
 
 class MetricSeries(BaseModel):
@@ -237,6 +237,7 @@ class ContributionBlock(BaseModel):
     suppressed: bool
     threshold: float
     items: list[ComparisonGroupItem]
+    other_group_count: int = Field(default=0, ge=0)
 
 
 class ComparisonResult(BaseModel):

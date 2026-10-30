@@ -210,6 +210,30 @@ class CleaningApprovalRequiredError(AppError):
         )
 
 
+class InvalidPeriodsError(AppError):
+    """A comparison request contains invalid, overlapping or unordered periods."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            422,
+            "INVALID_PERIODS",
+            message,
+            "Choose two ordered, non-overlapping periods, or allow overlap explicitly.",
+        )
+
+
+class MetricQueryTooLargeError(AppError):
+    """A metric query would return more buckets than the documented bound."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            422,
+            "RANGE_TOO_LARGE",
+            message,
+            "Choose a shorter date range or a coarser granularity, then retry.",
+        )
+
+
 class StorageConfigurationError(AppError):
     """Private raw storage is not configured safely."""
 

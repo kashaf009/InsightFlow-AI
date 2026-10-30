@@ -8,22 +8,42 @@ inventing values. It never mutates the source table.
 
 from __future__ import annotations
 
+import calendar
 import math
 import re
-from dataclasses import dataclass
-from datetime import date, datetime
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, cast
 
 import pyarrow as pa
 
+from ..core.errors import InvalidPeriodsError, MetricQueryTooLargeError
 from ..schemas.analytics import (
     SUPPORTED_METRICS,
+    AbsoluteDateRange,
+    ComparisonGroupItem,
+    ComparisonMetric,
+    ComparisonRequest,
+    ComparisonResult,
+    ContributionBlock,
+    DimensionName,
+    Granularity,
+    GroupItem,
+    MetricFilter,
+    MetricGroups,
     MetricName,
+    MetricQueryRequest,
     MetricResult,
+    MetricSeries,
+    MetricsQueryResponse,
     MetricUnit,
     MetricWarning,
+    RelativeDateRange,
+    ResolvedRange,
     ReturnsPolicy,
+    TimeBucket,
 )
 from ..schemas.mapping import ConfirmedMapping
 
@@ -55,6 +75,8 @@ _METRIC_LABELS: dict[MetricName, str] = {
 }
 
 _CENT = Decimal("0.01")
+_MAX_GROUPS = 20
+_MAX_BUCKETS = 500
 _NUMBER_PATTERN = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
 _GROUPED_NUMBER_PATTERN = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 _ACCOUNTING_NEGATIVE_PATTERN = re.compile(r"^\((.+)\)$")
@@ -201,6 +223,337 @@ def rows_in_range(
     ]
 
 
+def resolve_range(
+    date_range: AbsoluteDateRange | RelativeDateRange | None,
+    table: NormalizedTable,
+) -> ResolvedRange:
+    """Resolve an absolute, relative or full range to inclusive dates."""
+
+    if date_range is None:
+        if table.first_date is None or table.anchor_date is None:
+            raise InvalidPeriodsError("The dataset has no valid parsed dates.")
+        return ResolvedRange(kind="full", start=table.first_date, end=table.anchor_date)
+    if isinstance(date_range, AbsoluteDateRange):
+        return ResolvedRange(kind="absolute", start=date_range.start, end=date_range.end)
+    if table.anchor_date is None:
+        raise InvalidPeriodsError("Relative ranges require at least one valid dataset date.")
+    start, end = _relative_bounds(
+        table.anchor_date,
+        date_range.unit,
+        date_range.count,
+        date_range.offset,
+    )
+    return ResolvedRange(
+        kind="relative",
+        start=start,
+        end=end,
+        unit=date_range.unit,
+        count=date_range.count,
+        offset=date_range.offset,
+    )
+
+
+def resolve_comparison(
+    compare: ComparisonRequest,
+    table: NormalizedTable,
+) -> tuple[ResolvedRange, ResolvedRange]:
+    """Resolve and validate two comparison periods."""
+
+    period_a = resolve_range(compare.period_a, table)
+    period_b = resolve_range(compare.period_b, table)
+    if period_a.start > period_b.start:
+        raise InvalidPeriodsError("Period A must start on or before period B.")
+    overlaps = period_a.start <= period_b.end and period_b.start <= period_a.end
+    if not compare.allow_overlap and overlaps:
+        raise InvalidPeriodsError("The comparison periods overlap.")
+    return period_a, period_b
+
+
+def apply_filters(
+    rows: list[NormalizedRow],
+    filters: list[MetricFilter],
+) -> list[NormalizedRow]:
+    """Apply exact-match filters on mapped dimensions."""
+
+    selected = rows
+    for metric_filter in filters:
+        allowed = set(metric_filter.values)
+        selected = [row for row in selected if row.dimensions.get(metric_filter.field) in allowed]
+    return selected
+
+
+def build_groups(
+    table: NormalizedTable,
+    rows: list[NormalizedRow],
+    metrics: list[MetricName],
+    dimension: DimensionName,
+    returns_policy: ReturnsPolicy,
+) -> list[MetricGroups]:
+    """Return bounded grouping for each requested metric."""
+
+    applied_rows, _excluded = _apply_returns_policy(table, rows, returns_policy)
+    accumulators = _group_accumulators(table, applied_rows, dimension)
+    blocks: list[MetricGroups] = []
+    for metric in metrics:
+        availability = evaluate_kpis(table, rows, [metric], returns_policy).metrics[0]
+        if not availability.available:
+            blocks.append(MetricGroups(metric=metric, dimension=dimension, items=[]))
+            continue
+        blocks.append(
+            MetricGroups(
+                metric=metric,
+                dimension=dimension,
+                items=_bounded_group_items(accumulators, metric),
+                other_group_count=max(len(accumulators) - _MAX_GROUPS, 0),
+            )
+        )
+    return blocks
+
+
+def build_series(
+    table: NormalizedTable,
+    rows: list[NormalizedRow],
+    metrics: list[MetricName],
+    granularity: Granularity,
+    start: date,
+    end: date,
+    returns_policy: ReturnsPolicy,
+) -> list[MetricSeries]:
+    """Return bounded, gap-free time series for each requested metric."""
+
+    boundaries = _bucket_boundaries(start, end, granularity)
+    if len(boundaries) > _MAX_BUCKETS:
+        raise MetricQueryTooLargeError(
+            f"The requested range produces {len(boundaries)} buckets; the limit is {_MAX_BUCKETS}."
+        )
+    applied_rows, _excluded = _apply_returns_policy(table, rows, returns_policy)
+    buckets: dict[int, _Accumulator] = {}
+    for row in applied_rows:
+        if row.date is None:
+            continue
+        index = bisect_right(boundaries, row.date) - 1
+        if index < 0:
+            continue
+        buckets.setdefault(index, _Accumulator()).add(table, row)
+
+    series: list[MetricSeries] = []
+    for metric in metrics:
+        availability = evaluate_kpis(table, rows, [metric], returns_policy).metrics[0]
+        if not availability.available:
+            series.append(MetricSeries(metric=metric, granularity=granularity, buckets=[]))
+            continue
+        items: list[TimeBucket] = []
+        for index, bucket_start in enumerate(boundaries):
+            bucket_end = (
+                boundaries[index + 1] - timedelta(days=1) if index + 1 < len(boundaries) else end
+            )
+            accumulator = buckets.get(index)
+            value = (
+                accumulator.value(metric)
+                if accumulator is not None
+                else _empty_metric_value(metric)
+            )
+            items.append(
+                TimeBucket(
+                    start=bucket_start,
+                    end=bucket_end,
+                    value=_float_or_none(value),
+                )
+            )
+        series.append(MetricSeries(metric=metric, granularity=granularity, buckets=items))
+    return series
+
+
+def compare_periods(
+    table: NormalizedTable,
+    rows_a: list[NormalizedRow],
+    rows_b: list[NormalizedRow],
+    metrics: list[MetricName],
+    group_by: DimensionName | None,
+    contribution_metric: MetricName | None,
+    returns_policy: ReturnsPolicy,
+    range_a: ResolvedRange,
+    range_b: ResolvedRange,
+) -> ComparisonResult:
+    """Compare two periods and optionally attribute the total delta by group."""
+
+    evaluation_a = {
+        result.metric: result
+        for result in evaluate_kpis(table, rows_a, metrics, returns_policy).metrics
+    }
+    evaluation_b = {
+        result.metric: result
+        for result in evaluate_kpis(table, rows_b, metrics, returns_policy).metrics
+    }
+    comparison_metrics: list[ComparisonMetric] = []
+    for metric in metrics:
+        result_a = evaluation_a[metric]
+        result_b = evaluation_b[metric]
+        delta: Decimal | None = None
+        change_percent: float | None = None
+        change_reason: str | None = None
+        if result_a.value is None or result_b.value is None:
+            change_reason = result_a.reason_code or result_b.reason_code or "UNAVAILABLE"
+        else:
+            value_a = Decimal(str(result_a.value))
+            value_b = Decimal(str(result_b.value))
+            delta = value_b - value_a
+            if value_a == 0:
+                change_reason = "ZERO_BASELINE"
+            else:
+                change_percent = _percent(delta, value_a)
+        comparison_metrics.append(
+            ComparisonMetric(
+                metric=metric,
+                unit=result_a.unit,
+                period_a=result_a.value,
+                period_b=result_b.value,
+                delta=_float_or_none(delta),
+                change_percent=change_percent,
+                change_reason=change_reason,
+            )
+        )
+
+    contribution: ContributionBlock | None = None
+    if group_by is not None and contribution_metric is not None:
+        contribution = _build_contribution(
+            table,
+            rows_a,
+            rows_b,
+            contribution_metric,
+            group_by,
+            returns_policy,
+            evaluation_a[contribution_metric],
+            evaluation_b[contribution_metric],
+        )
+    return ComparisonResult(
+        period_a=range_a,
+        period_b=range_b,
+        metrics=comparison_metrics,
+        contribution=contribution,
+    )
+
+
+def build_metrics_response(
+    *,
+    dataset_id: Any,
+    dataset_version_id: Any,
+    dataset_version: int,
+    version_kind: str,
+    table: NormalizedTable,
+    request: MetricQueryRequest,
+) -> MetricsQueryResponse:
+    """Build the typed response for one bounded metric query."""
+
+    rows_a: list[NormalizedRow] | None = None
+    comparison: ComparisonResult | None = None
+    if request.compare is not None:
+        range_a, range_b = resolve_comparison(request.compare, table)
+        main_range = range_b
+        rows_main = apply_filters(
+            rows_in_range(table.rows, range_b.start, range_b.end),
+            request.filters,
+        )
+        rows_a = apply_filters(
+            rows_in_range(table.rows, range_a.start, range_a.end),
+            request.filters,
+        )
+        comparison = compare_periods(
+            table,
+            rows_a,
+            rows_main,
+            request.metrics,
+            request.group_by,
+            request.contribution_metric,
+            request.returns_policy,
+            range_a,
+            range_b,
+        )
+    else:
+        main_range = resolve_range(request.date_range, table)
+        rows_main = apply_filters(
+            rows_in_range(table.rows, main_range.start, main_range.end),
+            request.filters,
+        )
+
+    evaluation = evaluate_kpis(
+        table,
+        rows_main,
+        request.metrics,
+        request.returns_policy,
+    )
+    groups = (
+        build_groups(
+            table,
+            rows_main,
+            request.metrics,
+            request.group_by,
+            request.returns_policy,
+        )
+        if request.group_by is not None
+        else None
+    )
+    series = (
+        build_series(
+            table,
+            rows_main,
+            request.metrics,
+            request.granularity,
+            main_range.start,
+            main_range.end,
+            request.returns_policy,
+        )
+        if request.granularity is not None
+        else None
+    )
+
+    assumptions = list(evaluation.assumptions)
+    if main_range.kind == "relative":
+        assumptions.append(
+            f"The relative range is anchored to the dataset maximum date "
+            f"{main_range.end.isoformat()}."
+        )
+    if comparison is not None:
+        assumptions.append(
+            "Top-level metrics and warnings describe period B; comparison.metrics "
+            "lists both periods."
+        )
+    if request.filters:
+        assumptions.append(
+            "Filters are exact matches on mapped dimension values; rows with a "
+            "missing dimension are excluded."
+        )
+    if groups is not None:
+        assumptions.append(
+            "Groups are ordered by metric value; the top 20 are shown and the "
+            "remainder is folded into __other__."
+        )
+    if series is not None:
+        assumptions.append(
+            "Time-series buckets are clipped to the requested range and include empty periods."
+        )
+
+    return MetricsQueryResponse(
+        dataset_id=dataset_id,
+        dataset_version_id=dataset_version_id,
+        dataset_version=dataset_version,
+        version_kind=version_kind,
+        row_count=len(table.rows),
+        metric_version=METRIC_VERSION,
+        anchor_date=table.anchor_date,
+        date_range=main_range,
+        filters=request.filters,
+        returns_policy=request.returns_policy,
+        metrics=evaluation.metrics,
+        groups=groups,
+        series=series,
+        comparison=comparison,
+        assumptions=assumptions[:25],
+        warnings=evaluation.warnings,
+        missing_fields=evaluation.missing_fields,
+    )
+
+
 def evaluate_kpis(
     table: NormalizedTable,
     rows: list[NormalizedRow],
@@ -314,6 +667,297 @@ def _metric_result(
         reason_code=None,
         reason=None,
     )
+
+
+@dataclass
+class _Accumulator:
+    """Per-group totals kept in Decimal form until the boundary."""
+
+    revenue_values: list[Decimal] = field(default_factory=list)
+    quantity_values: list[Decimal] = field(default_factory=list)
+    order_ids: set[str] = field(default_factory=set)
+    row_count: int = 0
+
+    def add(self, table: NormalizedTable, row: NormalizedRow) -> None:
+        self.row_count += 1
+        basis = _revenue_basis(table)
+        if basis == "revenue":
+            if row.revenue is not None:
+                self.revenue_values.append(row.revenue)
+        elif basis == "quantity_price":
+            if row.quantity is not None and row.unit_price is not None:
+                self.revenue_values.append(row.quantity * row.unit_price)
+        if row.quantity is not None:
+            self.quantity_values.append(row.quantity)
+        if row.order_id is not None:
+            self.order_ids.add(row.order_id)
+
+    def merge(self, other: _Accumulator) -> None:
+        self.revenue_values.extend(other.revenue_values)
+        self.quantity_values.extend(other.quantity_values)
+        self.order_ids.update(other.order_ids)
+        self.row_count += other.row_count
+
+    def value(self, metric: MetricName) -> Decimal | int | None:
+        if metric == "revenue":
+            if not self.revenue_values:
+                return None
+            return _money(sum(self.revenue_values, Decimal("0")))
+        if metric == "units_sold":
+            if not self.quantity_values:
+                return None
+            return _money(sum(self.quantity_values, Decimal("0")))
+        if metric == "order_count":
+            return len(self.order_ids)
+        if not self.revenue_values or not self.order_ids:
+            return None
+        revenue = sum(self.revenue_values, Decimal("0"))
+        return _money(revenue / Decimal(len(self.order_ids)))
+
+
+def _group_accumulators(
+    table: NormalizedTable,
+    rows: list[NormalizedRow],
+    dimension: DimensionName,
+) -> dict[str, _Accumulator]:
+    accumulators: dict[str, _Accumulator] = {}
+    for row in rows:
+        key = row.dimensions.get(dimension) or "(missing)"
+        accumulators.setdefault(key, _Accumulator()).add(table, row)
+    return accumulators
+
+
+def _bounded_group_items(
+    accumulators: dict[str, _Accumulator],
+    metric: MetricName,
+) -> list[GroupItem]:
+    ordered = sorted(
+        accumulators.items(),
+        key=lambda item: _group_sort_key(item[0], item[1].value(metric)),
+    )
+    selected = ordered[:_MAX_GROUPS]
+    remaining = ordered[_MAX_GROUPS:]
+    items = [
+        GroupItem(value=name, metric_value=_float_or_none(accumulator.value(metric)))
+        for name, accumulator in selected
+    ]
+    if remaining:
+        folded = _Accumulator()
+        for _name, accumulator in remaining:
+            folded.merge(accumulator)
+        items.append(
+            GroupItem(
+                value="__other__",
+                metric_value=_float_or_none(folded.value(metric)),
+            )
+        )
+    return items
+
+
+def _group_sort_key(name: str, value: Decimal | int | None) -> tuple[int, float, str]:
+    if value is None:
+        return (1, 0.0, name)
+    return (0, -float(value), name)
+
+
+def _build_contribution(
+    table: NormalizedTable,
+    rows_a: list[NormalizedRow],
+    rows_b: list[NormalizedRow],
+    metric: MetricName,
+    dimension: DimensionName,
+    returns_policy: ReturnsPolicy,
+    result_a: MetricResult,
+    result_b: MetricResult,
+) -> ContributionBlock | None:
+    if result_a.value is None or result_b.value is None:
+        return None
+    total_a = Decimal(str(result_a.value))
+    total_b = Decimal(str(result_b.value))
+    total_delta = total_b - total_a
+    threshold = max(Decimal("0.01"), abs(total_a) * Decimal("0.01"))
+    suppressed = abs(total_delta) <= threshold
+
+    applied_a, _excluded_a = _apply_returns_policy(table, rows_a, returns_policy)
+    applied_b, _excluded_b = _apply_returns_policy(table, rows_b, returns_policy)
+    groups_a = _group_accumulators(table, applied_a, dimension)
+    groups_b = _group_accumulators(table, applied_b, dimension)
+    keys = sorted(set(groups_a) | set(groups_b))
+
+    raw: list[
+        tuple[str, Decimal, Decimal, Decimal, str, float | None, str | None, float | None]
+    ] = []
+    for key in keys:
+        value_a = _group_decimal(groups_a.get(key), metric)
+        value_b = _group_decimal(groups_b.get(key), metric)
+        delta = value_b - value_a
+        status = (
+            "new"
+            if value_a == 0 and value_b != 0
+            else "vanished"
+            if value_b == 0 and value_a != 0
+            else "existing"
+        )
+        change_percent = None if value_a == 0 else _percent(delta, value_a)
+        change_reason = "ZERO_BASELINE" if value_a == 0 else None
+        contribution = None if suppressed else _percent(delta, total_delta)
+        raw.append(
+            (
+                key,
+                value_a,
+                value_b,
+                delta,
+                status,
+                change_percent,
+                change_reason,
+                contribution,
+            )
+        )
+
+    raw.sort(key=lambda item: (-abs(item[3]), item[0]))
+    selected = raw[:_MAX_GROUPS]
+    remaining = raw[_MAX_GROUPS:]
+    items = [
+        ComparisonGroupItem(
+            value=key,
+            period_a=float(value_a),
+            period_b=float(value_b),
+            delta=float(delta),
+            change_percent=change_percent,
+            change_reason=change_reason,
+            contribution_percent=contribution,
+            status=cast(Any, status),
+        )
+        for (
+            key,
+            value_a,
+            value_b,
+            delta,
+            status,
+            change_percent,
+            change_reason,
+            contribution,
+        ) in selected
+    ]
+    if remaining:
+        folded_a = sum((item[1] for item in remaining), Decimal("0"))
+        folded_b = sum((item[2] for item in remaining), Decimal("0"))
+        folded_delta = folded_b - folded_a
+        folded_status = (
+            "new"
+            if folded_a == 0 and folded_b != 0
+            else "vanished"
+            if folded_b == 0 and folded_a != 0
+            else "existing"
+        )
+        items.append(
+            ComparisonGroupItem(
+                value="__other__",
+                period_a=float(folded_a),
+                period_b=float(folded_b),
+                delta=float(folded_delta),
+                change_percent=(None if folded_a == 0 else _percent(folded_delta, folded_a)),
+                change_reason="ZERO_BASELINE" if folded_a == 0 else None,
+                contribution_percent=(None if suppressed else _percent(folded_delta, total_delta)),
+                status=cast(Any, folded_status),
+            )
+        )
+
+    return ContributionBlock(
+        metric=metric,
+        dimension=dimension,
+        period_a_total=float(total_a),
+        period_b_total=float(total_b),
+        total_delta=float(total_delta),
+        suppressed=suppressed,
+        threshold=float(threshold),
+        items=items,
+        other_group_count=len(remaining),
+    )
+
+
+def _group_decimal(accumulator: _Accumulator | None, metric: MetricName) -> Decimal:
+    if accumulator is None:
+        return Decimal("0")
+    value = accumulator.value(metric)
+    if value is None:
+        return Decimal("0")
+    if isinstance(value, int):
+        return Decimal(value)
+    return value
+
+
+def _percent(numerator: Decimal, denominator: Decimal) -> float:
+    return float(_money(numerator / denominator * Decimal("100")))
+
+
+def _float_or_none(value: Decimal | int | None) -> float | None:
+    return None if value is None else float(value)
+
+
+def _empty_metric_value(metric: MetricName) -> Decimal | int | None:
+    if metric == "order_count":
+        return 0
+    if metric == "average_order_value":
+        return None
+    return Decimal("0")
+
+
+def _relative_bounds(
+    anchor: date,
+    unit: str,
+    count: int,
+    offset: int,
+) -> tuple[date, date]:
+    if unit == "day":
+        end = anchor - timedelta(days=offset)
+        start = end - timedelta(days=count - 1)
+    elif unit == "week":
+        end = anchor - timedelta(days=7 * offset)
+        week_start = end - timedelta(days=end.weekday())
+        start = week_start - timedelta(days=7 * (count - 1))
+    elif unit == "month":
+        end = _shift_months(anchor, -offset)
+        start = _shift_months(date(end.year, end.month, 1), -(count - 1))
+    elif unit == "quarter":
+        end = _shift_months(anchor, -3 * offset)
+        quarter_start = date(end.year, ((end.month - 1) // 3) * 3 + 1, 1)
+        start = _shift_months(quarter_start, -3 * (count - 1))
+    else:
+        end = _shift_months(anchor, -12 * offset)
+        start = date(end.year - (count - 1), 1, 1)
+    return start, end
+
+
+def _shift_months(value: date, months: int) -> date:
+    total = value.year * 12 + (value.month - 1) + months
+    year, month_index = divmod(total, 12)
+    month = month_index + 1
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _bucket_boundaries(start: date, end: date, granularity: Granularity) -> list[date]:
+    boundaries = [start]
+    current = start
+    while True:
+        next_start = _next_bucket_start(current, granularity)
+        if next_start > end:
+            break
+        boundaries.append(next_start)
+        current = next_start
+    return boundaries
+
+
+def _next_bucket_start(value: date, granularity: Granularity) -> date:
+    if granularity == "day":
+        return value + timedelta(days=1)
+    if granularity == "week":
+        days_until_monday = 7 - value.weekday() if value.weekday() != 0 else 7
+        return value + timedelta(days=days_until_monday)
+    if value.month == 12:
+        return date(value.year + 1, 1, 1)
+    return date(value.year, value.month + 1, 1)
 
 
 def _revenue_basis(table: NormalizedTable) -> RevenueBasis | None:
@@ -723,7 +1367,14 @@ __all__ = [
     "KpiEvaluation",
     "NormalizedRow",
     "NormalizedTable",
+    "apply_filters",
+    "build_groups",
+    "build_metrics_response",
+    "build_series",
+    "compare_periods",
     "evaluate_kpis",
     "normalize_table",
+    "resolve_comparison",
+    "resolve_range",
     "rows_in_range",
 ]

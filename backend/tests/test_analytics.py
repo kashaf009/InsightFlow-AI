@@ -6,17 +6,42 @@ import csv
 from datetime import date
 from decimal import Decimal
 from io import StringIO
+from uuid import UUID
 
 import pyarrow as pa
-from app.schemas.analytics import SUPPORTED_METRICS
+import pytest
+from app.core.errors import InvalidPeriodsError, MetricQueryTooLargeError
+from app.schemas.analytics import (
+    SUPPORTED_METRICS,
+    AbsoluteDateRange,
+    ComparisonRequest,
+    MetricFilter,
+    MetricQueryRequest,
+    RelativeDateRange,
+)
 from app.schemas.mapping import ConfirmedMapping
-from app.services.analytics import NormalizedTable, evaluate_kpis, normalize_table, rows_in_range
+from app.services.analytics import (
+    NormalizedTable,
+    build_groups,
+    build_metrics_response,
+    build_series,
+    evaluate_kpis,
+    normalize_table,
+    resolve_comparison,
+    resolve_range,
+    rows_in_range,
+)
 
 from phase5_fixtures import (
     PHASE5_ALL_NEGATIVE_CSV,
     PHASE5_EXPECTED,
     PHASE5_EXPECTED_ALL_NEGATIVE,
+    PHASE5_EXPECTED_CATEGORY_REVENUE,
+    PHASE5_EXPECTED_COMPARISON,
+    PHASE5_EXPECTED_GROUP_SHIFT,
     PHASE5_EXPECTED_MONTHLY_REVENUE,
+    PHASE5_GROUP_SHIFT_CSV,
+    PHASE5_GROUP_SHIFT_MAPPING,
     PHASE5_MAPPING,
     PHASE5_MISSING_FIELDS_CSV,
     PHASE5_MIXED_CURRENCY_CSV,
@@ -211,3 +236,357 @@ def test_identical_input_produces_identical_results() -> None:
     assert [result.model_dump() for result in first.metrics] == [
         result.model_dump() for result in second.metrics
     ]
+
+
+def test_resolve_ranges_anchor_to_dataset_maximum() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+
+    full = resolve_range(None, table)
+    assert (full.kind, full.start, full.end) == (
+        "full",
+        date(2026, 1, 5),
+        date(2026, 5, 25),
+    )
+
+    absolute = resolve_range(
+        AbsoluteDateRange(start=date(2026, 2, 1), end=date(2026, 2, 28)),
+        table,
+    )
+    assert (absolute.start, absolute.end) == (date(2026, 2, 1), date(2026, 2, 28))
+
+    six_months = resolve_range(
+        RelativeDateRange(unit="month", count=6),
+        table,
+    )
+    assert (six_months.start, six_months.end) == (
+        date(2025, 12, 1),
+        date(2026, 5, 25),
+    )
+
+    previous_six_months = resolve_range(
+        RelativeDateRange(unit="month", count=6, offset=6),
+        table,
+    )
+    assert (previous_six_months.start, previous_six_months.end) == (
+        date(2025, 6, 1),
+        date(2025, 11, 25),
+    )
+
+    two_weeks = resolve_range(RelativeDateRange(unit="week", count=2), table)
+    assert (two_weeks.start, two_weeks.end) == (date(2026, 5, 18), date(2026, 5, 25))
+
+    year = resolve_range(RelativeDateRange(unit="year", count=1), table)
+    assert (year.start, year.end) == (date(2026, 1, 1), date(2026, 5, 25))
+
+
+def test_comparison_rejects_overlap_and_reversed_periods() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    overlapping = ComparisonRequest(
+        period_a=AbsoluteDateRange(start=date(2026, 1, 1), end=date(2026, 3, 31)),
+        period_b=AbsoluteDateRange(start=date(2026, 3, 1), end=date(2026, 4, 30)),
+    )
+    with pytest.raises(InvalidPeriodsError):
+        resolve_comparison(overlapping, table)
+
+    reversed_periods = ComparisonRequest(
+        period_a=AbsoluteDateRange(start=date(2026, 4, 1), end=date(2026, 4, 30)),
+        period_b=AbsoluteDateRange(start=date(2026, 1, 1), end=date(2026, 1, 31)),
+    )
+    with pytest.raises(InvalidPeriodsError):
+        resolve_comparison(reversed_periods, table)
+
+    allowed = resolve_comparison(overlapping.model_copy(update={"allow_overlap": True}), table)
+    assert allowed[0].start == date(2026, 1, 1)
+
+
+def test_groups_match_hand_calculated_category_totals() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    blocks = build_groups(
+        table,
+        table.rows,
+        ["revenue", "units_sold", "order_count"],
+        "category",
+        "net",
+    )
+    by_metric = {block.metric: block for block in blocks}
+
+    revenue_items = {item.value: item.metric_value for item in by_metric["revenue"].items}
+    assert decimal_value(revenue_items["Hardware"]) == PHASE5_EXPECTED_CATEGORY_REVENUE["Hardware"]
+    assert decimal_value(revenue_items["Software"]) == PHASE5_EXPECTED_CATEGORY_REVENUE["Software"]
+
+    unit_items = {item.value: item.metric_value for item in by_metric["units_sold"].items}
+    assert decimal_value(unit_items["Hardware"]) == Decimal("11")
+    assert decimal_value(unit_items["Software"]) == Decimal("6")
+
+    order_items = {item.value: item.metric_value for item in by_metric["order_count"].items}
+    assert decimal_value(order_items["Hardware"]) == Decimal("7")
+    assert decimal_value(order_items["Software"]) == Decimal("4")
+
+
+def test_groups_fold_the_remainder_into_other() -> None:
+    categories = [f"Category {index:02d}" for index in range(1, 26)]
+    table = pa.table(
+        {
+            "order_id": [f"B-{index}" for index in range(1, 26)],
+            "order_date": ["2026-01-01"] * 25,
+            "revenue": [str(index) for index in range(1, 26)],
+            "quantity": ["1"] * 25,
+            "unit_price": [str(index) for index in range(1, 26)],
+            "product": categories,
+            "category": categories,
+            "region": ["North"] * 25,
+        }
+    )
+    normalized_table = normalize_table(table, ConfirmedMapping(**PHASE5_MAPPING))
+    blocks = build_groups(
+        normalized_table,
+        normalized_table.rows,
+        ["revenue"],
+        "category",
+        "net",
+    )
+    block = blocks[0]
+
+    assert block.other_group_count == 5
+    assert len(block.items) == 21
+    assert block.items[0].value == "Category 25"
+    assert block.items[-1].value == "__other__"
+    assert block.items[-1].metric_value == 15.0
+
+
+def test_monthly_series_matches_hand_calculated_values() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    series = build_series(
+        table,
+        table.rows,
+        ["revenue", "units_sold", "average_order_value"],
+        "month",
+        date(2026, 1, 1),
+        date(2026, 5, 31),
+        "net",
+    )
+    by_metric = {block.metric: block for block in series}
+    revenue_buckets = by_metric["revenue"].buckets
+
+    assert [bucket.start.isoformat() for bucket in revenue_buckets] == [
+        "2026-01-01",
+        "2026-02-01",
+        "2026-03-01",
+        "2026-04-01",
+        "2026-05-01",
+    ]
+    assert [decimal_value(bucket.value) for bucket in revenue_buckets] == list(
+        PHASE5_EXPECTED_MONTHLY_REVENUE.values()
+    )
+    assert revenue_buckets[0].end == date(2026, 1, 31)
+    assert revenue_buckets[-1].end == date(2026, 5, 31)
+    assert decimal_value(by_metric["units_sold"].buckets[1].value) == Decimal("3")
+
+
+def test_daily_series_fills_empty_days() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    series = build_series(
+        table,
+        table.rows,
+        ["revenue", "average_order_value"],
+        "day",
+        date(2026, 1, 1),
+        date(2026, 1, 7),
+        "net",
+    )
+    by_metric = {block.metric: block for block in series}
+    revenue_buckets = by_metric["revenue"].buckets
+    average_buckets = by_metric["average_order_value"].buckets
+
+    assert len(revenue_buckets) == 7
+    assert decimal_value(revenue_buckets[4].value) == Decimal("240")
+    assert decimal_value(revenue_buckets[5].value) == Decimal("0")
+    assert decimal_value(average_buckets[4].value) == Decimal("240")
+    assert average_buckets[5].value is None
+
+
+def test_series_rejects_more_than_the_bucket_limit() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    with pytest.raises(MetricQueryTooLargeError):
+        build_series(
+            table,
+            table.rows,
+            ["revenue"],
+            "day",
+            date(2024, 1, 1),
+            date(2025, 12, 31),
+            "net",
+        )
+
+
+def metrics_request(**overrides: object) -> MetricQueryRequest:
+    payload: dict[str, object] = {
+        "metrics": list(SUPPORTED_METRICS),
+        "returns_policy": "net",
+    }
+    payload.update(overrides)
+    return MetricQueryRequest(**payload)
+
+
+def response_for(table: NormalizedTable, request: MetricQueryRequest):
+    return build_metrics_response(
+        dataset_id=UUID(int=1),
+        dataset_version_id=UUID(int=2),
+        dataset_version=1,
+        version_kind="raw",
+        table=table,
+        request=request,
+    )
+
+
+def test_comparison_matches_hand_calculated_contribution() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    response = response_for(
+        table,
+        metrics_request(
+            compare=ComparisonRequest(
+                period_a=AbsoluteDateRange(start=date(2026, 1, 1), end=date(2026, 3, 31)),
+                period_b=AbsoluteDateRange(start=date(2026, 4, 1), end=date(2026, 5, 31)),
+            ),
+            group_by="category",
+            contribution_metric="revenue",
+        ),
+    )
+    assert response.comparison is not None
+    comparison = response.comparison
+    revenue = next(metric for metric in comparison.metrics if metric.metric == "revenue")
+    assert decimal_value(revenue.period_a) == PHASE5_EXPECTED_COMPARISON["period_a_revenue"]
+    assert decimal_value(revenue.period_b) == PHASE5_EXPECTED_COMPARISON["period_b_revenue"]
+    assert decimal_value(revenue.delta) == PHASE5_EXPECTED_COMPARISON["delta"]
+    assert decimal_value(revenue.change_percent) == PHASE5_EXPECTED_COMPARISON["change_percent"]
+
+    contribution = comparison.contribution
+    assert contribution is not None
+    assert contribution.suppressed is False
+    assert contribution.threshold == 4.905
+    items = {item.value: item for item in contribution.items}
+    hardware = PHASE5_EXPECTED_COMPARISON["groups"]["Hardware"]
+    software = PHASE5_EXPECTED_COMPARISON["groups"]["Software"]
+    assert decimal_value(items["Hardware"].delta) == hardware["delta"]
+    assert decimal_value(items["Hardware"].contribution_percent) == hardware["contribution_percent"]
+    assert items["Hardware"].status == "existing"
+    assert decimal_value(items["Software"].contribution_percent) == software["contribution_percent"]
+    assert items["Software"].status == "new"
+
+    top_level = {result.metric: result.value for result in response.metrics}
+    assert decimal_value(top_level["revenue"]) == Decimal("375")
+    assert decimal_value(top_level["units_sold"]) == Decimal("7")
+    assert decimal_value(top_level["order_count"]) == Decimal("5")
+    assert decimal_value(top_level["average_order_value"]) == Decimal("75")
+    assert response.date_range is not None
+    assert response.date_range.start == date(2026, 4, 1)
+
+
+def test_comparison_lists_new_and_vanished_groups() -> None:
+    table = normalized(PHASE5_GROUP_SHIFT_CSV, PHASE5_GROUP_SHIFT_MAPPING)
+    response = response_for(
+        table,
+        metrics_request(
+            metrics=["revenue"],
+            compare=ComparisonRequest(
+                period_a=AbsoluteDateRange(start=date(2026, 1, 1), end=date(2026, 1, 31)),
+                period_b=AbsoluteDateRange(start=date(2026, 2, 1), end=date(2026, 2, 28)),
+            ),
+            group_by="category",
+            contribution_metric="revenue",
+        ),
+    )
+    comparison = response.comparison
+    assert comparison is not None and comparison.contribution is not None
+    items = {item.value: item for item in comparison.contribution.items}
+
+    expected = PHASE5_EXPECTED_GROUP_SHIFT["groups"]
+    for group, values in expected.items():
+        assert items[group].status == values["status"]
+        assert decimal_value(items[group].delta) == values["delta"]
+        assert decimal_value(items[group].contribution_percent) == values["contribution_percent"]
+    assert items["Gamma"].change_percent is None
+    assert items["Gamma"].change_reason == "ZERO_BASELINE"
+
+
+def test_zero_baseline_reports_undefined_change() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    response = response_for(
+        table,
+        metrics_request(
+            metrics=["revenue"],
+            compare=ComparisonRequest(
+                period_a=AbsoluteDateRange(start=date(2026, 3, 1), end=date(2026, 3, 31)),
+                period_b=AbsoluteDateRange(start=date(2026, 4, 1), end=date(2026, 4, 30)),
+            ),
+            group_by="category",
+            contribution_metric="revenue",
+        ),
+    )
+    comparison = response.comparison
+    assert comparison is not None
+    revenue = comparison.metrics[0]
+    assert revenue.period_a == 0.0
+    assert revenue.period_b == 240.0
+    assert revenue.change_percent is None
+    assert revenue.change_reason == "ZERO_BASELINE"
+
+    contribution = comparison.contribution
+    assert contribution is not None
+    assert contribution.suppressed is False
+    items = {item.value: item for item in contribution.items}
+    assert items["Hardware"].status == "new"
+    assert items["Hardware"].change_percent is None
+    assert decimal_value(items["Hardware"].contribution_percent) == Decimal("62.5")
+    assert decimal_value(items["Software"].contribution_percent) == Decimal("37.5")
+
+
+def test_zero_total_delta_suppresses_contribution() -> None:
+    table = pa.table(
+        {
+            "order_id": ["Z-1", "Z-2"],
+            "order_date": ["2026-01-10", "2026-02-10"],
+            "revenue": ["100.00", "100.00"],
+            "quantity": ["1", "1"],
+            "unit_price": ["100.00", "100.00"],
+            "product": ["Alpha", "Beta"],
+            "category": ["Alpha", "Beta"],
+            "region": ["North", "North"],
+        }
+    )
+    normalized_table = normalize_table(table, ConfirmedMapping(**PHASE5_MAPPING))
+    response = response_for(
+        normalized_table,
+        metrics_request(
+            metrics=["revenue"],
+            compare=ComparisonRequest(
+                period_a=AbsoluteDateRange(start=date(2026, 1, 1), end=date(2026, 1, 31)),
+                period_b=AbsoluteDateRange(start=date(2026, 2, 1), end=date(2026, 2, 28)),
+            ),
+            group_by="category",
+            contribution_metric="revenue",
+        ),
+    )
+    contribution = response.comparison.contribution
+    assert contribution is not None
+    assert contribution.suppressed is True
+    assert contribution.total_delta == 0.0
+    assert all(item.contribution_percent is None for item in contribution.items)
+    items = {item.value: item for item in contribution.items}
+    assert items["Alpha"].status == "vanished"
+    assert items["Beta"].status == "new"
+    assert items["Alpha"].delta == -100.0
+    assert items["Beta"].delta == 100.0
+
+
+def test_filters_apply_to_metrics_and_groups() -> None:
+    table = normalized(PHASE5_SALES_CSV)
+    response = response_for(
+        table,
+        metrics_request(filters=[MetricFilter(field="category", values=["Hardware"])]),
+    )
+    values = {result.metric: result.value for result in response.metrics}
+    assert decimal_value(values["revenue"]) == PHASE5_EXPECTED_CATEGORY_REVENUE["Hardware"]
+    assert decimal_value(values["units_sold"]) == Decimal("11")
+    assert decimal_value(values["order_count"]) == Decimal("7")
+    assert response.filters[0].field == "category"
