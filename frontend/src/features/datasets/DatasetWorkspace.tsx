@@ -4,7 +4,6 @@ import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 
 import {
-  ApiError,
   getDataset,
   getPreview,
   getProfile,
@@ -19,9 +18,26 @@ import {
   type ProfileStatus,
 } from "@/lib/api/datasets";
 
+import { CleaningView } from "./CleaningView";
+import { ColumnsView } from "./ColumnsView";
+import { DatasetShell, type DatasetView } from "./DatasetShell";
+import {
+  EmptyState,
+  ErrorState,
+  SkeletonBlock,
+  formatNumber,
+  formatPercent,
+  formatPreviewValue,
+  isSessionError,
+  toRequestFailure,
+  type RequestFailure,
+} from "./DatasetStates";
+import { ValidationView } from "./ValidationView";
+import { VersionsView } from "./VersionsView";
 import { WorkspaceShell } from "@/features/workspace/WorkspaceShell";
 
-export type DatasetView = "profile" | "preview";
+export type { DatasetView } from "./DatasetShell";
+export type { RequestFailure } from "./DatasetStates";
 
 type DatasetWorkspaceProps = {
   accessToken: string;
@@ -29,13 +45,6 @@ type DatasetWorkspaceProps = {
   onSessionExpired: () => void;
   projectId: string;
   view: DatasetView;
-};
-
-export type RequestFailure = {
-  code?: string;
-  message: string;
-  nextStep: string;
-  requestId?: string;
 };
 
 const POLL_INTERVAL_MS = 1000;
@@ -171,14 +180,12 @@ export function DatasetWorkspace({
       activeSection="datasets"
       datasetsHref={`/projects/${encodeURIComponent(projectId)}/datasets/upload`}
     >
-      <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-8 px-5 py-8 sm:px-6 lg:gap-10 lg:px-8 lg:py-10">
-        <DatasetHeader
-          dataset={dataset}
-          datasetId={datasetId}
-          projectId={projectId}
-          view={view}
-        />
-
+      <DatasetShell
+        dataset={dataset}
+        datasetId={datasetId}
+        projectId={projectId}
+        view={view}
+      >
         {datasetError ? (
           <ErrorState failure={datasetError} onRetry={() => window.location.reload()} />
         ) : view === "profile" ? (
@@ -194,7 +201,7 @@ export function DatasetWorkspace({
             projectId={projectId}
             datasetId={datasetId}
           />
-        ) : (
+        ) : view === "preview" ? (
           <PreviewView
             dataset={dataset}
             error={previewError}
@@ -207,176 +214,38 @@ export function DatasetWorkspace({
             pageSize={pageSize}
             preview={preview}
           />
+        ) : view === "columns" ? (
+          <ColumnsView
+            accessToken={accessToken}
+            dataset={dataset}
+            datasetId={datasetId}
+            onSessionExpired={onSessionExpired}
+            projectId={projectId}
+          />
+        ) : view === "cleaning" ? (
+          <CleaningView
+            accessToken={accessToken}
+            datasetId={datasetId}
+            onSessionExpired={onSessionExpired}
+            projectId={projectId}
+          />
+        ) : view === "validation" ? (
+          <ValidationView
+            accessToken={accessToken}
+            datasetId={datasetId}
+            onSessionExpired={onSessionExpired}
+            projectId={projectId}
+          />
+        ) : (
+          <VersionsView
+            accessToken={accessToken}
+            datasetId={datasetId}
+            onSessionExpired={onSessionExpired}
+            projectId={projectId}
+          />
         )}
-      </div>
+      </DatasetShell>
     </WorkspaceShell>
-  );
-}
-
-function DatasetHeader({
-  dataset,
-  datasetId,
-  projectId,
-  view,
-}: {
-  dataset: Dataset | null;
-  datasetId: string;
-  projectId: string;
-  view: DatasetView;
-}) {
-  const encodedProjectId = encodeURIComponent(projectId);
-  const encodedDatasetId = encodeURIComponent(datasetId);
-  const profileHref = `/projects/${encodedProjectId}/datasets/${encodedDatasetId}/profile`;
-  const previewHref = `/projects/${encodedProjectId}/datasets/${encodedDatasetId}/preview`;
-  const datasetName = dataset?.name ?? "Dataset profile";
-  const sourceFilename = dataset?.source_filename ?? "Source file";
-  const rowCount = dataset?.row_count;
-  const columnCount = dataset?.column_count;
-  const ingestionStatus = dataset?.ingestion_run?.status;
-  const isReady = dataset?.raw_version.parquet_ready === true;
-
-  return (
-    <header className="flex flex-col gap-6">
-      <nav
-        aria-label="Breadcrumb"
-        className="flex flex-wrap items-center gap-2 text-[12px] text-[#717973]"
-      >
-        <Link className="transition-colors hover:text-[#1b1c19]" href="/projects">
-          Projects
-        </Link>
-        <span aria-hidden="true" className="text-[#c1c8c1]">
-          /
-        </span>
-        <Link
-          className="transition-colors hover:text-[#1b1c19]"
-          href={`/projects/${encodedProjectId}/datasets/upload`}
-        >
-          Datasets
-        </Link>
-        <span aria-hidden="true" className="text-[#c1c8c1]">
-          /
-        </span>
-        <span className="font-medium text-[#1b1c19]">{sourceFilename}</span>
-      </nav>
-
-      <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="truncate font-display text-[30px] font-normal leading-9 tracking-[-0.02em] text-[#1b1c19] sm:text-[36px]">
-              {datasetName}
-            </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#d2e8d8] px-2.5 py-0.5 text-[12px] font-medium text-[#2f5844]">
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${isReady ? "bg-[#2f5844]" : "bg-[#932a22]"}`}
-              />
-              {isReady ? "Engine synced" : formatRunStatus(ingestionStatus)}
-            </span>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-[#414943]">
-            <span className="font-semibold tabular-nums text-[#1b1c19]">
-              {formatCount(rowCount)}
-            </span>
-            <span aria-hidden="true" className="text-[#c1c8c1]">
-              •
-            </span>
-            <span>rows</span>
-            <span aria-hidden="true" className="text-[#c1c8c1]">
-              •
-            </span>
-            <span className="font-semibold tabular-nums text-[#1b1c19]">
-              {formatCount(columnCount)}
-            </span>
-            <span>columns</span>
-            <span aria-hidden="true" className="text-[#c1c8c1]">
-              •
-            </span>
-            <span className="text-[#717973]">
-              Uploaded {formatDate(dataset?.created_at)}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 self-start md:self-auto">
-          {view === "profile" ? (
-            <Link
-              className="inline-flex items-center gap-2 rounded-lg bg-[#47715b] px-[18px] py-2.5 text-[14px] font-semibold text-white shadow-[0_1px_3px_rgba(20,32,25,0.08)] transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
-              href={previewHref}
-            >
-              <span aria-hidden="true" className="home-icon text-[18px]">
-                table_rows
-              </span>
-              View preview
-            </Link>
-          ) : (
-            <Link
-              className="inline-flex items-center gap-2 rounded-lg border border-[#c1c8c1] bg-white px-4 py-2 text-[14px] font-semibold text-[#1b1c19] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
-              href={profileHref}
-            >
-              <span aria-hidden="true" className="home-icon text-[18px]">
-                arrow_back
-              </span>
-              Back to profile
-            </Link>
-          )}
-        </div>
-      </div>
-
-      <DatasetTabs profileHref={profileHref} previewHref={previewHref} view={view} />
-    </header>
-  );
-}
-
-function DatasetTabs({
-  profileHref,
-  previewHref,
-  view,
-}: {
-  profileHref: string;
-  previewHref: string;
-  view: DatasetView;
-}) {
-  const tabs = [
-    { href: profileHref, label: "Overview", active: view === "profile" },
-    { href: previewHref, label: "Preview", active: view === "preview" },
-  ];
-
-  return (
-    <nav
-      aria-label="Dataset navigation"
-      className="flex items-center gap-6 overflow-x-auto border-b border-[#e3e3dd]"
-    >
-      {tabs.map((tab) => (
-        <Link
-          aria-current={tab.active ? "page" : undefined}
-          className={`relative whitespace-nowrap pb-3 text-[14px] transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 ${
-            tab.active
-              ? "font-semibold text-[#1b1c19] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:rounded-full after:bg-[#2f5844]"
-              : "text-[#717973] hover:text-[#1b1c19]"
-          }`}
-          href={tab.href}
-          key={tab.label}
-        >
-          <span className="flex items-center gap-1.5">
-            {tab.label}
-            {tab.active ? (
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-[#2f5844]"
-              />
-            ) : null}
-          </span>
-        </Link>
-      ))}
-      {["Columns", "Cleaning", "Validation", "Versions"].map((label) => (
-        <span
-          className="cursor-default whitespace-nowrap pb-3 text-[14px] text-[#a0a7a1]"
-          key={label}
-        >
-          {label}
-        </span>
-      ))}
-    </nav>
   );
 }
 
@@ -1110,29 +979,6 @@ function PreviewSkeleton() {
   );
 }
 
-function SkeletonBlock({ className }: { className: string }) {
-  return (
-    <div
-      className={`animate-pulse rounded-xl border border-[#e3e3dd] bg-white/70 ${className}`}
-    />
-  );
-}
-
-function EmptyState({ message, title }: { message: string; title: string }) {
-  return (
-    <section className="flex flex-col items-center rounded-xl border border-dashed border-[#c1c8c1] bg-white/60 px-6 py-16 text-center">
-      <span
-        aria-hidden="true"
-        className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#d2e8d8]/60 text-[#2f5844]"
-      >
-        <span className="home-icon text-[28px]">table_rows</span>
-      </span>
-      <h2 className="font-display text-[24px] leading-8 text-[#1b1c19]">{title}</h2>
-      <p className="mt-2 max-w-md text-[14px] leading-6 text-[#414943]">{message}</p>
-    </section>
-  );
-}
-
 function NotReadyState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <section
@@ -1163,126 +1009,13 @@ function NotReadyState({ message, onRetry }: { message: string; onRetry: () => v
   );
 }
 
-function ErrorState({
-  failure,
-  onRetry,
-}: {
-  failure: RequestFailure;
-  onRetry: () => void;
-}) {
-  return (
-    <section
-      aria-live="assertive"
-      className="rounded-xl border border-[#ffdad6] bg-white p-6 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-8"
-      role="alert"
-    >
-      <div className="flex items-start gap-4">
-        <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#ffdad6]/70 text-[#932a22]">
-          <span aria-hidden="true" className="home-icon text-[24px]">
-            error_outline
-          </span>
-        </span>
-        <div className="min-w-0">
-          <p className="inline-flex rounded bg-[#ffdad6]/60 px-2 py-1 text-[12px] font-medium text-[#932a22]">
-            Unable to load this dataset view
-          </p>
-          <h2 className="mt-2 font-display text-[22px] leading-7 text-[#1b1c19]">
-            {failure.message}
-          </h2>
-          <p className="mt-2 text-[14px] leading-6 text-[#414943]">{failure.nextStep}</p>
-        </div>
-      </div>
-      {failure.requestId ? (
-        <div className="mt-6 rounded-lg border border-[#e3e3dd] bg-[#f5f4ee] p-4">
-          <span className="block text-[12px] text-[#717973]">Trace reference</span>
-          <code className="mt-1 block select-all font-mono text-[12px] text-[#414943]">
-            Request ID: {failure.requestId}
-          </code>
-        </div>
-      ) : null}
-      <div className="mt-6 flex justify-end border-t border-[#e3e3dd] pt-5">
-        <button
-          className="inline-flex items-center gap-2 rounded-lg bg-[#47715b] px-5 py-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
-          onClick={onRetry}
-          type="button"
-        >
-          <span aria-hidden="true" className="home-icon text-[18px]">
-            refresh
-          </span>
-          Try again
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function isSessionError(error: unknown): boolean {
-  return (
-    error instanceof ApiError && (error.status === 401 || error.code === "AUTH_REQUIRED")
-  );
-}
-
-function toRequestFailure(error: unknown): RequestFailure {
-  if (error instanceof ApiError) {
-    return {
-      code: error.code,
-      message: error.message,
-      nextStep: error.nextStep,
-      requestId: error.requestId,
-    };
-  }
-  return {
-    message: "We could not load this dataset view.",
-    nextStep: "Check your connection and try again.",
-  };
-}
-
 function isProfilePending(status: ProfileStatus): boolean {
   return status === "not_ready" || status === "queued" || status === "running";
-}
-
-function formatRunStatus(status: string | undefined): string {
-  if (!status) return "Preparing";
-  return status.charAt(0).toUpperCase() + status.slice(1);
-}
-
-function formatDate(value: string | undefined): string {
-  if (!value) return "date unavailable";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "date unavailable";
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
-}
-
-function formatCount(value: number | null | undefined): string {
-  return value === null || value === undefined ? "—" : formatNumber(value);
-}
-
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("en-US").format(value);
-}
-
-function formatPercent(value: number): string {
-  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value)}%`;
 }
 
 function formatNumericValue(value: number | undefined): string {
   if (value === undefined) return "—";
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }).format(value);
-}
-
-function formatPreviewValue(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "[unavailable]";
-    }
-  }
-  return String(value);
 }
 
 function typeBreakdown(columns: ProfileColumn[]): string {

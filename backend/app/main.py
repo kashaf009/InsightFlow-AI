@@ -11,6 +11,7 @@ from .api.endpoints.mapping import router as mapping_router
 from .api.endpoints.profiles import router as profiles_router
 from .api.endpoints.projects import router as projects_router
 from .api.endpoints.runs import router as runs_router
+from .api.endpoints.validation import router as validation_router
 from .api.endpoints.versions import router as versions_router
 from .config.settings import get_settings
 from .core.errors import (
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
     application.include_router(datasets_router)
     application.include_router(cleaning_router)
     application.include_router(versions_router)
+    application.include_router(validation_router)
     application.include_router(mapping_router)
     application.include_router(profiles_router)
     application.include_router(runs_router)

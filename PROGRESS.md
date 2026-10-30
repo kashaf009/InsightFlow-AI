@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 4 — Column mapping, cleaning and validation (4.4 complete on `feature/dev`)
-- **Next sub-phase:** Phase 4.5 — validation and cleaning UI
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, and 4.4 are complete. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 4 — Column mapping, cleaning and validation (4.1–4.5 complete locally on `feature/dev`)
+- **Next sub-phase:** Phase 4.5 evidence close-out, then Phase 5 — Deterministic analytics and KPI library
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, 4.4, and 4.5 are complete locally. 4.5 added the reference-matched mapping, cleaning, validation, and version screens plus bounded preview samples and a read-only validation endpoint; its only open item is authenticated screenshot comparison. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. Live authenticated browser upload verification remains pending because no user session/token is configured in this workspace.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
 
@@ -16,7 +16,7 @@
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
-| 4 | Column mapping, cleaning and validation | [~] Fully planned; 4.1–4.4 complete locally | Start Phase 4.5 |
+| 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
@@ -1148,18 +1148,25 @@ backend tests and 24 frontend tests; Ruff lint, format check, and migration stat
 checks pass. Rollback is documented as immutable restore-as-new-version in
 `docs/DECISIONS.md`; no remote database operation was performed.
 
-### 4.5 — Validation and cleaning UI [ ]
+### 4.5 — Validation and cleaning UI [~]
 
 **Goal:** Build the reference-first mapping/cleaning/validation workflow with before/after
 previews, approval controls, version history, and real backend states.
 
 **Steps:**
 
-- [ ] Inspect matching `UI/` references and `docs/DESIGN.md` before frontend edits.
-- [ ] Add mapping editor and confirmation state from the 4.1 API.
-- [ ] Add cleaning review, before/after diff, approval dialog, and validation status.
-- [ ] Add loading, empty, error, interrupted, session-expired, and mobile states.
-- [ ] Add component/API tests and compare authenticated desktop/mobile screenshots.
+- [x] Inspect matching `UI/` references and `docs/DESIGN.md` before frontend edits.
+- [x] Add mapping editor and confirmation state from the 4.1 API.
+- [x] Add cleaning review, before/after diff, approval dialog, and validation status.
+- [x] Add loading, empty, error, interrupted, session-expired, and mobile states.
+- [x] Add component/API tests for the four screens and their API clients.
+- [!] Compare rendered mapping, cleaning, validation, and versions routes with the
+  supplied desktop/mobile screenshots. The routes build and were reviewed against
+  the references, but this workspace has no configured authenticated browser or
+  headless screenshot runtime.
+- [x] Backend contracts for the screens: bounded before/after preview samples and
+  a deterministic owner-scoped `GET /api/v1/datasets/{dataset_id}/validation`
+  endpoint. No migration was added.
 
 **Files involved:** reference assets, frontend feature/routes/API clients/tests, and
 `README.md` only for final route documentation.
@@ -1181,6 +1188,19 @@ interaction verification.
 `make test` passed with 121 backend tests and 20 frontend tests; backend Ruff and
 format checks also passed. No cleaning logic, UI, migration, or remote database
 operation was started.
+
+**Phase 4.5 implementation log:** 2026-10-30 — Implemented the reference-matched
+columns, cleaning, validation, and versions screens under the shared dataset shell,
+with typed API clients, loading/empty/error/not-ready/session-expired states, a
+preview-built cleaning plan, before/after samples, an explicit high-impact approval
+gate, run polling, lineage, and per-version audit readback. Backend additions were
+bounded to evidence: at most five JSON-safe before/after samples per preview
+operation and an owner-scoped read-only validation endpoint with five deterministic
+checks. No migration or remote database operation was performed. `make test` passes
+with 150 backend tests and 41 frontend tests; frontend lint, type-check, Prettier,
+production build, backend Ruff, format, and migration static checks pass. The only
+open item is authenticated desktop/mobile screenshot comparison, which needs a
+browser session not present in this workspace.
 
 ## Phase 5 — Deterministic analytics and KPI library
 
@@ -1223,6 +1243,16 @@ operation was started.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-30 — Completed Phase 4.5 locally, with authenticated screenshot
+  comparison still pending: added the mapping, cleaning review, validation, and
+  version-history screens from the supplied `UI/` references; bounded preview
+  before/after samples; a read-only deterministic validation endpoint; typed API
+  clients; and component/API tests. `make test` passes with 150 backend tests and
+  41 frontend tests; frontend lint, type-check, Prettier, production build,
+  backend Ruff, format, and migration checks pass. No migration or remote
+  database operation was performed. Phase 5 must not start until the Phase 4 gate
+  and the screenshot evidence are closed out.
 
 - 2026-10-30 — Completed Phase 4.4 locally: added owner-scoped version-history
   and per-version cleaning-audit readback, exact preview-to-audit equality,
