@@ -1,12 +1,13 @@
 # InsightFlow AI
 stop
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
-data into traceable metrics, dashboards, and recommendations. The repository is
-currently completing **Phase 2 (upload, validation and storage)**: the Next.js
-frontend, Supabase JWT/project boundary, hardened CSV/XLSX validation,
-owner-scoped raw upload persistence, private Parquet materialization, tracked
-ingestion runs, owner-scoped run polling, and the invalid-input safety matrix are
-available. Profiling, analytics, and the agent are still planned work.
+data into traceable metrics, dashboards, and recommendations. The repository has
+completed local Phase 4 through the mapping, cleaning, validation, and version
+screens: the Next.js frontend, Supabase JWT/project boundary, hardened CSV/XLSX
+validation, owner-scoped raw upload persistence, private Parquet materialization,
+tracked ingestion runs, owner-scoped run polling, profiling, deterministic
+cleaning previews, and immutable version history are available. Deterministic
+analytics and the agent are still planned work.
 
 ## Prerequisites
 
@@ -93,6 +94,7 @@ GET  /api/v1/cleaning-previews/{preview_id}
 POST /api/v1/cleaning-previews/{preview_id}/apply
 GET  /api/v1/datasets/{dataset_id}/versions
 GET  /api/v1/datasets/{dataset_id}/versions/{version_id}/audit
+GET  /api/v1/datasets/{dataset_id}/validation
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -117,6 +119,10 @@ frontend views are available at:
 ```text
 /projects/{project_id}/datasets/{dataset_id}/profile
 /projects/{project_id}/datasets/{dataset_id}/preview
+/projects/{project_id}/datasets/{dataset_id}/columns
+/projects/{project_id}/datasets/{dataset_id}/cleaning
+/projects/{project_id}/datasets/{dataset_id}/validation
+/projects/{project_id}/datasets/{dataset_id}/versions
 ```
 
 The profile view renders only persisted backend profile values and labels
@@ -137,6 +143,15 @@ current latest version, and never returns storage paths. The per-version audit
 endpoint returns the exact approval flag, approver, preview ID, source version,
 tracked run, and one ordered operation record per applied transformation, so the
 owner can inspect precisely what changed and from which version.
+
+Cleaning preview operation summaries also include up to five bounded
+before/after samples per operation, with the source row number when a value
+changed and JSON-safe values only. The validation endpoint runs five
+deterministic checks against the latest version: required mapping, mapped-column
+presence, analytical column types, row availability, and stored-artifact
+readiness. It returns `ready` or `action_required` with one explicit result per
+check; it does not compute a score, modify data, or infer anything not present in
+the confirmed mapping and stored Parquet schema.
 
 ### Supabase auth setup
 

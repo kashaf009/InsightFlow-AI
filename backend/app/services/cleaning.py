@@ -19,6 +19,7 @@ from typing import Any, cast
 import pyarrow as pa
 
 from ..schemas.cleaning import (
+    CleaningChangeSample,
     CleaningOperation,
     CleaningOperationSummary,
     CleaningPlan,
@@ -35,6 +36,16 @@ from ..schemas.cleaning import (
 
 _NUMBER_PATTERN = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
 _MAX_DETAIL_ROW_NUMBERS = 100
+_MAX_CHANGE_SAMPLES = 5
+
+_OperationOutcome = tuple[
+    set[int],
+    int,
+    list[QuarantinedRow],
+    list[str],
+    dict[str, Any],
+    list[CleaningChangeSample],
+]
 
 
 class CleaningRuleError(ValueError):
@@ -103,7 +114,7 @@ def clean_table(
     for operation in plan.operations:
         rows_before = len(state.rows)
         cells_before = rows_before * len(state.column_names)
-        changed_rows, changed_cells, quarantined, labels, details = _apply_operation(
+        changed_rows, changed_cells, quarantined, labels, details, samples = _apply_operation(
             state,
             operation,
             key_columns=set(plan.key_columns),
@@ -135,6 +146,7 @@ def clean_table(
                 requires_approval=requires_approval,
                 anomaly_labels=sorted(set(labels)),
                 details=_json_safe(details),
+                samples=samples,
             )
         )
 
@@ -158,7 +170,7 @@ def _apply_operation(
     *,
     key_columns: set[str],
     allow_key_column_fill: bool,
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+) -> _OperationOutcome:
     if isinstance(operation, TrimWhitespaceOperation):
         return _trim_whitespace(state, operation)
     if isinstance(operation, NormalizeColumnNamesOperation):
@@ -183,12 +195,11 @@ def _apply_operation(
     )
 
 
-def _trim_whitespace(
-    state: _State, operation: TrimWhitespaceOperation
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+def _trim_whitespace(state: _State, operation: TrimWhitespaceOperation) -> _OperationOutcome:
     columns = _selected_columns(state, operation.columns)
     changed_rows: set[int] = set()
     changed_cells = 0
+    samples: list[CleaningChangeSample] = []
     for row in state.rows:
         for column in columns:
             value = row.values[column]
@@ -196,12 +207,19 @@ def _trim_whitespace(
                 row.values[column] = value.strip()
                 changed_rows.add(row.source_row_number)
                 changed_cells += 1
-    return changed_rows, changed_cells, [], [], {"columns": columns}
+                _add_sample(
+                    samples,
+                    source_row_number=row.source_row_number,
+                    column=column,
+                    before=value,
+                    after=value.strip(),
+                )
+    return changed_rows, changed_cells, [], [], {"columns": columns}, samples
 
 
 def _normalize_column_names(
     state: _State, operation: NormalizeColumnNamesOperation
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+) -> _OperationOutcome:
     del operation
     normalized = [
         _normalize_column_name(name, position)
@@ -214,6 +232,7 @@ def _normalize_column_names(
             {"normalized_names": normalized},
         )
     renamed = {old: new for old, new in zip(state.column_names, normalized) if old != new}
+    samples: list[CleaningChangeSample] = []
     if renamed:
         for row in state.rows:
             row.values = {new: row.values[old] for old, new in zip(state.column_names, normalized)}
@@ -221,18 +240,19 @@ def _normalize_column_names(
             new: state.type_hints[old] for old, new in zip(state.column_names, normalized)
         }
         state.column_names = normalized
-    return set(), 0, [], [], {"renamed_columns": renamed}
+        for old, new in renamed.items():
+            _add_sample(samples, source_row_number=None, column=old, before=old, after=new)
+    return set(), 0, [], [], {"renamed_columns": renamed}, samples
 
 
-def _parse_dates(
-    state: _State, operation: ParseDatesOperation
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+def _parse_dates(state: _State, operation: ParseDatesOperation) -> _OperationOutcome:
     _selected_columns(state, [operation.column])
     changed_rows: set[int] = set()
     quarantined: list[QuarantinedRow] = []
     remaining: list[_Row] = []
     changed_cells = 0
     failures = 0
+    samples: list[CleaningChangeSample] = []
     for row in state.rows:
         value = row.values[operation.column]
         if _is_missing(value) or isinstance(value, (date, datetime)):
@@ -251,6 +271,13 @@ def _parse_dates(
         state.type_hints[operation.column] = pa.timestamp("us")
         changed_rows.add(row.source_row_number)
         changed_cells += 1
+        _add_sample(
+            samples,
+            source_row_number=row.source_row_number,
+            column=operation.column,
+            before=value,
+            after=parsed,
+        )
         remaining.append(row)
     state.rows = remaining
     labels = ["date_parse_failures_detected"] if failures else []
@@ -260,18 +287,18 @@ def _parse_dates(
         quarantined,
         labels,
         {"column": operation.column, "parse_failure_count": failures},
+        samples,
     )
 
 
-def _parse_numbers(
-    state: _State, operation: ParseNumbersOperation
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+def _parse_numbers(state: _State, operation: ParseNumbersOperation) -> _OperationOutcome:
     _selected_columns(state, [operation.column])
     changed_rows: set[int] = set()
     quarantined: list[QuarantinedRow] = []
     remaining: list[_Row] = []
     changed_cells = 0
     failures = 0
+    samples: list[CleaningChangeSample] = []
     for row in state.rows:
         value = row.values[operation.column]
         if _is_missing(value):
@@ -297,6 +324,13 @@ def _parse_numbers(
         state.type_hints[operation.column] = pa.float64()
         changed_rows.add(row.source_row_number)
         changed_cells += 1
+        _add_sample(
+            samples,
+            source_row_number=row.source_row_number,
+            column=operation.column,
+            before=value,
+            after=parsed,
+        )
         remaining.append(row)
     state.rows = remaining
     labels = ["number_parse_failures_detected"] if failures else []
@@ -306,12 +340,11 @@ def _parse_numbers(
         quarantined,
         labels,
         {"column": operation.column, "parse_failure_count": failures},
+        samples,
     )
 
 
-def _flag_duplicates(
-    state: _State, operation: FlagDuplicatesOperation
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+def _flag_duplicates(state: _State, operation: FlagDuplicatesOperation) -> _OperationOutcome:
     columns = _selected_columns(state, operation.columns)
     seen: set[tuple[tuple[str, str], ...]] = set()
     duplicate_row_numbers: list[int] = []
@@ -335,12 +368,11 @@ def _flag_duplicates(
             "duplicate_group_count": len(duplicate_group_keys),
             "duplicate_row_numbers": duplicate_row_numbers[:_MAX_DETAIL_ROW_NUMBERS],
         },
+        [],
     )
 
 
-def _flag_outliers(
-    state: _State, operation: FlagOutliersOperation
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+def _flag_outliers(state: _State, operation: FlagOutliersOperation) -> _OperationOutcome:
     columns = _selected_columns(state, operation.columns)
     outlier_rows: set[int] = set()
     by_column: dict[str, dict[str, Any]] = {}
@@ -376,6 +408,7 @@ def _flag_outliers(
         [],
         labels,
         {"columns": columns, "outliers_by_column": by_column, "rows_preserved": True},
+        [],
     )
 
 
@@ -385,7 +418,7 @@ def _missing_values(
     *,
     key_columns: set[str],
     allow_key_column_fill: bool,
-) -> tuple[set[int], int, list[QuarantinedRow], list[str], dict[str, Any]]:
+) -> _OperationOutcome:
     columns = _selected_columns(state, operation.columns)
     missing_counts = {
         column: sum(_is_missing(row.values[column]) for row in state.rows) for column in columns
@@ -400,6 +433,7 @@ def _missing_values(
             [],
             ["missing_values_detected"] if missing_rows else [],
             {"columns": columns, "missing_counts": missing_counts, "policy": operation.policy},
+            [],
         )
 
     if operation.policy == "quarantine":
@@ -418,6 +452,7 @@ def _missing_values(
                 "policy": operation.policy,
                 "quarantined_cells": sum(missing_counts.values()),
             },
+            [],
         )
 
     if any(column in key_columns for column in columns) and not allow_key_column_fill:
@@ -437,12 +472,21 @@ def _missing_values(
         _ensure_fill_compatible(state, column, operation.fill_value)
     changed_rows: set[int] = set()
     changed_cells = 0
+    samples: list[CleaningChangeSample] = []
     for row in state.rows:
         for column in columns:
             if _is_missing(row.values[column]):
+                before = row.values[column]
                 row.values[column] = operation.fill_value
                 changed_rows.add(row.source_row_number)
                 changed_cells += 1
+                _add_sample(
+                    samples,
+                    source_row_number=row.source_row_number,
+                    column=column,
+                    before=before,
+                    after=operation.fill_value,
+                )
     return (
         changed_rows,
         changed_cells,
@@ -454,6 +498,7 @@ def _missing_values(
             "policy": operation.policy,
             "fill_value": _json_safe(operation.fill_value),
         },
+        samples,
     )
 
 
@@ -473,6 +518,26 @@ def _selected_columns(state: _State, columns: list[str] | None) -> list[str]:
             {"columns": missing},
         )
     return selected.copy()
+
+
+def _add_sample(
+    samples: list[CleaningChangeSample],
+    *,
+    source_row_number: int | None,
+    column: str,
+    before: Any,
+    after: Any,
+) -> None:
+    if len(samples) >= _MAX_CHANGE_SAMPLES:
+        return
+    samples.append(
+        CleaningChangeSample(
+            source_row_number=source_row_number,
+            column=column,
+            before=_json_safe(before),
+            after=_json_safe(after),
+        )
+    )
 
 
 def _quarantine(row: _Row, operation: str, reason: str) -> QuarantinedRow:

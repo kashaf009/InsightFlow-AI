@@ -68,3 +68,18 @@ backend services.
   never break a surviving child reference, and retention/deletion cascades remain
   the Phase 9 workflow.
 
+## Validation and cleaning evidence
+
+- Cleaning previews return at most five before/after samples per operation. The
+  sample carries the source row number when a value changed, `null` for
+  column-level renames, and JSON-safe `before`/`after` values. The bound keeps the
+  preview payload predictable without exposing whole rows.
+- Dataset validation is a read-only endpoint over persisted facts: the confirmed
+  mapping, the latest immutable Parquet schema, and the stored row count. It runs
+  five ordered deterministic checks and reports `ready` or `action_required`.
+  There is no percentage score, no repair action inside validation, and no check
+  that depends on mutable browser state.
+- Validation reads the Parquet schema directly through the cleaned-storage
+  adapter. An unreadable artifact fails the readiness check instead of raising, so
+  the owner sees an actionable state rather than a stack trace.
+

@@ -47,6 +47,65 @@ def test_trim_and_normalize_are_ordered_and_report_changed_cells() -> None:
     }
 
 
+def test_preview_includes_bounded_before_after_samples() -> None:
+    table = pa.Table.from_pylist(
+        [
+            {"name": f" item {index} ", "when": "2026-01-02", "amount": "1,234.50"}
+            for index in range(7)
+        ]
+    )
+    result = clean_table(
+        table,
+        make_plan(
+            operations=[
+                {"operation": "trim_whitespace", "columns": ["name"]},
+                {"operation": "parse_dates", "column": "when", "format": "%Y-%m-%d"},
+                {
+                    "operation": "parse_numbers",
+                    "column": "amount",
+                    "thousands_separator": ",",
+                },
+            ]
+        ),
+    )
+
+    trim, parse_dates, parse_numbers = result.summary.operations
+    assert len(trim.samples) == 5
+    assert trim.samples[0].model_dump() == {
+        "source_row_number": 1,
+        "column": "name",
+        "before": " item 0 ",
+        "after": "item 0",
+    }
+    assert parse_dates.samples[0].model_dump() == {
+        "source_row_number": 1,
+        "column": "when",
+        "before": "2026-01-02",
+        "after": "2026-01-02",
+    }
+    assert parse_numbers.samples[0].model_dump() == {
+        "source_row_number": 1,
+        "column": "amount",
+        "before": "1,234.50",
+        "after": 1234.5,
+    }
+
+
+def test_column_rename_samples_have_no_source_row() -> None:
+    table = pa.Table.from_pylist([{"Net Sales ($)": "12.50"}])
+    result = clean_table(
+        table,
+        make_plan(operations=[{"operation": "normalize_column_names"}]),
+    )
+
+    assert result.summary.operations[0].samples[0].model_dump() == {
+        "source_row_number": None,
+        "column": "Net Sales ($)",
+        "before": "Net Sales ($)",
+        "after": "net_sales",
+    }
+
+
 def test_explicit_date_and_number_parsing_quarantines_only_failed_rows() -> None:
     table = pa.Table.from_pylist(
         [

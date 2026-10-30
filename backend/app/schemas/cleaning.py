@@ -123,6 +123,17 @@ class CleaningPlan(BaseModel):
         return self
 
 
+class CleaningChangeSample(BaseModel):
+    """One bounded before/after value sample proving what an operation changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_row_number: int | None = Field(default=None, ge=1)
+    column: str
+    before: Any = None
+    after: Any = None
+
+
 class CleaningOperationSummary(BaseModel):
     """JSON-safe evidence for one operation in a cleaning preview."""
 
@@ -140,6 +151,7 @@ class CleaningOperationSummary(BaseModel):
     requires_approval: bool
     anomaly_labels: list[str] = Field(default_factory=list)
     details: dict[str, Any] = Field(default_factory=dict)
+    samples: list[CleaningChangeSample] = Field(default_factory=list)
 
 
 class QuarantinedRow(BaseModel):
