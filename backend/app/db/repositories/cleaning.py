@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -64,6 +65,50 @@ class CleaningRepository:
         return (row[0], row[1], row[2], row[3]) if row else None
 
     @staticmethod
+    def get_version_audit_for_owner(
+        session: Session,
+        *,
+        dataset_id: UUID,
+        dataset_version_id: UUID,
+        owner_id: UUID,
+    ) -> tuple[DatasetVersion, Run | None, list[CleaningOperation]] | None:
+        """Return one version and its applied-operation audit behind ownership joins."""
+
+        version = session.scalar(
+            select(DatasetVersion)
+            .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+            .join(Project, Project.id == Dataset.project_id)
+            .where(
+                DatasetVersion.id == dataset_version_id,
+                DatasetVersion.dataset_id == dataset_id,
+                Project.owner_id == owner_id,
+            )
+        )
+        if version is None:
+            return None
+        if version.cleaning_run_id is None:
+            return version, None, []
+        run = session.scalar(
+            select(Run).where(
+                Run.id == version.cleaning_run_id,
+                Run.dataset_id == dataset_id,
+            )
+        )
+        if run is None:
+            return version, None, []
+        operations = list(
+            session.scalars(
+                select(CleaningOperation)
+                .where(CleaningOperation.run_id == run.id)
+                .order_by(
+                    CleaningOperation.created_at.asc(),
+                    CleaningOperation.id.asc(),
+                )
+            )
+        )
+        return version, run, operations
+
+    @staticmethod
     def persist_cleaned_version(
         session: Session,
         *,
@@ -92,7 +137,8 @@ class CleaningRepository:
             row_count=row_count,
         )
         session.add(version)
-        for operation in operations:
+        recorded_at = datetime.now(UTC)
+        for index, operation in enumerate(operations):
             session.add(
                 CleaningOperation(
                     run_id=run_id,
@@ -101,6 +147,10 @@ class CleaningRepository:
                     affected_rows=int(operation.get("affected_rows", 0)),
                     affected_cells=int(operation.get("affected_cells", 0)),
                     approved_by=approved_by,
+                    # Operations apply in plan order, so audit timestamps are
+                    # staggered by one microsecond to keep readback deterministic
+                    # when the database clock would otherwise tie them.
+                    created_at=recorded_at + timedelta(microseconds=index),
                 )
             )
         session.commit()

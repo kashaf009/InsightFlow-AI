@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 4 — Column mapping, cleaning and validation (4.3 complete on `feature/dev`)
-- **Next sub-phase:** Phase 4.4 — versioning and audit log
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, and 4.3 are complete. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 4 — Column mapping, cleaning and validation (4.4 complete on `feature/dev`)
+- **Next sub-phase:** Phase 4.5 — validation and cleaning UI
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, and 4.4 are complete. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. Live authenticated browser upload verification remains pending because no user session/token is configured in this workspace.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
 
@@ -16,7 +16,7 @@
 | 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
-| 4 | Column mapping, cleaning and validation | [~] Fully planned; 4.1–4.3 complete locally | Start Phase 4.4 |
+| 4 | Column mapping, cleaning and validation | [~] Fully planned; 4.1–4.4 complete locally | Start Phase 4.5 |
 | 5 | Deterministic analytics and KPI library | [ ] Not started | Start after Phase 4 gate passes |
 | 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
@@ -1108,18 +1108,18 @@ high-impact approval, tracked cleaning runs, immutable cleaned Parquet versions,
 operation audit rows, and cleanup on failed apply. Focused API tests pass (4 tests);
 backend Ruff passes. No remote migration or Supabase operation was performed.
 
-### 4.4 — Versioning and audit log [ ]
+### 4.4 — Versioning and audit log [x]
 
 **Goal:** Save applied cleaning as a new Parquet dataset version with parent linkage and
 complete operation metadata.
 
 **Steps:**
 
-- [ ] Persist operation type, parameters, affected counts, approver, timestamps, and
+- [x] Persist operation type, parameters, affected counts, approver, timestamps, and
   source/result references.
-- [ ] Create cleaned versions with `parent_version_id` while leaving raw v1 immutable.
-- [ ] Add version-history readback and deletion/rollback-safe behavior.
-- [ ] Test exact audit and raw-byte immutability.
+- [x] Create cleaned versions with `parent_version_id` while leaving raw v1 immutable.
+- [x] Add version-history readback and deletion/rollback-safe behavior.
+- [x] Test exact audit and raw-byte immutability.
 
 **Files involved:** models/migrations, repositories, run tasks, schemas, endpoints, tests,
 and setup documentation.
@@ -1132,6 +1132,21 @@ source version and approval.
 **Risks:** Partial writes can orphan artifacts; metadata and storage writes need cleanup.
 
 **Needed from the user:** Explicit authorization before any remote migration.
+
+**Latest local verification:** Added owner-scoped `GET /datasets/{id}/versions`
+and `GET /datasets/{id}/versions/{version_id}/audit` readback with no migration:
+the audit response reports the exact source version, preview ID, approval flag,
+approver, tracked run, and one ordered operation record per applied change.
+Previews can now target an explicit owned `source_version_id`, which keeps raw v1
+usable for a fresh branch after later cleanings exist. Audit rows are stamped in
+plan order by one microsecond so readback is deterministic when the database clock
+would tie rows in one transaction. Six new API tests cover history ordering and
+latest flags, exact preview-to-audit equality, raw-version audits, cross-user
+isolation, missing auth, historical branching, raw Parquet byte immutability, and
+failed applies writing no version or audit rows. `make test` passes with 141
+backend tests and 24 frontend tests; Ruff lint, format check, and migration static
+checks pass. Rollback is documented as immutable restore-as-new-version in
+`docs/DECISIONS.md`; no remote database operation was performed.
 
 ### 4.5 — Validation and cleaning UI [ ]
 
@@ -1208,6 +1223,15 @@ operation was started.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-30 — Completed Phase 4.4 locally: added owner-scoped version-history
+  and per-version cleaning-audit readback, exact preview-to-audit equality,
+  deterministic audit ordering, explicit historical `source_version_id`
+  preview targeting, and raw/version immutability coverage with no migration.
+  Documented immutable restore-as-new-version in `docs/DECISIONS.md` and updated
+  the README API list. `make test` passes with 141 backend tests and 24 frontend
+  tests; Ruff, format, and migration static checks pass. No remote database
+  operation was performed. Phase 4.5 is next.
 
 - 2026-10-26 — Completed Phase 4.3 locally: added owner-scoped cleaning preview
   creation/readback, deterministic no-mutation previews, approval-gated apply,

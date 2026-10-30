@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import Dataset, DatasetVersion, Project, Run, RunType
@@ -159,6 +159,67 @@ class DatasetRepository:
         )
         row = session.execute(statement).first()
         return (row[0], row[1]) if row else None
+
+    @staticmethod
+    def list_versions_for_owner(
+        session: Session,
+        *,
+        dataset_id: UUID,
+        owner_id: UUID,
+    ) -> list[DatasetVersion] | None:
+        """Return every immutable version in order, or ``None`` when unowned."""
+
+        owned_dataset_id = session.scalar(
+            select(Dataset.id)
+            .join(Project, Project.id == Dataset.project_id)
+            .where(
+                Dataset.id == dataset_id,
+                Project.owner_id == owner_id,
+            )
+        )
+        if owned_dataset_id is None:
+            return None
+        return list(
+            session.scalars(
+                select(DatasetVersion)
+                .where(DatasetVersion.dataset_id == dataset_id)
+                .order_by(DatasetVersion.version.asc())
+            )
+        )
+
+    @staticmethod
+    def get_dataset_version_for_owner(
+        session: Session,
+        *,
+        dataset_id: UUID,
+        dataset_version_id: UUID,
+        owner_id: UUID,
+    ) -> tuple[Dataset, DatasetVersion] | None:
+        """Fetch one exact version only when it belongs to this dataset and owner."""
+
+        statement = (
+            select(Dataset, DatasetVersion)
+            .join(Project, Project.id == Dataset.project_id)
+            .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
+            .where(
+                Dataset.id == dataset_id,
+                DatasetVersion.id == dataset_version_id,
+                Project.owner_id == owner_id,
+            )
+        )
+        row = session.execute(statement).first()
+        return (row[0], row[1]) if row else None
+
+    @staticmethod
+    def latest_version_number(session: Session, *, dataset_id: UUID) -> int:
+        """Return the highest version number for an already-scoped dataset."""
+
+        latest = session.scalar(
+            select(func.max(DatasetVersion.version)).where(
+                DatasetVersion.dataset_id == dataset_id,
+            )
+        )
+        return int(latest or 0)
 
     @staticmethod
     def set_parquet_storage_path(

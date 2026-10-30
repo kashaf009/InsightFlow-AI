@@ -46,3 +46,25 @@ backend services.
   returned as not found rather than revealing its existence.
 - Supabase's own backups and platform retention are outside the application's
   immediate deletion guarantee and follow the selected Supabase plan.
+
+## Dataset versioning, audit, and rollback
+
+- Raw version 1 is never rewritten. Every applied cleaning writes a new
+  `dataset_versions` row, a new private Parquet object, and one
+  `cleaning_operations` row per applied transformation.
+- The audit trail is read through the existing schema: the source version comes
+  from the cleaning run's `dataset_version_id`, the result version points at that
+  run through `cleaning_run_id`, and the approval flag and preview ID come from
+  the run's stored plan. No extra audit table or migration was added in Phase 4.4.
+- Audit rows are ordered by application sequence. Because the database clock can
+  tie rows written in one transaction, the apply worker staggers each operation
+  timestamp by one microsecond in plan order so readback stays deterministic.
+- There is no destructive rollback. Versions are immutable snapshots: a
+  "restore" is a new cleaning apply from the chosen version, producing a new
+  version whose `parent_version_id` points at the restored one. A preview can
+  target any owned historical version through `source_version_id`, so the raw
+  version stays available for a fresh branch.
+- `parent_version_id` uses `ON DELETE SET NULL`; deleting version metadata can
+  never break a surviving child reference, and retention/deletion cascades remain
+  the Phase 9 workflow.
+

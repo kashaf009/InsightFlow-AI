@@ -91,6 +91,8 @@ PUT  /api/v1/datasets/{dataset_id}/column-mapping
 POST /api/v1/datasets/{dataset_id}/cleaning-previews
 GET  /api/v1/cleaning-previews/{preview_id}
 POST /api/v1/cleaning-previews/{preview_id}/apply
+GET  /api/v1/datasets/{dataset_id}/versions
+GET  /api/v1/datasets/{dataset_id}/versions/{version_id}/audit
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -122,11 +124,19 @@ anomalies as possible issues. The preview view uses the API's stable page and
 page-size contract, with horizontal scrolling for wide tables and no prototype
 sample rows.
 
-Cleaning previews are calculated from the latest immutable dataset version and
-persisted behind the same owner boundary. High-impact changes require an
-explicit approval before the apply run creates a separate cleaned Parquet
-version; the raw upload remains unchanged. Apply runs are available through the
-existing `/api/v1/runs/{run_id}` polling endpoint.
+Cleaning previews are calculated from the latest immutable dataset version by
+default and persisted behind the same owner boundary. An optional
+`source_version_id` previews against any earlier owned version, which allows a
+new branch to be created from the raw upload after later cleanings exist.
+High-impact changes require an explicit approval before the apply run creates a
+separate cleaned Parquet version; the raw upload remains unchanged. Apply runs
+are available through the existing `/api/v1/runs/{run_id}` polling endpoint.
+
+The version history endpoint lists every immutable version in order, flags the
+current latest version, and never returns storage paths. The per-version audit
+endpoint returns the exact approval flag, approver, preview ID, source version,
+tracked run, and one ordered operation record per applied transformation, so the
+owner can inspect precisely what changed and from which version.
 
 ### Supabase auth setup
 

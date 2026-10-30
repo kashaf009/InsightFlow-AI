@@ -55,14 +55,25 @@ def create_cleaning_preview(
     """Calculate and persist a deterministic preview without writing a dataset."""
 
     owner_id = owner_id_for(user)
-    dataset_result = DatasetRepository.get_latest_version_for_owner(
-        session,
-        dataset_id=dataset_id,
-        owner_id=owner_id,
-    )
-    if dataset_result is None:
-        raise DatasetNotFoundError()
-    dataset, version = dataset_result
+    if request.source_version_id is not None:
+        resolved = DatasetRepository.get_dataset_version_for_owner(
+            session,
+            dataset_id=dataset_id,
+            dataset_version_id=request.source_version_id,
+            owner_id=owner_id,
+        )
+        if resolved is None:
+            raise DatasetNotFoundError()
+        dataset, version = resolved
+    else:
+        dataset_result = DatasetRepository.get_latest_version_for_owner(
+            session,
+            dataset_id=dataset_id,
+            owner_id=owner_id,
+        )
+        if dataset_result is None:
+            raise DatasetNotFoundError()
+        dataset, version = dataset_result
     if not version.parquet_storage_path:
         raise DatasetNotReadyError()
 

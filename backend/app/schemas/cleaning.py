@@ -174,6 +174,7 @@ class CleaningPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     plan: CleaningPlan
+    source_version_id: UUID | None = None
 
 
 class CleaningPreviewResponse(BaseModel):

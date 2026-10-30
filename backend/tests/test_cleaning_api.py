@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from io import BytesIO
 from time import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 import pyarrow as pa
@@ -271,3 +271,273 @@ def test_apply_failure_marks_run_failed_and_cleans_partial_artifact(
     assert run.json()["status"] == "failed"
     assert run.json()["error_code"] == "CLEANING_FAILED"
     assert len(storage.objects) == 0
+
+
+def test_version_history_lists_raw_and_cleaned_versions(
+    cleaning_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, _session, _storage, _engine = cleaning_client
+    preview = client.post(
+        f"/api/v1/datasets/{DATASET_ID}/cleaning-previews",
+        headers=auth_header(USER_A),
+        json={"plan": {"operations": [{"operation": "trim_whitespace"}]}},
+    )
+    applied = client.post(
+        f"/api/v1/cleaning-previews/{preview.json()['id']}/apply",
+        headers=auth_header(USER_A),
+        json={"approved": True},
+    )
+    run_id = applied.json()["run"]["id"]
+
+    history = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/versions",
+        headers=auth_header(USER_A),
+    )
+    assert history.status_code == 200
+    payload = history.json()
+    assert payload["dataset_id"] == str(DATASET_ID)
+    versions = payload["versions"]
+    assert [item["version"] for item in versions] == [1, 2]
+    assert versions[0]["kind"] == "raw"
+    assert versions[0]["parent_version_id"] is None
+    assert versions[0]["is_latest"] is False
+    assert versions[0]["parquet_ready"] is True
+    assert versions[1]["kind"] == "cleaned"
+    assert versions[1]["parent_version_id"] == str(VERSION_ID)
+    assert versions[1]["cleaning_run_id"] == run_id
+    assert versions[1]["is_latest"] is True
+    assert "storage_path" not in versions[1]
+    assert "parquet_storage_path" not in versions[1]
+
+
+def test_version_history_and_audit_are_owner_scoped(
+    cleaning_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, _session, _storage, _engine = cleaning_client
+
+    unauthenticated = client.get(f"/api/v1/datasets/{DATASET_ID}/versions")
+    assert unauthenticated.status_code == 401
+    assert unauthenticated.json()["error"]["code"] == "AUTH_REQUIRED"
+
+    foreign_history = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/versions",
+        headers=auth_header(USER_B),
+    )
+    assert foreign_history.status_code == 404
+    assert foreign_history.json()["error"]["code"] == "DATASET_NOT_FOUND"
+
+    missing_history = client.get(
+        f"/api/v1/datasets/{uuid4()}/versions",
+        headers=auth_header(USER_A),
+    )
+    assert missing_history.status_code == 404
+
+    foreign_audit = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/versions/{VERSION_ID}/audit",
+        headers=auth_header(USER_B),
+    )
+    assert foreign_audit.status_code == 404
+    assert foreign_audit.json()["error"]["code"] == "DATASET_VERSION_NOT_FOUND"
+
+    missing_audit = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/versions/{uuid4()}/audit",
+        headers=auth_header(USER_A),
+    )
+    assert missing_audit.status_code == 404
+    assert missing_audit.json()["error"]["code"] == "DATASET_VERSION_NOT_FOUND"
+
+
+def test_raw_version_audit_reports_no_applied_changes(
+    cleaning_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, _session, _storage, _engine = cleaning_client
+
+    audit = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/versions/{VERSION_ID}/audit",
+        headers=auth_header(USER_A),
+    )
+
+    assert audit.status_code == 200
+    payload = audit.json()
+    assert payload["applied"] is False
+    assert payload["approved"] is False
+    assert payload["approved_by"] is None
+    assert payload["run_id"] is None
+    assert payload["operations"] == []
+    assert payload["version"]["version"] == 1
+    assert payload["version"]["is_latest"] is True
+
+
+def test_version_audit_mirrors_the_preview_exactly(
+    cleaning_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, session, storage, _engine = cleaning_client
+    table = pa.table({"name": ["  Ada ", "Grace"], "amount": [1.0, None]})
+    output = BytesIO()
+    pq.write_table(table, output, compression="snappy", use_dictionary=False)
+    raw_bytes = output.getvalue()
+    storage.objects[SOURCE_KEY] = raw_bytes
+
+    preview = client.post(
+        f"/api/v1/datasets/{DATASET_ID}/cleaning-previews",
+        headers=auth_header(USER_A),
+        json={
+            "plan": {
+                "operations": [
+                    {"operation": "trim_whitespace", "columns": ["name"]},
+                    {"operation": "missing_values", "columns": ["amount"], "policy": "quarantine"},
+                ]
+            }
+        },
+    )
+    assert preview.status_code == 200
+    preview_payload = preview.json()
+    assert preview_payload["requires_approval"] is True
+
+    applied = client.post(
+        f"/api/v1/cleaning-previews/{preview_payload['id']}/apply",
+        headers=auth_header(USER_A),
+        json={"approved": True},
+    )
+    run_id = applied.json()["run"]["id"]
+
+    session.expire_all()
+    cleaned = session.query(DatasetVersion).filter(DatasetVersion.version == 2).one()
+    audit = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/versions/{cleaned.id}/audit",
+        headers=auth_header(USER_A),
+    )
+    assert audit.status_code == 200
+    payload = audit.json()
+
+    assert payload["applied"] is True
+    assert payload["approved"] is True
+    assert payload["approved_by"] == str(USER_A)
+    assert payload["preview_id"] == preview_payload["id"]
+    assert payload["source_version_id"] == str(VERSION_ID)
+    assert payload["run_id"] == run_id
+    assert payload["run_status"] == "succeeded"
+    assert payload["started_at"] is not None
+    assert payload["finished_at"] is not None
+    assert payload["version"]["parent_version_id"] == str(VERSION_ID)
+
+    audited = [
+        (
+            operation["operation_type"],
+            operation["parameters"],
+            operation["affected_rows"],
+            operation["affected_cells"],
+        )
+        for operation in payload["operations"]
+    ]
+    previewed = [
+        (
+            operation["operation"],
+            operation["parameters"],
+            operation["affected_rows"],
+            operation["affected_cells"],
+        )
+        for operation in preview_payload["summary"]["operations"]
+    ]
+    assert audited == previewed
+    assert [operation["operation_type"] for operation in payload["operations"]] == [
+        "trim_whitespace",
+        "missing_values",
+    ]
+    assert storage.objects[SOURCE_KEY] == raw_bytes
+
+
+def test_preview_can_target_a_historical_version_without_touching_raw(
+    cleaning_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, session, storage, _engine = cleaning_client
+    raw_bytes = storage.objects[SOURCE_KEY]
+
+    first = client.post(
+        f"/api/v1/datasets/{DATASET_ID}/cleaning-previews",
+        headers=auth_header(USER_A),
+        json={"plan": {"operations": [{"operation": "trim_whitespace"}]}},
+    )
+    client.post(
+        f"/api/v1/cleaning-previews/{first.json()['id']}/apply",
+        headers=auth_header(USER_A),
+        json={"approved": True},
+    )
+
+    branched = client.post(
+        f"/api/v1/datasets/{DATASET_ID}/cleaning-previews",
+        headers=auth_header(USER_A),
+        json={
+            "plan": {"operations": [{"operation": "trim_whitespace"}]},
+            "source_version_id": str(VERSION_ID),
+        },
+    )
+    assert branched.status_code == 200
+    assert branched.json()["source_version_id"] == str(VERSION_ID)
+    client.post(
+        f"/api/v1/cleaning-previews/{branched.json()['id']}/apply",
+        headers=auth_header(USER_A),
+        json={"approved": True},
+    )
+
+    session.expire_all()
+    versions = (
+        session.query(DatasetVersion)
+        .filter(DatasetVersion.dataset_id == DATASET_ID)
+        .order_by(DatasetVersion.version)
+        .all()
+    )
+    assert [version.version for version in versions] == [1, 2, 3]
+    assert versions[1].parent_version_id == VERSION_ID
+    assert versions[2].parent_version_id == VERSION_ID
+
+    latest_preview = client.post(
+        f"/api/v1/datasets/{DATASET_ID}/cleaning-previews",
+        headers=auth_header(USER_A),
+        json={"plan": {"operations": [{"operation": "trim_whitespace"}]}},
+    )
+    assert latest_preview.json()["source_version_id"] == str(versions[2].id)
+
+    history = client.get(
+        f"/api/v1/datasets/{DATASET_ID}/versions",
+        headers=auth_header(USER_A),
+    ).json()["versions"]
+    assert [item["is_latest"] for item in history] == [False, False, True]
+
+    foreign_source = client.post(
+        f"/api/v1/datasets/{DATASET_ID}/cleaning-previews",
+        headers=auth_header(USER_A),
+        json={
+            "plan": {"operations": [{"operation": "trim_whitespace"}]},
+            "source_version_id": str(uuid4()),
+        },
+    )
+    assert foreign_source.status_code == 404
+
+    assert storage.objects[SOURCE_KEY] == raw_bytes
+    raw_version = session.get(DatasetVersion, VERSION_ID)
+    session.refresh(raw_version)
+    assert raw_version.parquet_storage_path == SOURCE_KEY
+    assert raw_version.kind == "raw"
+
+
+def test_failed_apply_writes_no_version_or_audit_rows(
+    cleaning_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, session, storage, _engine = cleaning_client
+    preview = client.post(
+        f"/api/v1/datasets/{DATASET_ID}/cleaning-previews",
+        headers=auth_header(USER_A),
+        json={"plan": {"operations": [{"operation": "trim_whitespace"}]}},
+    )
+    del storage.objects[SOURCE_KEY]
+
+    client.post(
+        f"/api/v1/cleaning-previews/{preview.json()['id']}/apply",
+        headers=auth_header(USER_A),
+        json={"approved": True},
+    )
+
+    session.expire_all()
+    assert session.query(DatasetVersion).count() == 1
+    assert session.query(CleaningOperation).count() == 0

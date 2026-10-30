@@ -123,6 +123,18 @@ class DatasetNotReadyError(AppError):
         )
 
 
+class DatasetVersionNotFoundError(AppError):
+    """A dataset version is absent or belongs to a different owner or dataset."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "DATASET_VERSION_NOT_FOUND",
+            "Dataset version not found.",
+            "Reload the dataset version history and choose an existing version.",
+        )
+
+
 class InvalidColumnMappingError(AppError):
     """A confirmed mapping references unsafe or conflicting source columns."""
 
