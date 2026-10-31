@@ -5,6 +5,7 @@ import {
   getPreview,
   getProfile,
   getRun,
+  listProjectDatasets,
   retryProfile,
   uploadDataset,
 } from "./datasets";
@@ -272,5 +273,57 @@ describe("datasets API client", () => {
       nextStep: "Sign in again.",
       requestId: "req_session",
     });
+  });
+});
+
+describe("project dataset list", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("requests a bounded newest-first list for the project owner", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "dataset-1",
+                project_id: "project-1",
+                name: "Sales data",
+                source_filename: "sales.csv",
+                row_count: 12,
+                column_count: 4,
+                created_at: "2026-10-30T10:00:00Z",
+                raw_version: {
+                  id: "version-1",
+                  version: 1,
+                  kind: "raw",
+                  row_count: 12,
+                  created_at: "2026-10-30T10:00:00Z",
+                  parquet_ready: true,
+                },
+              },
+            ],
+            limit: 5,
+            offset: 0,
+            total: 1,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    await expect(
+      listProjectDatasets("access-token", "project 1", 5, 0),
+    ).resolves.toMatchObject({ total: 1 });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/projects/project%201/datasets?limit=5&offset=0",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer access-token" }),
+      }),
+    );
   });
 });

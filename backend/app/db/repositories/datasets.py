@@ -211,6 +211,40 @@ class DatasetRepository:
         return (row[0], row[1]) if row else None
 
     @staticmethod
+    def list_for_project_owner(
+        session: Session,
+        *,
+        project_id: UUID,
+        owner_id: UUID,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[tuple[Dataset, DatasetVersion]], int]:
+        """List raw datasets for one owned project, newest first and bounded."""
+
+        ownership = (
+            Dataset.project_id == project_id,
+            Project.owner_id == owner_id,
+            DatasetVersion.version == 1,
+        )
+        total = session.scalar(
+            select(func.count())
+            .select_from(Dataset)
+            .join(Project, Project.id == Dataset.project_id)
+            .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
+            .where(*ownership)
+        )
+        rows = session.execute(
+            select(Dataset, DatasetVersion)
+            .join(Project, Project.id == Dataset.project_id)
+            .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
+            .where(*ownership)
+            .order_by(Dataset.created_at.desc(), Dataset.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        return [(row[0], row[1]) for row in rows], int(total or 0)
+
+    @staticmethod
     def latest_version_number(session: Session, *, dataset_id: UUID) -> int:
         """Return the highest version number for an already-scoped dataset."""
 

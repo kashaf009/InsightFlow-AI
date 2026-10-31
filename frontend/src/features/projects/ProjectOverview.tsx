@@ -118,6 +118,7 @@ export function ProjectOverview({
     <WorkspaceShell
       activeSection="projects"
       datasetsHref={`/projects/${encodeURIComponent(projectId)}/datasets/upload`}
+      projectId={projectId}
     >
       <section className="mx-auto flex w-full max-w-[1100px] flex-col gap-8 px-5 py-8 sm:px-6 lg:px-8 lg:py-10">
         {isLoading ? <LoadingState /> : null}
