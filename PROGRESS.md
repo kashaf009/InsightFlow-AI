@@ -2,11 +2,11 @@
 
 ## Current focus
 
-- **Active phase:** Phase 5 — Deterministic analytics and KPI library (5.1–5.5 complete locally on `feature/dev`; push pending approval)
-- **Next sub-phase:** Phase 6 planning. Phase 4.5 remains complete except its blocked authenticated screenshot comparison.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. User-requested UI sub-phase 0.6 is complete: the public home landing page now matches `UI/insightflow_ai_home`, and future frontend work must analyze the matching `UI/` reference first. User-requested Phase 2.6 was completed out of order before Phase 2.2 without changing the storage dependency order. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1 through 2.6 are complete locally with tests passing. Phase 2.4 uses the reviewed `UI/insightflow_ai_upload_data` reference, real authenticated upload/run APIs, and no prototype-only lifecycle controls. Phase 3 offline verification passes with deterministic fixtures, worker-to-API persistence, preview boundaries, retry cleanup, raw/derived immutability, stale profiling recovery, and React server-rendered frontend state checks; authenticated desktop/mobile screenshot comparison remains an environment gap. Per the user's request, Phase 4 starts before that browser comparison, recorded as an explicit deviation. Phase 4 is fully planned below; 4.1, 4.2, 4.3, 4.4, and 4.5 are complete locally. 4.5 added the reference-matched mapping, cleaning, validation, and version screens plus bounded preview samples and a read-only validation endpoint; its only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. `main` is the release branch and `feature/dev` is the development branch for future commits.
-- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Python 3.12 was not initially on `PATH`; `uv` provisioned its managed CPython 3.12.14 environment for the locked backend checks without a global install. Live authenticated browser upload verification remains pending because no user session/token is configured in this workspace.
-- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record; the user-facing request's `progres.md` spelling is not used as a duplicate. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2; it is recorded as Phase 0.6 and does not change the Phase 2 storage dependency order. The user requested Phase 2.6 before Phase 2.2; this auth-entry work is recorded and does not claim the Phase 2 storage gate. The user has now requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete, while the browser evidence gap remains explicit.
+- **Active phase:** Phase 6 — Dashboards, reports and exports (fully planned; no implementation started)
+- **Next sub-phase:** 6.1 — Dashboard specification schema and validator. Phase 5 is complete locally but its commit and the Phase 6 plan commit are not yet pushed.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is now broken into seven slices (6.1–6.7) covering the dashboard spec, owner-scoped persistence, reference-first builder/view, reports, formula-safe exports with short-lived signed URLs, and the gate. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice and the Phase 5 push approval remain open; neither blocks the deterministic Phase 6 backend work, and neither will be reported as a pass until completed.
+- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path.
 
 ## Overview
 
@@ -18,7 +18,7 @@
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
 | 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5 | Deterministic analytics and KPI library | [x] Complete locally (5.1–5.5); push pending | Await push approval |
-| 6 | Dashboards, reports and exports | [ ] Not started | Start after Phase 5 gate passes |
+| 6 | Dashboards, reports and exports | [~] Fully planned 6.1–6.7; implementation not started | Start 6.1 dashboard spec and validator |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
 | 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
 | 9 | Security, resilience, deployment and launch | [ ] Not started | Start after Phase 8 gate passes |
@@ -1397,11 +1397,244 @@ data or remote system is touched.
 
 ## Phase 6 — Dashboards, reports and exports
 
-**Goal:** Render validated persisted results, save/reload dashboards, show report placeholders, and produce formula-safe exports.
+**Goal:** Render only validated persisted analytics results in a saved, reloadable dashboard; provide a document-style report view; and create formula-safe CSV/HTML exports downloaded through short-lived signed URLs.
 
 **Gate:** A reloaded dashboard shows values identical to the analytics API output.
 
-**Planned sub-phases:** 6.1 dashboard schema/validator; 6.2 dashboard UI/data tables; 6.3 saved dashboards and reports; 6.4 exports/signed URLs; 6.5 accessibility and checkpoint verification.
+**Planned sub-phases:** 6.1 dashboard specification schema and validator; 6.2 owner-scoped dashboard CRUD API; 6.3 reference-first dashboard workspace and builder; 6.4 saved dashboard view with charts and accessible data tables; 6.5 report read endpoint and reports page; 6.6 formula-safe CSV/report exports and short-lived signed URLs; 6.7 accessibility, security audit and Phase 6 gate.
+
+**Scope decisions for this phase:**
+
+- The dashboard specification is versioned (`spec_version: 1`) and allows only four widget types: KPI card, line chart, bar chart, and table. It references persisted `analysis_results` rows with `result_type = "metrics_query"`; it never stores copied metric numbers and never recomputes values in the browser.
+- The builder may call the existing `POST /api/v1/datasets/{dataset_id}/metrics/query` to create a persisted result, then saves its `result_id` in the spec. Loading a dashboard resolves those stored payloads server-side, so a reload cannot drift from the analytics output.
+- A dashboard has at most 12 widgets. References must belong to the dashboard's dataset and owner. A valid spec may reference an unavailable metric (for example mixed currency); the widget renders the stored reason instead of a number.
+- Reports are composed from a saved dashboard's persisted results plus the stored quality profile. Findings/recommendations are an explicitly labeled empty placeholder until Phase 8; Phase 6 must not invent them.
+- Exports are CSV of a chosen immutable dataset version and a deterministic HTML report. PDF is deferred; the PRD permits HTML. Both are written to the private `exports` bucket and downloaded through a short-lived signed URL.
+- Formula injection is prevented for CSV headers and cells beginning with `=`, `+`, `-`, or `@` by prefixing an apostrophe. Quoting, embedded commas/newlines, Unicode, and nulls are handled deterministically.
+- No migration is planned. The existing `dashboards` and `exports` tables, `analysis_results`, `datasets`, `dataset_versions`, and `profiles` coverage are sufficient. Export kind and filename are derived server-side and are not returned as storage paths.
+- The PRD API outline has no direct dashboard create/update route. This phase adds two additive routes, `POST /api/v1/projects/{project_id}/dashboards` and `PUT /api/v1/dashboards/{dashboard_id}`, plus a read-only report route; no existing route or contract changes. The user must confirm this additive API decision before 6.2.
+- The local storage adapter cannot produce provider-signed URLs. For local development and tests, the API issues an HMAC-signed, expiring capability URL and validates it on a public download route. Supabase mode uses a real Storage signed URL. No capability token or storage path is logged.
+- Recharts is the chart library named by the PRD and is installed only when the dashboard view needs it (6.4), with the lockfile committed in the same slice.
+- Carried evidence gaps: Phase 3.4 and the authenticated screenshots for 3.3/4.5 remain open. Phase 6 will not claim those as complete, and its own screenshot comparison will be recorded honestly if no authenticated browser is available.
+
+### 6.1 — Dashboard specification schema and validator [ ]
+
+**Goal:** Define the versioned dashboard JSON contract and prove that every widget can be validated against persisted analytics results before anything is stored or rendered.
+
+**Steps:**
+
+- [ ] Write `docs/DASHBOARD_SPEC.md` v1: spec version, title/dataset/widget bounds, the four widget types, required fields per type, supported metric/dimension/granularity references, table-alternative mapping, date-range/anchor/filter context, unavailable-value behavior, and stable validation error codes.
+- [ ] Add Pydantic request/response models with `extra="forbid"`, a bounded widget list (maximum 12), unique widget IDs, bounded titles, and explicit chart-type-to-data-shape rules.
+- [ ] Add a pure validator that loads the referenced owner-scoped `analysis_results` rows in one bounded query, rejects foreign/missing results, rejects a result from another dataset, and checks that the requested metric, series, group block, and comparison block actually exist in the stored payload.
+- [ ] Return a normalized spec plus a per-widget resolution summary (result ID, metric, unit, available flag, reason code, context) without copying or editing any stored number.
+- [ ] Add stable error codes for invalid spec shape, unknown widget type, duplicate widget ID, too many widgets, foreign/missing result, dataset mismatch, unsupported metric, and missing series/group data.
+- [ ] Add hand-built tests for valid KPI/line/bar/table specs, extra/unknown fields, bounds, duplicate IDs, foreign result, cross-dataset result, unavailable metric, missing series/groups, unknown metric, and deterministic normalization.
+
+**Files involved:** `docs/DASHBOARD_SPEC.md`, `backend/app/schemas/dashboards.py`, `backend/app/services/dashboards.py`, `backend/app/db/repositories/dashboards.py`, `backend/app/core/errors.py`, `backend/tests/test_dashboard_spec.py`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- A spec referencing only owned, same-dataset persisted result IDs validates and normalizes deterministically.
+- A spec that names a metric or data block absent from the persisted payload is rejected with a stable error, not silently rendered.
+- Another user's result, a missing result, or a result from another dataset produces the standard not-found/validation envelope and reveals nothing.
+- The validator never mutates the stored result payload and never computes a metric value.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_dashboard_spec.py`, backend Ruff lint/format, and root `make test`.
+
+**Risks:** The metrics payload has several optional blocks; the validator must map each widget type to the exact block and must not treat an unavailable metric as a missing field. Spec growth must stay bounded.
+
+**Needed from the user:** Nothing for this offline backend slice.
+
+### 6.2 — Owner-scoped dashboard CRUD API [ ]
+
+**Goal:** Persist, list, reload, update, and delete validated dashboards behind the existing JWT and project-owner boundary, returning only backend-resolved widget data.
+
+**Steps:**
+
+- [ ] Add SQLAlchemy `Dashboard` mappings for the existing `dashboards` table and an owner-scoped repository with project/dataset joins.
+- [ ] Add `POST /api/v1/projects/{project_id}/dashboards` to validate and save a spec, `GET /api/v1/projects/{project_id}/dashboards` for bounded newest-first summaries, `GET /api/v1/dashboards/{dashboard_id}` for the spec plus resolved widget data, `PUT /api/v1/dashboards/{dashboard_id}` for a validated update, and `DELETE /api/v1/dashboards/{dashboard_id}`.
+- [ ] Revalidate the spec on read as well as write, and return an explicit unavailable widget state if a referenced result can no longer be resolved rather than a stack trace.
+- [ ] Verify that the project, dataset, and every referenced result are owned by the caller; another user's project, dataset, dashboard, or result returns the standard 404 envelope.
+- [ ] Return dashboard metadata (title, dataset name, created/updated timestamps, widget count) and the resolved per-widget data, but never raw storage paths, service credentials, or an unbounded result payload.
+- [ ] Add API tests for create/list/load/update/delete, ordering, title and spec validation, duplicate widget IDs, foreign result, cross-dataset result, two-user isolation, missing resources, and exact reload equality with the persisted metrics payload.
+- [ ] Document the additive routes and the reload contract in `README.md`.
+
+**Files involved:** `backend/app/db/models.py`, `backend/app/db/repositories/dashboards.py`, `backend/app/api/endpoints/dashboards.py`, `backend/app/schemas/dashboards.py`, `backend/app/services/dashboards.py`, `backend/app/main.py`, `backend/app/core/errors.py`, `backend/tests/test_dashboards_api.py`, `README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- An owner can save a validated dashboard and reload it with widget values exactly equal to the stored metrics payload values.
+- List/load/update/delete are owner-scoped; another user receives 404 for every dashboard operation and learns nothing about it.
+- Invalid or stale specs fail safely with an actionable error; no partial dashboard row is written.
+- No response exposes a storage path, credential, stack trace, or unbounded dataset content.
+- No migration is added because the existing `dashboards` table supports the contract.
+
+**Tests/checks:** focused dashboard API tests, Ruff lint/format, `python3 scripts/check_migration.py`, and root `make test`.
+
+**Risks:** Revalidating on read can make a saved dashboard fail after a referenced result is deleted. The chosen behavior is an explicit unavailable widget, not silent substitution or a fabricated zero.
+
+**Needed from the user:** Confirm the additive create/update routes before this slice. No remote database operation is required.
+
+### 6.3 — Reference-first dashboard workspace and builder [ ]
+
+**Goal:** Build the project dashboard list and a real builder at `/projects/{project_id}/dashboards` that creates persisted metric results and saves a validated dashboard spec, matching the supplied reference without prototype-only controls.
+
+**Reference-first requirement:** Before editing frontend files, inspect `UI/insightflow_ai_dashboards/code.html` and `screen.png`, `UI/insightflow_ai_analysis/code.html` and `screen.png` for widget/filter patterns, `UI/calm_editorial_intelligence/DESIGN.md`, `UI/UI.md`, and `docs/DESIGN.md`. Reuse the existing workspace shell and Tailwind tokens; do not copy CDN scripts, fake sync labels, drag libraries, or illustrative values.
+
+**Steps:**
+
+- [ ] Add typed frontend clients for dashboard list/create/load/update/delete and reuse the existing metrics client, preserving the error envelope, request ID, and session-expiry behavior.
+- [ ] Add the protected project-scoped dashboard route with safe redirects and a workspace entry point; show real saved-dashboard cards with title, widget count, dataset, and last-updated time.
+- [ ] Build loading skeletons, empty state with one primary `New dashboard` action, error state with next step/request ID, and session-expired state.
+- [ ] Build the builder: title, dataset selection, widget type (KPI/Line/Bar/Table), metric, optional group-by, granularity, comparison/contribution, and a preview built from the real metrics response. Persist the returned `result_id` in the widget.
+- [ ] Support add/remove/widget reorder with keyboard-accessible move controls; do not introduce a fake drag-and-drop claim. Save creates or updates a dashboard through the API.
+- [ ] Show unavailable metrics and warnings from the stored response instead of a number or a fabricated chart.
+- [ ] Add client/component tests for request construction, empty/loading/error states, widget preview, save/update payloads, invalid-title handling, session expiry, and keyboard reorder.
+- [ ] Run frontend lint, type-check, formatting, tests, production build, and root `make test`; compare the rendered layout with the reference at desktop and mobile widths where a browser is available, and record any gap.
+
+**Files involved:** `frontend/src/app/projects/[projectId]/dashboards/`, `frontend/src/features/dashboards/`, `frontend/src/lib/api/dashboards.ts`, the existing workspace shell/navigation, frontend tests, `README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- A signed-in project owner can open the dashboards route, see only their saved dashboards, and create a new one from real metrics results.
+- Every preview number and label comes from a FastAPI response; no illustrative dashboard value is presented as real.
+- Save and update call the validated API and surface loading/success/error/session-expired states.
+- Widget editing is keyboard usable, has visible focus states, and does not depend on a prototype-only drag interaction.
+- The page matches the reference hierarchy and calm editorial visual language at desktop and compact widths.
+
+**Tests/checks:** frontend lint, type-check, `format:check`, Vitest, production build, root `make test`, and the reference comparison noted above.
+
+**Risks:** The reference shows automatic sync, AI activity, and drag reordering; those are not backed by Phase 6 APIs and must not be mocked. The builder creates multiple persisted metric results; each must be explicit and bounded.
+
+**Needed from the user:** Nothing for local implementation. An authenticated browser is needed only to close the screenshot-comparison evidence gap.
+
+### 6.4 — Saved dashboard view with charts and accessible data tables [ ]
+
+**Goal:** Render `/dashboards/{dashboard_id}` from persisted data with KPI cards, Recharts line/bar charts, tables, and a real data-table alternative for every chart.
+
+**Reference-first requirement:** Inspect `UI/insightflow_ai_executive_growth_retention_dashboard/code.html` and `screen.png`, `UI/insightflow_ai_dashboards/code.html` and `screen.png`, `UI/calm_editorial_intelligence/DESIGN.md`, and `docs/DESIGN.md` before implementation.
+
+**Steps:**
+
+- [ ] Add `recharts` with `npm install` and commit the updated `package-lock.json` in the same slice.
+- [ ] Add the protected `/dashboards/[dashboardId]` route and typed load call; keep safe redirects and session-expiry handling.
+- [ ] Render the dashboard header with serif title, dataset/version, date range, anchor date, last-updated time, active filters, metric version, warnings, and assumptions.
+- [ ] Render KPI cards from persisted metric values and units; show the stored unavailable reason when a metric cannot be calculated.
+- [ ] Render line widgets from persisted series buckets and bar widgets from persisted group items. Use Recharts only as a view layer over already-persisted numbers.
+- [ ] Add a real `View as table` / `View as chart` toggle for every chart with an accessible table alternative, keyboard operation, and the same values.
+- [ ] Add table widgets for persisted group/comparison data, with bounded rows, sticky headers, horizontal scroll, and no raw-row leakage.
+- [ ] Match the reference typography, palette, spacing, single-primary-action hierarchy, reduced-motion behavior, and responsive two-column/compact layout without copying fake live-sync labels or sample values.
+- [ ] Add tests for loading/empty/error/session-expired states, KPI unavailable rendering, chart/table toggle parity, table bounds, and no fabricated values.
+- [ ] Run frontend lint, type-check, formatting, tests, production build, and root `make test`; compare with the reference at desktop and mobile widths where possible.
+
+**Files involved:** `frontend/src/app/dashboards/[dashboardId]/`, `frontend/src/features/dashboards/` chart/table components, `frontend/src/lib/api/dashboards.ts`, `frontend/package.json`, `frontend/package-lock.json`, tests, `README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- A saved dashboard reloads with KPI/chart/table values exactly equal to the persisted analytics payload, including units and unavailable reasons.
+- Every chart has a working accessible table alternative with identical values.
+- Date range, anchor date, filters, version, warnings, and assumptions are visible.
+- No chart recomputes, smooths away, or invents values; empty and unavailable states are explicit.
+- The view is usable at compact widths and with keyboard navigation.
+
+**Tests/checks:** frontend lint, type-check, `format:check`, Vitest, production build, root `make test`, and reference comparison where a browser is available.
+
+**Risks:** Recharts must not introduce nondeterministic animation that changes displayed values; animation is presentation only, and reduced-motion must disable it. Large group/series results are already bounded by the metrics API.
+
+**Needed from the user:** Nothing for local implementation; authenticated browser access only for screenshot evidence.
+
+### 6.5 — Report read endpoint and reports page [ ]
+
+**Goal:** Provide a deterministic, document-style report for a saved dashboard using persisted KPIs, quality notes, limitations, and an explicit empty findings placeholder, then render it at `/projects/{project_id}/reports`.
+
+**Reference-first requirement:** Inspect `UI/insightflow_ai_reports_export/code.html` and `screen.png`, `UI/insightflow_ai_analysis/code.html`, `UI/calm_editorial_intelligence/DESIGN.md`, and `docs/DESIGN.md` before frontend edits.
+
+**Steps:**
+
+- [ ] Add `GET /api/v1/dashboards/{dashboard_id}/report` returning a typed report payload: dashboard/dataset/version metadata, report timestamp, persisted KPI summaries, stored quality-profile notes, filtered warnings/assumptions, and a `findings` list that is explicitly empty with `pending_phase_8` status.
+- [ ] Compose only from persisted results and the stored profile; do not recompute KPIs and do not generate causal or recommendation text.
+- [ ] Enforce dashboard/dataset/project ownership and return the standard envelope for missing dashboards, missing profiles, or unreadable artifacts without exposing paths.
+- [ ] Add the protected project reports route with a saved-dashboard selector (or latest dashboard default), loading/empty/error/session-expired states, and a clear `No findings yet` placeholder.
+- [ ] Render summary KPI cards, methodology/quality notes, limitations, and the findings placeholder in the calm document layout; one primary export action remains disabled until 6.6 exists.
+- [ ] Add backend tests for persisted-value equality, profile note mapping, missing profile, two-user isolation, empty findings, and no fabricated text; add frontend state tests.
+- [ ] Run backend and frontend checks plus root `make test`.
+
+**Files involved:** `backend/app/api/endpoints/reports.py`, `backend/app/schemas/reports.py`, `backend/app/services/reports.py`, `backend/app/db/repositories/dashboards.py`, `backend/app/main.py`, `backend/tests/test_reports.py`, `frontend/src/app/projects/[projectId]/reports/`, `frontend/src/features/reports/`, `frontend/src/lib/api/reports.ts`, tests, `README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- The report shows KPI values equal to the persisted dashboard result payloads.
+- Quality notes come from the stored profile; missing profile data is shown as unavailable, not fabricated.
+- Findings are an explicit placeholder that states recommendations arrive in a later phase.
+- Another user receives 404 for the dashboard/report and learns nothing.
+- The page matches the reference document hierarchy without copying sample insights, confidence scores, or export claims that are not backed by data.
+
+**Tests/checks:** focused backend report tests, frontend lint/type-check/format/tests/build, and root `make test`.
+
+**Risks:** The reference report is AI-synthesized and contains invented findings. None of that content may be copied; the production report is facts plus a labeled placeholder.
+
+**Needed from the user:** Nothing for local implementation.
+
+### 6.6 — Formula-safe exports and short-lived signed URLs [ ]
+
+**Goal:** Create CSV and HTML report exports through explicit endpoints, store them privately, and return short-lived signed download URLs with formula injection prevented.
+
+**Steps:**
+
+- [ ] Add export settings: exports bucket name, signed-URL TTL, local signing secret, and optional public API base URL; add placeholders to `backend/.env.example` without real secrets.
+- [ ] Extend the storage adapter with signed-URL support: Supabase Storage `createSignedUrl`, and a local HMAC capability URL backed by a public, expiry-validating download route. Keep token signing/verification constant-time and never log tokens or paths.
+- [ ] Implement a deterministic CSV exporter for an owned dataset version: stable column order, UTF-8, RFC 4180 quoting, null handling, bounded row/size caps, and apostrophe-prefixing for headers/cells beginning with `=`, `+`, `-`, or `@`.
+- [ ] Implement a deterministic HTML report exporter from the 6.5 report payload with escaped text, persisted values, version/timestamp/limitations, and no external assets or scripts.
+- [ ] Add `POST /api/v1/projects/{project_id}/exports` with `kind` (`csv` or `report`), dataset/dashboard/version selection, bounded validation, private object write, `exports` row creation, and cleanup on failure.
+- [ ] Add `GET /api/v1/exports/{export_id}` returning a fresh short-lived signed URL and expiry for an owned export, plus the local capability download route that validates signature and expiry before streaming bytes.
+- [ ] Build the reports-page export dialog: choose CSV or HTML report, create, show filename/expiry, and provide a download action; cover loading/error/expired/session states. Do not claim Excel or 24-hour sample links.
+- [ ] Add tests for formula-leading headers/cells, commas/quotes/newlines/Unicode/nulls, row caps, report HTML escaping, ownership isolation, missing objects, expired/tampered tokens, TTL behavior, and absence of storage paths or secrets in responses/logs.
+- [ ] Document the export routes, formats, limits, and TTL in `README.md`.
+
+**Files involved:** `backend/app/config/settings.py`, `backend/.env.example`, `backend/app/services/storage.py`, `backend/app/services/exports.py`, `backend/app/schemas/exports.py`, `backend/app/db/models.py`, `backend/app/db/repositories/exports.py`, `backend/app/api/endpoints/exports.py`, `backend/app/main.py`, `backend/tests/test_exports.py`, `frontend/src/features/reports/` export dialog, `frontend/src/lib/api/exports.ts`, tests, `README.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- Only an owner can create and retrieve an export; another user receives 404 and learns nothing.
+- CSV cells and headers beginning with `=`, `+`, `-`, or `@` are escaped; quoting and Unicode are deterministic.
+- The report export contains only persisted values and the labeled findings placeholder.
+- Download URLs expire, are not guessable, and reveal no storage path; a tampered or expired token fails safely.
+- Failed export writes leave no `exports` row or partial object, and no response exposes a secret or absolute path.
+
+**Tests/checks:** focused export tests, Ruff lint/format, migration static checks, frontend checks, and root `make test`. Live Supabase signed-URL verification remains a separately authorized integration check.
+
+**Risks:** Large datasets can exceed memory if CSV generation is unbounded; the exporter must enforce row/size caps and fail with an actionable error. A public capability route is intentional and must be limited to signed, expiring export downloads.
+
+**Needed from the user:** A local signing secret only if they want to exercise the local capability URL outside tests (place it in untracked `backend/.env`); Supabase credentials and authorization for live signed-URL verification.
+
+### 6.7 — Accessibility, security audit and Phase 6 gate [ ]
+
+**Goal:** Prove the Phase 6 gate with real command output and verify the dashboard, report, and export surfaces are accessible, owner-scoped, and free of fabricated or leaked data.
+
+**Steps:**
+
+- [ ] Run a keyboard/label/focus/reduced-motion audit across the dashboard workspace, builder, saved view, reports page, and export dialog; fix missing labels, focus traps, toggle semantics, table captions, and compact-width overflow.
+- [ ] Run a security sweep: every new route requires a valid JWT and owner check; two-user tests cover dashboard CRUD, report read, export create/read, and local signed download; no response exposes storage paths, tokens, secrets, or stack traces.
+- [ ] Add the gate test: create a metrics result, save a dashboard from it, reload twice, and assert every widget value, unit, warning, filter, date range, and unavailable reason exactly equals the persisted `analysis_results` payload.
+- [ ] Verify CSV formula escaping and signed-URL expiry in the gate run, and confirm no migration was added or applied.
+- [ ] Run `make test`, all frontend checks, the production build, migration static checks, and `make docker-build` when the Docker daemon is available; record any environment gap honestly.
+- [ ] Update `README.md`, `docs/DECISIONS.md`, `docs/DASHBOARD_SPEC.md`, and this record; report each gate condition with evidence, mark Phase 6 complete only if all pass, and ask before pushing.
+
+**Files involved:** frontend/backend tests, accessibility-related components, `README.md`, `docs/DECISIONS.md`, `docs/DASHBOARD_SPEC.md`, `PROGRESS.md`, and no migration.
+
+**Acceptance criteria:**
+
+- The gate test proves a reloaded dashboard is value-identical to the persisted analytics output.
+- All new routes have automated two-user authorization coverage.
+- Formula injection, signed-URL expiry, and private-storage boundaries are tested.
+- Frontend surfaces are keyboard usable and labeled, and the checks/build pass.
+- Any remaining authenticated-browser screenshot gap is reported as a gap, not a pass.
+
+**Tests/checks:** `make test`, frontend lint/type-check/format/tests/build, focused dashboard/report/export suites, `python3 scripts/check_migration.py`, optional `make docker-build`, and the reference comparison where a browser is available.
+
+**Risks:** No authenticated browser is configured in this workspace, so the screenshot gate may remain an explicit evidence gap. The deterministic value gate is fully offline and must still pass.
+
+**Needed from the user:** An authenticated browser/session and configured Supabase environment only for live screenshot and signed-URL verification. No secrets in chat.
 
 ## Phase 7 — Agent orchestration and natural-language analysis
 
@@ -1428,6 +1661,17 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-31 — Planned Phase 6 in full before implementation. Split dashboards,
+  reports and exports into 6.1 spec/validator, 6.2 owner-scoped CRUD API, 6.3
+  reference-first workspace/builder, 6.4 saved view with Recharts and accessible
+  table alternatives, 6.5 report endpoint/page, 6.6 formula-safe CSV/HTML exports
+  with short-lived signed URLs, and 6.7 accessibility/security/gate. Scope
+  decisions: specs reference persisted `metrics_query` results only; no value
+  recomputation; findings remain an explicit Phase 8 placeholder; no migration;
+  two additive dashboard routes plus a report read route need user confirmation;
+  local signed downloads use an HMAC capability URL while Supabase uses real
+  signed URLs. No code, dependency, remote system, or database change was made.
 
 - 2026-10-30 — Completed Phase 5.5 and the Phase 5 gate locally. Added edge-case
   tests for empty periods, all-unparseable revenue, empty order IDs, leap day,
