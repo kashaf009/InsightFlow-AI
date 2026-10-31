@@ -6,8 +6,13 @@ import type { TableSource, WidgetType } from "@/lib/api/dashboards";
 import type { MetricName } from "@/lib/api/metrics";
 
 import {
+  DashboardComparisonTable,
+  DashboardGroupsTable,
+  DashboardMetricsTable,
+  DashboardSeriesTable,
+} from "./DashboardDataTable";
+import {
   formatBucketLabel,
-  formatChangePercent,
   formatMetricValue,
   metricLabel,
   tableSourceLabel,
@@ -47,17 +52,17 @@ export function WidgetPreviewCard({
         <div className="flex shrink-0 items-center gap-1">
           <IconButton
             disabled={index === 0}
+            icon="arrow_upward"
             label={`Move ${widget.title} up`}
             onClick={onMoveUp}
-            icon="arrow_upward"
           />
           <IconButton
             disabled={index === total - 1}
+            icon="arrow_downward"
             label={`Move ${widget.title} down`}
             onClick={onMoveDown}
-            icon="arrow_downward"
           />
-          <IconButton label={`Remove ${widget.title}`} onClick={onRemove} icon="close" />
+          <IconButton icon="close" label={`Remove ${widget.title}`} onClick={onRemove} />
         </div>
       </div>
       <div className="pt-4">
@@ -180,7 +185,7 @@ function PreviewValue({
       <div className="flex flex-col gap-2">
         <LinePreview preview={preview} />
         <DataTableToggle summary="View series as table">
-          <SeriesTable preview={preview} />
+          <DashboardSeriesTable series={preview.series} unit={preview.unit} />
         </DataTableToggle>
       </div>
     );
@@ -191,13 +196,24 @@ function PreviewValue({
       <div className="flex flex-col gap-2">
         <BarPreview preview={preview} />
         <DataTableToggle summary="View groups as table">
-          <GroupsTable preview={preview} />
+          <DashboardGroupsTable groups={preview.groups} unit={preview.unit} />
         </DataTableToggle>
       </div>
     );
   }
 
-  return <TablePreview preview={preview} tableSource={tableSource ?? "metrics"} />;
+  if ((tableSource ?? "metrics") === "groups" && preview.groups) {
+    return <DashboardGroupsTable groups={preview.groups} unit={preview.unit} />;
+  }
+  if ((tableSource ?? "metrics") === "series" && preview.series) {
+    return <DashboardSeriesTable series={preview.series} unit={preview.unit} />;
+  }
+  if ((tableSource ?? "metrics") === "comparison" && preview.comparison) {
+    return (
+      <DashboardComparisonTable comparison={preview.comparison} unit={preview.unit} />
+    );
+  }
+  return <DashboardMetricsTable metrics={preview.metrics ?? []} />;
 }
 
 function LinePreview({ preview }: { preview: WidgetPreview }) {
@@ -325,210 +341,6 @@ function BarPreview({ preview }: { preview: WidgetPreview }) {
           {preview.groups.other_group_count} further groups are stored in the other
           bucket.
         </p>
-      ) : null}
-    </div>
-  );
-}
-
-function TablePreview({
-  preview,
-  tableSource,
-}: {
-  preview: WidgetPreview;
-  tableSource: TableSource;
-}) {
-  if (tableSource === "groups") return <GroupsTable preview={preview} />;
-  if (tableSource === "series") return <SeriesTable preview={preview} />;
-  if (tableSource === "comparison") return <ComparisonTable preview={preview} />;
-  return <MetricsTable preview={preview} />;
-}
-
-function MetricsTable({ preview }: { preview: WidgetPreview }) {
-  return (
-    <table className="w-full text-left text-[12px]">
-      <thead className="border-b border-[#e3e3dd] text-[11px] uppercase tracking-[0.08em] text-[#717973]">
-        <tr>
-          <th className="py-2 pr-3 font-medium" scope="col">
-            Metric
-          </th>
-          <th className="py-2 pr-3 text-right font-medium" scope="col">
-            Value
-          </th>
-          <th className="py-2 font-medium" scope="col">
-            Status
-          </th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-[#e3e3dd]/70">
-        {(preview.metrics ?? []).map((item) => (
-          <tr key={item.metric}>
-            <td className="py-2 pr-3 text-[#1b1c19]">{metricLabel(item.metric)}</td>
-            <td className="py-2 pr-3 text-right font-mono tabular-nums text-[#414943]">
-              {item.available ? formatMetricValue(item.value, item.unit) : "—"}
-            </td>
-            <td className="py-2 text-[#717973]">
-              {item.available
-                ? unitLabel(item.unit)
-                : (item.reason_code ?? "Unavailable")}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function GroupsTable({ preview }: { preview: WidgetPreview }) {
-  return (
-    <table className="w-full text-left text-[12px]">
-      <thead className="border-b border-[#e3e3dd] text-[11px] uppercase tracking-[0.08em] text-[#717973]">
-        <tr>
-          <th className="py-2 pr-3 font-medium" scope="col">
-            Group
-          </th>
-          <th className="py-2 text-right font-medium" scope="col">
-            Value
-          </th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-[#e3e3dd]/70">
-        {(preview.groups?.items ?? []).map((item) => (
-          <tr key={item.value}>
-            <td className="py-2 pr-3 text-[#1b1c19]">
-              {item.value === "__other__" ? "Other groups" : item.value}
-            </td>
-            <td className="py-2 text-right font-mono tabular-nums text-[#414943]">
-              {formatMetricValue(item.metric_value, preview.unit)}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function SeriesTable({ preview }: { preview: WidgetPreview }) {
-  return (
-    <table className="w-full text-left text-[12px]">
-      <thead className="border-b border-[#e3e3dd] text-[11px] uppercase tracking-[0.08em] text-[#717973]">
-        <tr>
-          <th className="py-2 pr-3 font-medium" scope="col">
-            Start
-          </th>
-          <th className="py-2 pr-3 font-medium" scope="col">
-            End
-          </th>
-          <th className="py-2 text-right font-medium" scope="col">
-            Value
-          </th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-[#e3e3dd]/70">
-        {(preview.series?.buckets ?? []).map((bucket) => (
-          <tr key={bucket.start}>
-            <td className="py-2 pr-3 text-[#1b1c19]">
-              {formatBucketLabel(bucket.start)}
-            </td>
-            <td className="py-2 pr-3 text-[#717973]">{formatBucketLabel(bucket.end)}</td>
-            <td className="py-2 text-right font-mono tabular-nums text-[#414943]">
-              {formatMetricValue(bucket.value, preview.unit)}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function ComparisonTable({ preview }: { preview: WidgetPreview }) {
-  const comparison = preview.comparison;
-  if (!comparison)
-    return <p className="text-[12px] text-[#717973]">No comparison stored.</p>;
-
-  return (
-    <div className="flex flex-col gap-4">
-      <table className="w-full text-left text-[12px]">
-        <thead className="border-b border-[#e3e3dd] text-[11px] uppercase tracking-[0.08em] text-[#717973]">
-          <tr>
-            <th className="py-2 pr-3 font-medium" scope="col">
-              Metric
-            </th>
-            <th className="py-2 pr-3 text-right font-medium" scope="col">
-              Period A
-            </th>
-            <th className="py-2 pr-3 text-right font-medium" scope="col">
-              Period B
-            </th>
-            <th className="py-2 text-right font-medium" scope="col">
-              Change
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[#e3e3dd]/70">
-          {comparison.metrics.map((item) => (
-            <tr key={item.metric}>
-              <td className="py-2 pr-3 text-[#1b1c19]">{metricLabel(item.metric)}</td>
-              <td className="py-2 pr-3 text-right font-mono tabular-nums text-[#414943]">
-                {formatMetricValue(item.period_a, item.unit)}
-              </td>
-              <td className="py-2 pr-3 text-right font-mono tabular-nums text-[#414943]">
-                {formatMetricValue(item.period_b, item.unit)}
-              </td>
-              <td className="py-2 text-right font-mono tabular-nums text-[#414943]">
-                {formatChangePercent(item.change_percent)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      {comparison.contribution ? (
-        comparison.contribution.suppressed ? (
-          <p className="rounded-lg bg-[#f5f4ee] p-3 text-[12px] text-[#717973]">
-            Contribution is suppressed because the stored total change is below the
-            reporting threshold.
-          </p>
-        ) : (
-          <table className="w-full text-left text-[12px]">
-            <caption className="pb-2 text-left text-[11px] uppercase tracking-[0.08em] text-[#717973]">
-              Group contribution
-            </caption>
-            <thead className="border-b border-[#e3e3dd] text-[11px] uppercase tracking-[0.08em] text-[#717973]">
-              <tr>
-                <th className="py-2 pr-3 font-medium" scope="col">
-                  Group
-                </th>
-                <th className="py-2 pr-3 text-right font-medium" scope="col">
-                  Period A
-                </th>
-                <th className="py-2 pr-3 text-right font-medium" scope="col">
-                  Period B
-                </th>
-                <th className="py-2 text-right font-medium" scope="col">
-                  Contribution
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#e3e3dd]/70">
-              {comparison.contribution.items.map((item) => (
-                <tr key={item.value}>
-                  <td className="py-2 pr-3 text-[#1b1c19]">
-                    {item.value === "__other__" ? "Other groups" : item.value}
-                  </td>
-                  <td className="py-2 pr-3 text-right font-mono tabular-nums text-[#414943]">
-                    {formatMetricValue(item.period_a, preview.unit)}
-                  </td>
-                  <td className="py-2 pr-3 text-right font-mono tabular-nums text-[#414943]">
-                    {formatMetricValue(item.period_b, preview.unit)}
-                  </td>
-                  <td className="py-2 text-right font-mono tabular-nums text-[#414943]">
-                    {formatChangePercent(item.contribution_percent)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )
       ) : null}
     </div>
   );

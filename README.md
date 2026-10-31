@@ -1,4 +1,5 @@
 # InsightFlow AI
+
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository has
 completed local Phase 5: the Next.js frontend, Supabase
@@ -59,7 +60,7 @@ curl http://localhost:8000/api/v1/health
 Expected response:
 
 ```json
-{"status":"ok","version":"0.1.0"}
+{ "status": "ok", "version": "0.1.0" }
 ```
 
 Start the frontend in a second terminal:
@@ -77,6 +78,7 @@ authentication flow:
 - `/projects` — protected FastAPI-backed project workspace
 - `/projects/{project_id}/datasets/upload` — protected CSV/XLSX upload UI with ingestion polling
 - `/projects/{project_id}/dashboards` — protected dashboard list and metric-backed builder
+- `/dashboards/{dashboard_id}` — protected saved dashboard view with charts, accessible tables, and metadata
 
 Only the canonical `/login` and `/signup` routes are exposed. The protected
 upload endpoint is:
@@ -173,7 +175,10 @@ saved layout readable with an explicit unavailable reason rather than a
 fabricated value. The authenticated dashboard route lists only the owner's saved
 dashboards and provides a builder that runs one explicit metrics query per widget,
 shows the returned stored values and warnings, supports keyboard reordering, and
-saves the validated spec through the API.
+saves the validated spec through the API. The saved dashboard view resolves widget
+data again from persisted results, renders KPI cards, Recharts line/bar views, and
+real data tables, and exposes a `Chart view` / `View as table` toggle so every
+chart has an accessible identical-value table alternative.
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value

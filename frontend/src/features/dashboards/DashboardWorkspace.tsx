@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
 
 import { WorkspaceShell } from "@/features/workspace/WorkspaceShell";
@@ -28,8 +29,13 @@ export function DashboardWorkspace({
   onSessionExpired: () => void;
   projectId: string;
 }) {
-  const [mode, setMode] = useState<"list" | "builder">("list");
-  const [editingId, setEditingId] = useState<string | undefined>(undefined);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedEditId = searchParams.get("edit") ?? undefined;
+  const [mode, setMode] = useState<"list" | "builder">(
+    requestedEditId ? "builder" : "list",
+  );
+  const [editingId, setEditingId] = useState<string | undefined>(requestedEditId);
   const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -77,20 +83,37 @@ export function DashboardWorkspace({
     void loadDatasets();
   }, [loadDatasets]);
 
+  useEffect(() => {
+    if (requestedEditId) {
+      setEditingId(requestedEditId);
+      setMode("builder");
+    }
+  }, [requestedEditId]);
+
+  function clearEditParam() {
+    if (searchParams.get("edit")) {
+      router.replace(`/projects/${encodeURIComponent(projectId)}/dashboards`);
+    }
+  }
+
   function openBuilder(dashboardId?: string) {
     setEditingId(dashboardId);
     setMode("builder");
   }
 
   function closeBuilder() {
+    clearEditParam();
     setEditingId(undefined);
     setMode("list");
     void loadDashboards();
   }
 
   function handleSaved(detail: DashboardDetail) {
-    setEditingId(detail.id);
-    void loadDashboards();
+    router.push(`/dashboards/${encodeURIComponent(detail.id)}`);
+  }
+
+  function openSavedDashboard(dashboardId: string) {
+    router.push(`/dashboards/${encodeURIComponent(dashboardId)}`);
   }
 
   return (
@@ -118,8 +141,11 @@ export function DashboardWorkspace({
             dashboards={dashboards}
             failure={failure}
             loading={isLoading}
-            onCreate={() => openBuilder()}
-            onOpen={(dashboardId) => openBuilder(dashboardId)}
+            onCreate={() => {
+              clearEditParam();
+              openBuilder();
+            }}
+            onOpen={openSavedDashboard}
             onRetry={() => void loadDashboards()}
             total={total}
           />
