@@ -9,7 +9,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .analytics import MetricName, MetricUnit
+from .analytics import (
+    ComparisonResult,
+    MetricFilter,
+    MetricGroups,
+    MetricName,
+    MetricResult,
+    MetricSeries,
+    MetricUnit,
+    MetricWarning,
+    ResolvedRange,
+    ReturnsPolicy,
+)
 
 WidgetType = Literal["kpi", "line", "bar", "table"]
 TableSource = Literal["metrics", "groups", "series", "comparison"]
@@ -78,9 +89,9 @@ class WidgetResolution(BaseModel):
     available: bool
     reason_code: str | None
     reason: str | None
-    dataset_version_id: UUID
-    dataset_version: int
-    metric_version: str
+    dataset_version_id: UUID | None
+    dataset_version: int | None
+    metric_version: str | None
     anchor_date: date | None
     computed_at: datetime | None
     has_groups: bool
@@ -95,3 +106,104 @@ class DashboardSpecValidation(BaseModel):
 
     spec: DashboardSpec
     widgets: list[WidgetResolution]
+
+
+def _clean_dashboard_title(value: str) -> str:
+    normalized = " ".join(value.split())
+    if not normalized:
+        raise ValueError("title must not be empty")
+    return normalized
+
+
+class DashboardCreate(BaseModel):
+    """A new dashboard for one owned dataset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=160)
+    dataset_id: UUID
+    spec: DashboardSpec
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        return _clean_dashboard_title(value)
+
+
+class DashboardUpdate(BaseModel):
+    """A partial dashboard update; at least one field is required."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    spec: DashboardSpec | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str | None) -> str | None:
+        return _clean_dashboard_title(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> DashboardUpdate:
+        if self.title is None and self.spec is None:
+            raise ValueError("provide title or spec")
+        return self
+
+
+class DashboardSummary(BaseModel):
+    """Bounded dashboard metadata for project lists."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    project_id: UUID
+    dataset_id: UUID
+    dataset_name: str
+    title: str
+    widget_count: int = Field(ge=1, le=12)
+    created_at: datetime
+    updated_at: datetime
+
+
+class DashboardListResponse(BaseModel):
+    """A bounded newest-first dashboard list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[DashboardSummary]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=50)
+    offset: int = Field(ge=0)
+
+
+class DashboardWidgetView(WidgetResolution):
+    """Resolved widget data, read from the persisted analysis result."""
+
+    table_source: TableSource | None
+    version_kind: str | None
+    row_count: int = Field(ge=0)
+    date_range: ResolvedRange | None
+    filters: list[MetricFilter]
+    returns_policy: ReturnsPolicy
+    warnings: list[MetricWarning]
+    assumptions: list[str]
+    metrics: list[MetricResult] | None = None
+    groups: MetricGroups | None = None
+    series: MetricSeries | None = None
+    comparison: ComparisonResult | None = None
+
+
+class DashboardDetail(BaseModel):
+    """One saved dashboard with backend-resolved widget data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    project_id: UUID
+    dataset_id: UUID
+    dataset_name: str
+    title: str
+    spec: DashboardSpec
+    widgets: list[DashboardWidgetView]
+    created_at: datetime
+    updated_at: datetime

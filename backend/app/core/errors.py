@@ -332,6 +332,42 @@ class DashboardResultInvalidError(AppError):
         )
 
 
+class DashboardNotFoundError(AppError):
+    """A dashboard is absent or belongs to another owner."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "DASHBOARD_NOT_FOUND",
+            "Dashboard not found.",
+            "Check the dashboard ID and try again.",
+        )
+
+
+class DashboardSpecInvalidError(AppError):
+    """A persisted dashboard specification cannot be read through v1."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "DASHBOARD_SPEC_INVALID",
+            "The saved dashboard specification is no longer valid.",
+            "Recreate the dashboard from current analysis results.",
+        )
+
+
+class DashboardPersistenceError(AppError):
+    """Dashboard metadata could not be saved or updated safely."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "DASHBOARD_PERSISTENCE_FAILED",
+            "The dashboard could not be saved.",
+            "Retry the request. If it continues, provide the request ID to support.",
+        )
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 

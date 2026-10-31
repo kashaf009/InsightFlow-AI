@@ -20,6 +20,7 @@ from ..schemas.dashboards import (
     DashboardSpec,
     DashboardSpecValidation,
     DashboardWidget,
+    DashboardWidgetView,
     WidgetResolution,
 )
 
@@ -48,14 +49,14 @@ def _parse_result(result: AnalysisResult) -> MetricsQueryResponse:
     return payload
 
 
-def validate_dashboard_spec(
+def _resolve_dashboard_spec(
     session: Session,
     *,
     dataset_id: UUID,
     owner_id: UUID,
     spec: DashboardSpec,
-) -> DashboardSpecValidation:
-    """Resolve every widget against owned, persisted metrics results."""
+) -> tuple[DashboardSpecValidation, dict[UUID, MetricsQueryResponse]]:
+    """Validate a spec and retain the parsed payloads for view rendering."""
 
     widget_ids = {widget.result_id for widget in spec.widgets}
     results = DashboardRepository.get_metrics_results_for_owner(
@@ -166,4 +167,135 @@ def validate_dashboard_spec(
             )
         )
 
-    return DashboardSpecValidation(spec=spec, widgets=resolutions)
+    return DashboardSpecValidation(spec=spec, widgets=resolutions), parsed_results
+
+
+def validate_dashboard_spec(
+    session: Session,
+    *,
+    dataset_id: UUID,
+    owner_id: UUID,
+    spec: DashboardSpec,
+) -> DashboardSpecValidation:
+    """Resolve every widget against owned, persisted metrics results."""
+
+    validation, _payloads = _resolve_dashboard_spec(
+        session,
+        dataset_id=dataset_id,
+        owner_id=owner_id,
+        spec=spec,
+    )
+    return validation
+
+
+def _widget_data(
+    widget: DashboardWidget,
+    resolution: WidgetResolution,
+    payload: MetricsQueryResponse,
+) -> DashboardWidgetView:
+    metric = next(item for item in payload.metrics if item.metric == widget.metric)
+    metrics = None
+    groups = None
+    series = None
+    comparison = None
+
+    if widget.type == "kpi":
+        metrics = [metric]
+    elif widget.type == "line":
+        series = next(item for item in payload.series or [] if item.metric == widget.metric)
+    elif widget.type == "bar":
+        groups = next(item for item in payload.groups or [] if item.metric == widget.metric)
+    elif widget.table_source == "metrics":
+        metrics = list(payload.metrics)
+    elif widget.table_source == "groups":
+        groups = next(item for item in payload.groups or [] if item.metric == widget.metric)
+    elif widget.table_source == "series":
+        series = next(item for item in payload.series or [] if item.metric == widget.metric)
+    elif widget.table_source == "comparison":
+        comparison = payload.comparison
+
+    return DashboardWidgetView(
+        **resolution.model_dump(),
+        table_source=widget.table_source,
+        version_kind=payload.version_kind,
+        row_count=payload.row_count,
+        date_range=payload.date_range,
+        filters=payload.filters,
+        returns_policy=payload.returns_policy,
+        warnings=payload.warnings,
+        assumptions=payload.assumptions,
+        metrics=metrics,
+        groups=groups,
+        series=series,
+        comparison=comparison,
+    )
+
+
+def resolve_dashboard_widgets(
+    session: Session,
+    *,
+    dataset_id: UUID,
+    owner_id: UUID,
+    spec: DashboardSpec,
+) -> tuple[DashboardSpecValidation, list[DashboardWidgetView]]:
+    """Return validation plus persisted widget data for a dashboard response."""
+
+    validation, payloads = _resolve_dashboard_spec(
+        session,
+        dataset_id=dataset_id,
+        owner_id=owner_id,
+        spec=spec,
+    )
+    views = [
+        _widget_data(widget, resolution, payloads[widget.result_id])
+        for widget, resolution in zip(spec.widgets, validation.widgets, strict=True)
+    ]
+    return validation, views
+
+
+_METRIC_UNITS = {
+    "revenue": "currency",
+    "average_order_value": "currency_per_order",
+    "units_sold": "units",
+    "order_count": "orders",
+}
+
+
+def unavailable_dashboard_widgets(spec: DashboardSpec) -> list[DashboardWidgetView]:
+    """Render a saved dashboard when its persisted result rows are gone.
+
+    A dashboard created through the API can only reference owned results, so a
+    missing row means the underlying analysis result was deleted. The saved
+    layout remains readable and every widget states that its data is unavailable.
+    """
+
+    return [
+        DashboardWidgetView(
+            widget_id=widget.id,
+            widget_type=widget.type,
+            title=widget.title,
+            result_id=widget.result_id,
+            metric=widget.metric,
+            unit=_METRIC_UNITS[widget.metric],
+            available=False,
+            reason_code="ANALYSIS_RESULT_NOT_FOUND",
+            reason="The saved analysis result is no longer available.",
+            dataset_version_id=None,
+            dataset_version=None,
+            metric_version=None,
+            anchor_date=None,
+            computed_at=None,
+            has_groups=False,
+            has_series=False,
+            has_comparison=False,
+            table_source=widget.table_source,
+            version_kind=None,
+            row_count=0,
+            date_range=None,
+            filters=[],
+            returns_policy="net",
+            warnings=[],
+            assumptions=[],
+        )
+        for widget in spec.widgets
+    ]
