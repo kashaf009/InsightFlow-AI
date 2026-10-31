@@ -179,6 +179,7 @@ export function DatasetWorkspace({
     <WorkspaceShell
       activeSection="datasets"
       datasetsHref={`/projects/${encodeURIComponent(projectId)}/datasets/upload`}
+      projectId={projectId}
     >
       <DatasetShell
         dataset={dataset}

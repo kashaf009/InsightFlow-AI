@@ -241,6 +241,7 @@ export function UploadWorkspace({
     <WorkspaceShell
       activeSection="datasets"
       datasetsHref={`/projects/${encodeURIComponent(projectId)}/datasets/upload`}
+      projectId={projectId}
     >
       <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-5 py-8 sm:px-6 lg:gap-10 lg:px-10 lg:py-12">
         <header className="flex flex-col gap-6 border-b border-[#e3e3dd] pb-8 md:flex-row md:items-end md:justify-between">

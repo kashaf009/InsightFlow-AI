@@ -3,7 +3,7 @@
 from pathlib import PurePath
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,12 @@ from ...db.repositories.datasets import DatasetRepository
 from ...db.repositories.projects import ProjectRepository
 from ...db.repositories.runs import RunRepository
 from ...db.session import get_db_session
-from ...schemas.datasets import DatasetResponse, DatasetVersionResponse
+from ...schemas.datasets import (
+    DatasetListResponse,
+    DatasetResponse,
+    DatasetSummary,
+    DatasetVersionResponse,
+)
 from ...schemas.runs import RunResponse
 from ...services.file_validation import UploadCandidate, validate_upload
 from ...services.run_tasks import process_ingestion_run
@@ -138,6 +143,56 @@ async def upload_dataset(
         )
 
     return _dataset_response(dataset, version, run)
+
+
+@router.get(
+    "/api/v1/projects/{project_id}/datasets",
+    response_model=DatasetListResponse,
+)
+def list_datasets(
+    project_id: UUID,
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0, le=10_000),
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+) -> DatasetListResponse:
+    """List only the owner's project datasets, newest first and bounded."""
+
+    owner_id = owner_id_for(user)
+    if ProjectRepository.get_for_owner(session, project_id, owner_id) is None:
+        raise ProjectNotFoundError()
+    rows, total = DatasetRepository.list_for_project_owner(
+        session,
+        project_id=project_id,
+        owner_id=owner_id,
+        limit=limit,
+        offset=offset,
+    )
+    return DatasetListResponse(
+        items=[
+            DatasetSummary(
+                id=dataset.id,
+                project_id=dataset.project_id,
+                name=dataset.name,
+                source_filename=dataset.source_filename,
+                row_count=dataset.row_count,
+                column_count=dataset.column_count,
+                created_at=dataset.created_at,
+                raw_version=DatasetVersionResponse(
+                    id=version.id,
+                    version=version.version,
+                    kind=version.kind,
+                    row_count=version.row_count,
+                    created_at=version.created_at,
+                    parquet_ready=version.parquet_storage_path is not None,
+                ),
+            )
+            for dataset, version in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/api/v1/datasets/{dataset_id}", response_model=DatasetResponse)

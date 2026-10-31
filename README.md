@@ -76,12 +76,14 @@ authentication flow:
 - `/auth/callback` — process the Supabase confirmation/session callback
 - `/projects` — protected FastAPI-backed project workspace
 - `/projects/{project_id}/datasets/upload` — protected CSV/XLSX upload UI with ingestion polling
+- `/projects/{project_id}/dashboards` — protected dashboard list and metric-backed builder
 
 Only the canonical `/login` and `/signup` routes are exposed. The protected
 upload endpoint is:
 
 ```text
 POST /api/v1/projects/{project_id}/datasets/upload
+GET  /api/v1/projects/{project_id}/datasets?limit=20&offset=0
 GET  /api/v1/datasets/{dataset_id}
 GET  /api/v1/runs/{run_id}
 GET  /api/v1/datasets/{dataset_id}/profile
@@ -168,7 +170,10 @@ stored payloads and returns the KPI/line/bar/table data, so a reload cannot
 recompute or drift from the analytics output. Create, list, load, update, and
 delete routes all enforce the project-owner boundary. A missing result leaves the
 saved layout readable with an explicit unavailable reason rather than a
-fabricated value.
+fabricated value. The authenticated dashboard route lists only the owner's saved
+dashboards and provides a builder that runs one explicit metrics query per widget,
+shows the returned stored values and warnings, supports keyboard reordering, and
+saves the validated spec through the API.
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value

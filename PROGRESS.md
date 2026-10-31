@@ -2,11 +2,11 @@
 
 ## Current focus
 
-- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1 and 6.2 complete locally; 6.3 next)
-- **Next sub-phase:** 6.3 — Reference-first dashboard workspace and builder UI. The 6.2 commit is pending push approval.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, and 6.2 adds owner-scoped persistence plus read-time resolution of stored widget data. The additive create/update routes were approved by the user. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
-- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice and the Phase 5 push approval remain open; neither blocks the deterministic Phase 6 backend work, and neither will be reported as a pass until completed.
-- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path.
+- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.3 complete locally; 6.4 next)
+- **Next sub-phase:** 6.4 — Saved dashboard view with charts and accessible data tables. The 6.3 commit is pending push approval.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, and 6.3 adds the authenticated dashboard workspace and metric-backed builder. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
+- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path.
 
 ## Overview
 
@@ -17,8 +17,8 @@
 | 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
 | 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
-| 5 | Deterministic analytics and KPI library | [x] Complete locally (5.1–5.5); push pending | Await push approval |
-| 6 | Dashboards, reports and exports | [~] 6.1–6.2 complete locally; 6.3 next | Start 6.3 dashboard workspace and builder |
+| 5 | Deterministic analytics and KPI library | [x] Complete locally (5.1–5.5) and pushed | Start Phase 6 |
+| 6 | Dashboards, reports and exports | [~] 6.1–6.3 complete locally; 6.4 next | Start 6.4 saved dashboard view |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
 | 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
 | 9 | Security, resilience, deployment and launch | [ ] Not started | Start after Phase 8 gate passes |
@@ -1479,7 +1479,7 @@ data or remote system is touched.
 
 **Latest verification:** Focused dashboard suites pass with 26 tests (20 spec + 6 API). The API suite covers create/reload equality, bounded newest-first listing, update, delete, normalized titles/specs, persisted metrics values, two-user isolation for every route and input, foreign result/dataset rejection, invalid title, missing auth, missing project, deleted-result unavailable rendering, invalid stored payload, and stable error codes. `make test` passes with 220 backend tests and 41 frontend tests; Ruff lint/format and migration static checks pass. No migration or remote database operation was performed.
 
-### 6.3 — Reference-first dashboard workspace and builder [ ]
+### 6.3 — Reference-first dashboard workspace and builder [x]
 
 **Goal:** Build the project dashboard list and a real builder at `/projects/{project_id}/dashboards` that creates persisted metric results and saves a validated dashboard spec, matching the supplied reference without prototype-only controls.
 
@@ -1487,14 +1487,14 @@ data or remote system is touched.
 
 **Steps:**
 
-- [ ] Add typed frontend clients for dashboard list/create/load/update/delete and reuse the existing metrics client, preserving the error envelope, request ID, and session-expiry behavior.
-- [ ] Add the protected project-scoped dashboard route with safe redirects and a workspace entry point; show real saved-dashboard cards with title, widget count, dataset, and last-updated time.
-- [ ] Build loading skeletons, empty state with one primary `New dashboard` action, error state with next step/request ID, and session-expired state.
-- [ ] Build the builder: title, dataset selection, widget type (KPI/Line/Bar/Table), metric, optional group-by, granularity, comparison/contribution, and a preview built from the real metrics response. Persist the returned `result_id` in the widget.
-- [ ] Support add/remove/widget reorder with keyboard-accessible move controls; do not introduce a fake drag-and-drop claim. Save creates or updates a dashboard through the API.
-- [ ] Show unavailable metrics and warnings from the stored response instead of a number or a fabricated chart.
-- [ ] Add client/component tests for request construction, empty/loading/error states, widget preview, save/update payloads, invalid-title handling, session expiry, and keyboard reorder.
-- [ ] Run frontend lint, type-check, formatting, tests, production build, and root `make test`; compare the rendered layout with the reference at desktop and mobile widths where a browser is available, and record any gap.
+- [x] Add typed frontend clients for dashboard list/create/load/update/delete and reuse the existing metrics client, preserving the error envelope, request ID, and session-expiry behavior.
+- [x] Add the protected project-scoped dashboard route with safe redirects and a workspace entry point; show real saved-dashboard cards with title, widget count, dataset, and last-updated time.
+- [x] Build loading skeletons, empty state with one primary `New dashboard` action, error state with next step/request ID, and session-expired state.
+- [x] Build the builder: title, dataset selection, widget type (KPI/Line/Bar/Table), metric, optional group-by, granularity, comparison/contribution, and a preview built from the real metrics response. Persist the returned `result_id` in the widget.
+- [x] Support add/remove/widget reorder with keyboard-accessible move controls; do not introduce a fake drag-and-drop claim. Save creates or updates a dashboard through the API.
+- [x] Show unavailable metrics and warnings from the stored response instead of a number or a fabricated chart.
+- [x] Add client/component tests for request construction, empty/loading/error states, widget preview, save/update payloads, invalid-title handling, session expiry, and keyboard reorder.
+- [x] Run frontend lint, type-check, formatting, tests, production build, and root `make test`; compare the rendered layout with the reference at desktop and mobile widths where a browser is available, and record any gap.
 
 **Files involved:** `frontend/src/app/projects/[projectId]/dashboards/`, `frontend/src/features/dashboards/`, `frontend/src/lib/api/dashboards.ts`, the existing workspace shell/navigation, frontend tests, `README.md`, and `PROGRESS.md`.
 
@@ -1511,6 +1511,8 @@ data or remote system is touched.
 **Risks:** The reference shows automatic sync, AI activity, and drag reordering; those are not backed by Phase 6 APIs and must not be mocked. The builder creates multiple persisted metric results; each must be explicit and bounded.
 
 **Needed from the user:** Nothing for local implementation. An authenticated browser is needed only to close the screenshot-comparison evidence gap.
+
+**Latest verification:** Added the owner-scoped `GET /api/v1/projects/{project_id}/datasets` list needed for dataset selection, with bounded pagination and project-owner isolation. The dashboards route now lists saved dashboards, restores an existing spec, runs one explicit metrics query per added widget, previews only returned values/warnings/unavailable reasons, supports keyboard move controls, and creates or updates the validated spec. Frontend suites pass with 70 tests; backend passes 222 tests. `make test`, Ruff, Prettier, TypeScript, ESLint, migration static checks, and the production Next.js build all pass. No migration or remote database operation was performed. Authenticated desktop/mobile screenshot comparison remains an environment gap, so the layout was verified against the reference hierarchy and the rendered static markup rather than a signed-in browser.
 
 ### 6.4 — Saved dashboard view with charts and accessible data tables [ ]
 
@@ -1665,6 +1667,18 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-31 — Pushed Phase 6.2 to `origin/feature/dev` (`bc3a464`) after the user approved the push.
+
+- 2026-10-31 — Completed Phase 6.3 locally: added the owner-scoped project
+dataset list, typed dashboard and metrics clients, the protected
+`/projects/{project_id}/dashboards` route, saved-dashboard cards, and a builder
+that runs one explicit stored metrics query per widget, previews only returned
+values/warnings/unavailable reasons, reorders with keyboard-accessible controls,
+and creates or updates the validated spec. Frontend tests are 70; backend tests
+are 222; lint, type-check, formatting, production build, migration checks, and
+root `make test` pass. Authenticated screenshot comparison remains an environment
+gap. No migration or remote database operation was performed.
 
 - 2026-10-31 — Completed Phase 6.2 locally: added the `Dashboard` mapping for
   the existing table, owner-scoped create/list/load/update/delete routes, bounded

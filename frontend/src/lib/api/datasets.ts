@@ -56,6 +56,24 @@ export type Dataset = {
   ingestion_run: IngestionRun | null;
 };
 
+export type DatasetSummary = {
+  id: string;
+  project_id: string;
+  name: string;
+  source_filename: string;
+  row_count: number | null;
+  column_count: number | null;
+  created_at: string;
+  raw_version: DatasetVersion;
+};
+
+export type DatasetListResponse = {
+  items: DatasetSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type InferredType = "empty" | "boolean" | "integer" | "number" | "date" | "string";
 
 export type AnomalyKind =
@@ -172,6 +190,22 @@ export function getRun(accessToken: string, runId: string): Promise<IngestionRun
 
 export function getDataset(accessToken: string, datasetId: string): Promise<Dataset> {
   return apiRequest<Dataset>(`/datasets/${encodeURIComponent(datasetId)}`, accessToken);
+}
+
+export function listProjectDatasets(
+  accessToken: string,
+  projectId: string,
+  limit = 20,
+  offset = 0,
+): Promise<DatasetListResponse> {
+  const query = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return apiRequest<DatasetListResponse>(
+    `/projects/${encodeURIComponent(projectId)}/datasets?${query.toString()}`,
+    accessToken,
+  );
 }
 
 export function getProfile(

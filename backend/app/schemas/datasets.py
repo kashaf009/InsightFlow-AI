@@ -37,3 +37,29 @@ class DatasetResponse(BaseModel):
     created_at: datetime
     raw_version: DatasetVersionResponse
     ingestion_run: RunResponse | None = None
+
+
+class DatasetSummary(BaseModel):
+    """Bounded dataset metadata for the project workspace."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    project_id: UUID
+    name: str
+    source_filename: str
+    row_count: int | None = Field(default=None, ge=0)
+    column_count: int | None = Field(default=None, ge=0)
+    created_at: datetime
+    raw_version: DatasetVersionResponse
+
+
+class DatasetListResponse(BaseModel):
+    """A bounded newest-first dataset list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[DatasetSummary]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=50)
+    offset: int = Field(ge=0)

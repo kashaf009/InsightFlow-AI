@@ -9,23 +9,24 @@ const navigation: Array<{
   label: string;
   icon: string;
   section: WorkspaceSection;
-  available: boolean;
 }> = [
-  { label: "Projects", icon: "folder", section: "projects", available: true },
-  { label: "Datasets", icon: "database", section: "datasets", available: true },
-  { label: "Analysis", icon: "analytics", section: "analysis", available: false },
-  { label: "Dashboards", icon: "dashboard", section: "dashboards", available: false },
-  { label: "Reports", icon: "description", section: "reports", available: false },
+  { label: "Projects", icon: "folder", section: "projects" },
+  { label: "Datasets", icon: "database", section: "datasets" },
+  { label: "Analysis", icon: "analytics", section: "analysis" },
+  { label: "Dashboards", icon: "dashboard", section: "dashboards" },
+  { label: "Reports", icon: "description", section: "reports" },
 ];
 
 export function WorkspaceShell({
   activeSection,
   children,
   datasetsHref,
+  projectId,
 }: {
   activeSection: WorkspaceSection;
   children: React.ReactNode;
-  datasetsHref: string;
+  datasetsHref?: string;
+  projectId?: string;
 }) {
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
 
@@ -86,6 +87,7 @@ export function WorkspaceShell({
           activeSection={activeSection}
           datasetsHref={datasetsHref}
           mobile={false}
+          projectId={projectId}
         />
         <div className="mt-auto border-t border-[#e3e3dd] px-4 py-4 text-[12px] text-[#717973] lg:px-5">
           <span className="hidden lg:inline">Engine v2.4</span>
@@ -103,6 +105,7 @@ export function WorkspaceShell({
             datasetsHref={datasetsHref}
             mobile
             onNavigate={() => setIsMobileNavigationOpen(false)}
+            projectId={projectId}
           />
         </div>
       ) : null}
@@ -117,12 +120,28 @@ function WorkspaceNavigation({
   datasetsHref,
   mobile,
   onNavigate,
+  projectId,
 }: {
   activeSection: WorkspaceSection;
-  datasetsHref: string;
+  datasetsHref?: string;
   mobile: boolean;
   onNavigate?: () => void;
+  projectId?: string;
 }) {
+  const encodedProjectId = projectId ? encodeURIComponent(projectId) : null;
+
+  function hrefFor(section: WorkspaceSection): string | null {
+    if (section === "projects") return "/projects";
+    if (section === "datasets") {
+      if (datasetsHref) return datasetsHref;
+      return encodedProjectId ? `/projects/${encodedProjectId}/datasets/upload` : null;
+    }
+    if (section === "dashboards") {
+      return encodedProjectId ? `/projects/${encodedProjectId}/dashboards` : null;
+    }
+    return null;
+  }
+
   return (
     <nav aria-label="Workspace navigation" className="flex flex-col gap-1 p-3 lg:p-5">
       <p className="mb-3 hidden px-2 text-[13px] font-medium uppercase tracking-[0.12em] text-[#717973] lg:block">
@@ -151,7 +170,8 @@ function WorkspaceNavigation({
           </>
         );
 
-        if (!item.available) {
+        const href = hrefFor(item.section);
+        if (!href) {
           return (
             <span
               aria-disabled="true"
@@ -163,7 +183,6 @@ function WorkspaceNavigation({
           );
         }
 
-        const href = item.section === "projects" ? "/projects" : datasetsHref;
         return (
           <Link className={className} href={href} key={item.section} onClick={onNavigate}>
             {content}

@@ -378,3 +378,71 @@ def test_database_failure_cleans_up_stored_object(
     assert storage.objects == {}
     assert len(storage.deleted) == 1
     failing_session.close()
+
+
+def test_owner_lists_project_datasets_newest_first_and_bounded(
+    dataset_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, _session, _storage, _engine = dataset_client
+    filename, content, content_type = csv_file()
+    for _ in range(2):
+        uploaded = client.post(
+            f"/api/v1/projects/{PROJECT_ID}/datasets/upload",
+            headers=auth_header(USER_A),
+            files={"file": (filename, content, content_type)},
+        )
+        assert uploaded.status_code == 201
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_ID}/datasets?limit=1&offset=0",
+        headers=auth_header(USER_A),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert body["limit"] == 1
+    assert len(body["items"]) == 1
+    item = body["items"][0]
+    assert item["project_id"] == PROJECT_ID
+    assert item["source_filename"] == filename
+    assert item["raw_version"]["version"] == 1
+    assert "storage_path" not in item
+    assert "ingestion_run" not in item
+
+    second_page = client.get(
+        f"/api/v1/projects/{PROJECT_ID}/datasets?limit=1&offset=1",
+        headers=auth_header(USER_A),
+    )
+    assert second_page.status_code == 200
+    assert second_page.json()["items"][0]["id"] != item["id"]
+
+    invalid = client.get(
+        f"/api/v1/projects/{PROJECT_ID}/datasets?limit=0",
+        headers=auth_header(USER_A),
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_other_user_cannot_list_project_datasets(
+    dataset_client: tuple[TestClient, Session, MemoryStorage, object],
+) -> None:
+    client, _session, _storage, _engine = dataset_client
+
+    foreign = client.get(
+        f"/api/v1/projects/{PROJECT_ID}/datasets",
+        headers=auth_header(USER_B),
+    )
+    assert foreign.status_code == 404
+    assert foreign.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+
+    no_auth = client.get(f"/api/v1/projects/{PROJECT_ID}/datasets")
+    assert no_auth.status_code == 401
+
+    missing = client.get(
+        "/api/v1/projects/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/datasets",
+        headers=auth_header(USER_A),
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "PROJECT_NOT_FOUND"
