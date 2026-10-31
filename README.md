@@ -96,6 +96,11 @@ GET  /api/v1/datasets/{dataset_id}/versions
 GET  /api/v1/datasets/{dataset_id}/versions/{version_id}/audit
 GET  /api/v1/datasets/{dataset_id}/validation
 POST /api/v1/datasets/{dataset_id}/metrics/query
+POST /api/v1/projects/{project_id}/dashboards
+GET  /api/v1/projects/{project_id}/dashboards?limit=20&offset=0
+GET  /api/v1/dashboards/{dashboard_id}
+PUT  /api/v1/dashboards/{dashboard_id}
+DELETE /api/v1/dashboards/{dashboard_id}
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -156,6 +161,14 @@ result ID. Missing fields and mixed currencies are reported as unavailable
 metrics with reason codes, never as invented values. The formulas, policies,
 bounds, and limitations are documented in `docs/KPI_DEFINITIONS.md` (metric
 version `1.0`).
+
+Dashboards store only a bounded dashboard specification (`docs/DASHBOARD_SPEC.md`)
+that references persisted `metrics_query` result IDs; the API reloads those
+stored payloads and returns the KPI/line/bar/table data, so a reload cannot
+recompute or drift from the analytics output. Create, list, load, update, and
+delete routes all enforce the project-owner boundary. A missing result leaves the
+saved layout readable with an explicit unavailable reason rather than a
+fabricated value.
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value
