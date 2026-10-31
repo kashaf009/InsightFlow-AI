@@ -283,6 +283,55 @@ class DatasetPersistenceError(AppError):
         )
 
 
+class InvalidDashboardSpecError(AppError):
+    """A dashboard specification failed a stable semantic check."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        next_step: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(400, code, message, next_step, details)
+
+
+class AnalysisResultNotFoundError(AppError):
+    """A persisted analysis result is absent or belongs to another owner."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "ANALYSIS_RESULT_NOT_FOUND",
+            "A dashboard result could not be found.",
+            "Rebuild the dashboard from current analysis results and try again.",
+        )
+
+
+class DashboardResultDatasetMismatchError(AppError):
+    """A dashboard references a result persisted for a different dataset."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            400,
+            "DASHBOARD_RESULT_DATASET_MISMATCH",
+            "A dashboard widget references a result from another dataset.",
+            "Recreate the widget from a result for this dashboard's dataset.",
+        )
+
+
+class DashboardResultInvalidError(AppError):
+    """A stored metrics result cannot be read through the typed contract."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "DASHBOARD_RESULT_INVALID",
+            "A dashboard result is no longer readable.",
+            "Re-run the metric query and rebuild the affected widget.",
+        )
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 

@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 6 — Dashboards, reports and exports (fully planned; no implementation started)
-- **Next sub-phase:** 6.1 — Dashboard specification schema and validator. Phase 5 is complete locally but its commit and the Phase 6 plan commit are not yet pushed.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is now broken into seven slices (6.1–6.7) covering the dashboard spec, owner-scoped persistence, reference-first builder/view, reports, formula-safe exports with short-lived signed URLs, and the gate. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1 complete locally; 6.2 needs the additive-route decision)
+- **Next sub-phase:** 6.2 — Owner-scoped dashboard CRUD API, after the user confirms the additive `POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}` routes. The 6.1 commit is pending push approval.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 now provides the versioned spec, semantic validator, owner-scoped result lookup, stable errors, and deterministic resolution summaries. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice and the Phase 5 push approval remain open; neither blocks the deterministic Phase 6 backend work, and neither will be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path.
 
@@ -18,7 +18,7 @@
 | 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
 | 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5 | Deterministic analytics and KPI library | [x] Complete locally (5.1–5.5); push pending | Await push approval |
-| 6 | Dashboards, reports and exports | [~] Fully planned 6.1–6.7; implementation not started | Start 6.1 dashboard spec and validator |
+| 6 | Dashboards, reports and exports | [~] 6.1 complete locally; 6.2 needs route confirmation | Confirm additive dashboard routes, then start 6.2 |
 | 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
 | 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
 | 9 | Security, resilience, deployment and launch | [ ] Not started | Start after Phase 8 gate passes |
@@ -1417,18 +1417,18 @@ data or remote system is touched.
 - Recharts is the chart library named by the PRD and is installed only when the dashboard view needs it (6.4), with the lockfile committed in the same slice.
 - Carried evidence gaps: Phase 3.4 and the authenticated screenshots for 3.3/4.5 remain open. Phase 6 will not claim those as complete, and its own screenshot comparison will be recorded honestly if no authenticated browser is available.
 
-### 6.1 — Dashboard specification schema and validator [ ]
+### 6.1 — Dashboard specification schema and validator [x]
 
 **Goal:** Define the versioned dashboard JSON contract and prove that every widget can be validated against persisted analytics results before anything is stored or rendered.
 
 **Steps:**
 
-- [ ] Write `docs/DASHBOARD_SPEC.md` v1: spec version, title/dataset/widget bounds, the four widget types, required fields per type, supported metric/dimension/granularity references, table-alternative mapping, date-range/anchor/filter context, unavailable-value behavior, and stable validation error codes.
-- [ ] Add Pydantic request/response models with `extra="forbid"`, a bounded widget list (maximum 12), unique widget IDs, bounded titles, and explicit chart-type-to-data-shape rules.
-- [ ] Add a pure validator that loads the referenced owner-scoped `analysis_results` rows in one bounded query, rejects foreign/missing results, rejects a result from another dataset, and checks that the requested metric, series, group block, and comparison block actually exist in the stored payload.
-- [ ] Return a normalized spec plus a per-widget resolution summary (result ID, metric, unit, available flag, reason code, context) without copying or editing any stored number.
-- [ ] Add stable error codes for invalid spec shape, unknown widget type, duplicate widget ID, too many widgets, foreign/missing result, dataset mismatch, unsupported metric, and missing series/group data.
-- [ ] Add hand-built tests for valid KPI/line/bar/table specs, extra/unknown fields, bounds, duplicate IDs, foreign result, cross-dataset result, unavailable metric, missing series/groups, unknown metric, and deterministic normalization.
+- [x] Write `docs/DASHBOARD_SPEC.md` v1: spec version, title/dataset/widget bounds, the four widget types, required fields per type, supported metric/dimension/granularity references, table-alternative mapping, date-range/anchor/filter context, unavailable-value behavior, and stable validation error codes.
+- [x] Add Pydantic request/response models with `extra="forbid"`, a bounded widget list (maximum 12), unique widget IDs, bounded titles, and explicit chart-type-to-data-shape rules.
+- [x] Add a pure validator that loads the referenced owner-scoped `analysis_results` rows in one bounded query, rejects foreign/missing results, rejects a result from another dataset, and checks that the requested metric, series, group block, and comparison block actually exist in the stored payload.
+- [x] Return a normalized spec plus a per-widget resolution summary (result ID, metric, unit, available flag, reason code, context) without copying or editing any stored number.
+- [x] Add stable error codes for invalid spec shape, unknown widget type, duplicate widget ID, too many widgets, foreign/missing result, dataset mismatch, unsupported metric, and missing series/group data.
+- [x] Add hand-built tests for valid KPI/line/bar/table specs, extra/unknown fields, bounds, duplicate IDs, foreign result, cross-dataset result, unavailable metric, missing series/groups, unknown metric, and deterministic normalization.
 
 **Files involved:** `docs/DASHBOARD_SPEC.md`, `backend/app/schemas/dashboards.py`, `backend/app/services/dashboards.py`, `backend/app/db/repositories/dashboards.py`, `backend/app/core/errors.py`, `backend/tests/test_dashboard_spec.py`, and `PROGRESS.md`.
 
@@ -1444,6 +1444,8 @@ data or remote system is touched.
 **Risks:** The metrics payload has several optional blocks; the validator must map each widget type to the exact block and must not treat an unavailable metric as a missing field. Spec growth must stay bounded.
 
 **Needed from the user:** Nothing for this offline backend slice.
+
+**Latest verification:** `uv run --locked --offline pytest tests/test_dashboard_spec.py -q` passes with 20 tests. The suite covers all four widget types, unavailable metrics, missing/foreign/cross-dataset results, non-metrics results, duplicate widget IDs, missing metric/series/group/comparison blocks, shape and bound rejections, title/ID normalization, and repeated-validation determinism. `make test` passes with 214 backend tests and 41 frontend tests; backend Ruff lint/format and migration static checks pass. No endpoint, migration, or remote operation was added.
 
 ### 6.2 — Owner-scoped dashboard CRUD API [ ]
 
@@ -1661,6 +1663,14 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-10-31 — Completed Phase 6.1 locally: added `docs/DASHBOARD_SPEC.md` v1,
+  strict KPI/line/bar/table widget contracts, an owner-scoped result lookup, a
+  deterministic validator with stable semantic errors, and per-widget resolution
+  summaries that never copy metric values. Focused suite passes with 20 tests;
+  `make test` passes with 214 backend and 41 frontend tests; Ruff, format, and
+  migration static checks pass. No endpoint, migration, or remote operation was
+  added. 6.2 needs confirmation of the two additive dashboard routes.
 
 - 2026-10-31 — Planned Phase 6 in full before implementation. Split dashboards,
   reports and exports into 6.1 spec/validator, 6.2 owner-scoped CRUD API, 6.3
