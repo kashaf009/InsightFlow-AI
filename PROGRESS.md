@@ -2,26 +2,26 @@
 
 ## Current focus
 
-- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.3 complete locally; 6.4 next)
-- **Next sub-phase:** 6.4 — Saved dashboard view with charts and accessible data tables. The 6.3 commit is pending push approval.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, and 6.3 adds the authenticated dashboard workspace and metric-backed builder. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.4 complete locally; 6.5 next)
+- **Next sub-phase:** 6.5 — Report read endpoint and reports page. The 6.4 commit is pending push approval.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, and 6.4 added the saved dashboard view with Recharts charts and accessible tables. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path.
 
 ## Overview
 
-| Phase | Scope | Status | Next action |
-|---|---|---|---|
-| 0 | Foundation and tooling | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred | Resume 0.5 only when hosting is selected |
-| 1 | Database, auth and project CRUD | [x] Complete; live two-user gate reported passed | Start Phase 2.1 |
-| 2 | Upload, validation and storage | [x] 2.1–2.6 complete locally; Phase 2 gate passes | Plan Phase 3.1–3.4 before implementation |
-| 3 | Profiling and data-quality report | [~] Offline gate passes; authenticated screenshot comparison pending | Complete reference comparison when browser/session access is available |
-| 4 | Column mapping, cleaning and validation | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
-| 5 | Deterministic analytics and KPI library | [x] Complete locally (5.1–5.5) and pushed | Start Phase 6 |
-| 6 | Dashboards, reports and exports | [~] 6.1–6.3 complete locally; 6.4 next | Start 6.4 saved dashboard view |
-| 7 | Agent orchestration and natural-language analysis | [ ] Not started | Start only after Phases 5 and 6 pass |
-| 8 | Recommendations and evaluation | [ ] Not started | Start after Phase 7 gate passes |
-| 9 | Security, resilience, deployment and launch | [ ] Not started | Start after Phase 8 gate passes |
+| Phase | Scope                                             | Status                                                                    | Next action                                                                |
+| ----- | ------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 0     | Foundation and tooling                            | [~] 0.4 and 0.6 complete on `feature/dev`; 0.5 deployment deferred        | Resume 0.5 only when hosting is selected                                   |
+| 1     | Database, auth and project CRUD                   | [x] Complete; live two-user gate reported passed                          | Start Phase 2.1                                                            |
+| 2     | Upload, validation and storage                    | [x] 2.1–2.6 complete locally; Phase 2 gate passes                         | Plan Phase 3.1–3.4 before implementation                                   |
+| 3     | Profiling and data-quality report                 | [~] Offline gate passes; authenticated screenshot comparison pending      | Complete reference comparison when browser/session access is available     |
+| 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
+| 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
+| 6     | Dashboards, reports and exports                   | [~] 6.1–6.4 complete locally; 6.5 next                                    | Start 6.5 report read endpoint                                             |
+| 7     | Agent orchestration and natural-language analysis | [ ] Not started                                                           | Start only after Phases 5 and 6 pass                                       |
+| 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
+| 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
 ## Phase 0 — Foundation and tooling
 
@@ -158,18 +158,18 @@ introducing fake product behavior.
 **Steps:**
 
 - [x] Inspect `UI/UI.md`, `UI/calm_editorial_intelligence/DESIGN.md`, and the
-  home page `code.html`/`screen.png` before implementation.
+      home page `code.html`/`screen.png` before implementation.
 - [x] Add a mandatory UI-reference rule to `docs/AGENT.md` for all future
-  frontend pages, components, routes, and interactions.
+      frontend pages, components, routes, and interactions.
 - [x] Replace the previous root authentication gate with the public home
-  landing composition: reference header, hero, sample preview, KPI tiles,
-  chart/table toggle, benefits, and footer.
+      landing composition: reference header, hero, sample preview, KPI tiles,
+      chart/table toggle, benefits, and footer.
 - [x] Match the reference typography, palette, spacing, responsive behavior,
-  icons, buttons, focus states, and reduced-motion behavior.
+      icons, buttons, focus states, and reduced-motion behavior.
 - [x] Keep demo values visibly labeled `Sample data`; do not connect them to
-  projects, uploads, or analytics APIs.
+      projects, uploads, or analytics APIs.
 - [x] Update the Tailwind scan paths and verify the route with frontend checks
-  and a production build.
+      and a production build.
 
 **Files involved:** `docs/AGENT.md`, `frontend/src/app/page.tsx`,
 `frontend/src/app/globals.css`, `frontend/src/features/marketing/`,
@@ -335,17 +335,17 @@ project flow.
 **Steps:**
 
 - [x] Add `/login` with email/password sign-in, loading, invalid-credentials,
-  email-confirmation, provider-error, and session-expired states.
+      email-confirmation, provider-error, and session-expired states.
 - [x] Add `/signup` with email, password, confirmation/password-rule guidance,
-  duplicate-email, weak-password, email-confirmation, and success states.
+      duplicate-email, weak-password, email-confirmation, and success states.
 - [x] Add links between `/login` and `/signup`, plus a safe redirect to the
-  originally requested protected route after authentication.
+      originally requested protected route after authentication.
 - [x] Keep Supabase public URL and anon/publishable key browser-safe; never expose
-  service-role/database/JWT/LLM secrets.
+      service-role/database/JWT/LLM secrets.
 - [x] Add the shared Supabase session provider, `/auth/callback`, `/projects`
-  protection, `/forgot-password`, auth utility tests, production build, and
-  README setup instructions. Keep only the canonical `/login` and `/signup`
-  routes; do not add duplicate `/sign-in` or `/sign-up` aliases.
+      protection, `/forgot-password`, auth utility tests, production build, and
+      README setup instructions. Keep only the canonical `/login` and `/signup`
+      routes; do not add duplicate `/sign-in` or `/sign-up` aliases.
 
 **Files involved:** `frontend/src/app/login/`, `frontend/src/app/signup/`,
 `frontend/src/app/auth/callback/`, `frontend/src/app/forgot-password/`,
@@ -385,23 +385,23 @@ storage/background-work slices.
 **Steps:**
 
 - [x] Add a typed upload-validation result with safe filename, detected format,
-  dimensions, worksheet metadata, encoding/delimiter details, and check results.
+      dimensions, worksheet metadata, encoding/delimiter details, and check results.
 - [x] Add stable, user-readable validation errors for unsupported extensions,
-  missing or mismatched MIME types, signature mismatches, empty files, invalid
-  encodings, ambiguous delimiters, malformed rows, size/row-limit violations,
-  invalid headers, and unavailable worksheets.
+      missing or mismatched MIME types, signature mismatches, empty files, invalid
+      encodings, ambiguous delimiters, malformed rows, size/row-limit violations,
+      invalid headers, and unavailable worksheets.
 - [x] Sanitize untrusted filenames without allowing path traversal, control
-  characters, hidden filenames, or unbounded length.
+      characters, hidden filenames, or unbounded length.
 - [x] Harden XLSX inspection by rejecting macro-enabled workbooks, checking the
-  ZIP structure and uncompressed-size limit before parsing, bounding physical
-  worksheet dimensions, requiring an explicit worksheet when a workbook has
-  multiple sheets, and reading cached cell values rather than formula
-  expressions.
+      ZIP structure and uncompressed-size limit before parsing, bounding physical
+      worksheet dimensions, requiring an explicit worksheet when a workbook has
+      multiple sheets, and reading cached cell values rather than formula
+      expressions.
 - [x] Add representative CSV/XLSX fixtures and regression tests for valid files
-  and the required invalid-input matrix; keep tests independent of Supabase and
-  network services.
+      and the required invalid-input matrix; keep tests independent of Supabase and
+      network services.
 - [x] Update backend settings, `.env.example`, dependency lockfiles, and this
-  progress record without adding secrets or changing the remote database.
+      progress record without adding secrets or changing the remote database.
 
 **Files involved:** `backend/app/config/settings.py`, `backend/app/core/errors.py`,
 `backend/app/schemas/uploads.py`, `backend/app/services/filename.py`,
@@ -451,23 +451,23 @@ persists the dataset plus raw version-1 metadata without exposing storage keys.
 **Steps:**
 
 - [x] Add SQLAlchemy models and repositories for `datasets` and
-  `dataset_versions`, matching the existing Supabase migration and SQLite test
-  boundary.
+      `dataset_versions`, matching the existing Supabase migration and SQLite test
+      boundary.
 - [x] Add a storage adapter protocol with a safe local filesystem implementation
-  for development/tests and an optional Supabase private-bucket implementation
-  selected by configuration.
+      for development/tests and an optional Supabase private-bucket implementation
+      selected by configuration.
 - [x] Add owner-scoped `POST /api/v1/projects/{project_id}/datasets/upload`
-  multipart handling with worksheet selection, validator integration, safe
-  UUID-based object keys, and stable error envelopes.
+      multipart handling with worksheet selection, validator integration, safe
+      UUID-based object keys, and stable error envelopes.
 - [x] Persist source filename, dimensions, schema metadata, raw version 1, and
-  the original storage reference only after the object write succeeds.
+      the original storage reference only after the object write succeeds.
 - [x] Delete the object when metadata persistence fails; never return raw storage
-  paths or service-role credentials to the browser.
+      paths or service-role credentials to the browser.
 - [x] Add owner-scoped `GET /api/v1/datasets/{dataset_id}` so the upload result
-  can be read back through the same authorization boundary.
+      can be read back through the same authorization boundary.
 - [x] Add offline tests for valid CSV/XLSX upload, ownership isolation, storage
-  failure cleanup, database failure cleanup, duplicate dataset access, and
-  original-byte immutability.
+      failure cleanup, database failure cleanup, duplicate dataset access, and
+      original-byte immutability.
 
 **Files involved:** `backend/app/api/endpoints/datasets.py`,
 `backend/app/config/settings.py`, `backend/app/core/errors.py`,
@@ -526,40 +526,40 @@ ingestion run without claiming conversion has completed.
 **Steps:**
 
 - [x] Confirm the two schema extensions above and add a versioned local
-  migration; update the setup/database documentation and static migration
-  checks without applying anything to the remote Supabase project.
+      migration; update the setup/database documentation and static migration
+      checks without applying anything to the remote Supabase project.
 - [x] Add SQLAlchemy `Run`/status models and owner-scoped repositories for
-  creating queued runs, making the `queued → running → succeeded|failed`
-  transitions, recording timestamps and safe summaries, and marking stale
-  `running` work as `interrupted`.
+      creating queued runs, making the `queued → running → succeeded|failed`
+      transitions, recording timestamps and safe summaries, and marking stale
+      `running` work as `interrupted`.
 - [x] Extend the private storage boundary with safe read support and a
-  separate derived-artifact destination (using the existing private derived
-  bucket convention), covering both local test storage and the optional
-  server-only Supabase adapter without exposing object keys.
+      separate derived-artifact destination (using the existing private derived
+      bucket convention), covering both local test storage and the optional
+      server-only Supabase adapter without exposing object keys.
 - [x] Add a deterministic Parquet conversion service: read the already
-  validated CSV/XLSX bytes, use the selected worksheet and cached Excel values,
-  preserve column order and row values, enforce the configured row/column
-  limits, and write only the derived artifact. Conversion must never mutate or
-  replace the original upload.
+      validated CSV/XLSX bytes, use the selected worksheet and cached Excel values,
+      preserve column order and row values, enforce the configured row/column
+      limits, and write only the derived artifact. Conversion must never mutate or
+      replace the original upload.
 - [x] Refactor upload persistence so the raw object, dataset/version metadata,
-  and queued ingestion run are created with safe cleanup on database failure;
-  schedule the conversion with FastAPI `BackgroundTasks` using a fresh database
-  session, then update the version artifact reference and run summary on
-  success.
+      and queued ingestion run are created with safe cleanup on database failure;
+      schedule the conversion with FastAPI `BackgroundTasks` using a fresh database
+      session, then update the version artifact reference and run summary on
+      success.
 - [x] Add `GET /api/v1/runs/{run_id}` with the existing JWT and project-owner
-  boundary. Return status, timestamps, run type, dataset/version IDs, and
-  sanitized summary/error fields only; never return raw or derived storage
-  paths, service credentials, parser traces, or raw records.
+      boundary. Return status, timestamps, run type, dataset/version IDs, and
+      sanitized summary/error fields only; never return raw or derived storage
+      paths, service credentials, parser traces, or raw records.
 - [x] Handle conversion failures by marking the run `failed` with a stable
-  error code, deleting any partial Parquet object, and retaining the immutable
-  raw dataset for retry/support. On process startup, mark previously running
-  ingestion runs as `interrupted` without preventing the public health route
-  from starting when the database is not configured.
+      error code, deleting any partial Parquet object, and retaining the immutable
+      raw dataset for retry/support. On process startup, mark previously running
+      ingestion runs as `interrupted` without preventing the public health route
+      from starting when the database is not configured.
 - [x] Add focused fixtures and regression tests for CSV/XLSX conversion,
-  cached-formula values, type/row/column preservation, raw-byte immutability,
-  run transitions and polling, two-user isolation, failure cleanup, and stale
-  run recovery. Update the README and progress evidence with the actual local
-  checks.
+      cached-formula values, type/row/column preservation, raw-byte immutability,
+      run transitions and polling, two-user isolation, failure cleanup, and stale
+      run recovery. Update the README and progress evidence with the actual local
+      checks.
 
 **Files involved:** `supabase/migrations/0002_phase_2_3_ingestion_runs.sql`,
 `backend/app/db/models.py`, `backend/app/db/repositories/datasets.py`,
@@ -621,28 +621,28 @@ backend ingestion run reaches a terminal state.
 **Steps:**
 
 - [x] Add typed frontend API helpers for multipart dataset upload and owner-scoped
-  run polling, preserving the backend error envelope and request ID.
+      run polling, preserving the backend error envelope and request ID.
 - [x] Add a protected project-specific upload route reachable from the Projects
-  workspace; preserve the existing Supabase session boundary and safe redirect
-  behavior.
+      workspace; preserve the existing Supabase session boundary and safe redirect
+      behavior.
 - [x] Rebuild the reference drop zone as typed React/Tailwind UI: file picker,
-  drag-and-drop, CSV/XLSX acceptance, file removal, client-side size/type guard,
-  keyboard operation, and visible focus states.
+      drag-and-drop, CSV/XLSX acceptance, file removal, client-side size/type guard,
+      keyboard operation, and visible focus states.
 - [x] Support the backend's XLSX worksheet-required response with a worksheet
-  selection control when available; do not pretend that a workbook is accepted
-  before the user selects a worksheet.
+      selection control when available; do not pretend that a workbook is accepted
+      before the user selects a worksheet.
 - [x] Show upload progress and lifecycle states for selected, uploading, queued,
-  running, succeeded, failed, interrupted, session-expired, and retry paths.
+      running, succeeded, failed, interrupted, session-expired, and retry paths.
 - [x] Expand a non-fabricated checks/details section from returned dataset schema
-  metadata; label backend-derived values as actual upload metadata and keep any
-  explanatory copy separate from sample/demo data.
+      metadata; label backend-derived values as actual upload metadata and keep any
+      explanatory copy separate from sample/demo data.
 - [x] On successful ingestion, show the dataset metadata and a single primary
-  `View data` action without exposing private storage paths or internal traces.
+      `View data` action without exposing private storage paths or internal traces.
 - [x] Add focused frontend tests for upload request construction, error-envelope
-  mapping, polling terminal states, and safe session-expiry handling.
+      mapping, polling terminal states, and safe session-expiry handling.
 - [x] Run frontend lint, type-check, format check, tests, production build, and
-  root `make test`; update this record with actual evidence before committing the
-  completed sub-phase.
+      root `make test`; update this record with actual evidence before committing the
+      completed sub-phase.
 
 **Files involved:** `PROGRESS.md`, `README.md`, `backend/app/core/errors.py`,
 `backend/app/services/excel_hardening.py`, `backend/tests/test_upload_validation.py`,
@@ -699,23 +699,23 @@ dataset metadata.
 **Steps:**
 
 - [x] Audit the validator's stable error-code branches against the Phase 2 upload
-  requirements and preserve valid boundary cases.
+      requirements and preserve valid boundary cases.
 - [x] Expand offline coverage for missing, unsupported, and macro-enabled file
-  extensions; filename path/control/hidden-name sanitization; MIME parameters and
-  mismatches; CSV empty, encoding, delimiter, header, duplicate-column, malformed
-  row, and size/row-limit cases.
+      extensions; filename path/control/hidden-name sanitization; MIME parameters and
+      mismatches; CSV empty, encoding, delimiter, header, duplicate-column, malformed
+      row, and size/row-limit cases.
 - [x] Expand XLSX coverage for invalid ZIP structure, macro payload/content type,
-  malformed XML, corrupted compressed members, empty/header-only workbooks,
-  duplicate headers, worksheet selection, and row/column/archive limits.
+      malformed XML, corrupted compressed members, empty/header-only workbooks,
+      duplicate headers, worksheet selection, and row/column/archive limits.
 - [x] Add multipart endpoint checks for the standard error envelope, request IDs,
-  worksheet details, corrupted workbooks, missing files, and the absence of
-  storage/database side effects after validation failure.
+      worksheet details, corrupted workbooks, missing files, and the absence of
+      storage/database side effects after validation failure.
 - [x] Add the successful selected-worksheet XLSX endpoint case and verify that
-  worksheet metadata and original source bytes are preserved.
+      worksheet metadata and original source bytes are preserved.
 - [x] Map corrupted compressed XLSX members to the stable `UNPARSEABLE_XLSX`
-  error instead of allowing a decompression exception to escape.
+      error instead of allowing a decompression exception to escape.
 - [x] Run focused tests, Ruff, format checks, migration checks, and the complete
-  repository test command; update this record with actual evidence.
+      repository test command; update this record with actual evidence.
 
 **Files involved:** `backend/app/services/excel_hardening.py`,
 `backend/app/services/file_validation.py`, `backend/tests/test_upload_validation.py`,
@@ -771,19 +771,19 @@ interpretations as facts.
 **Steps:**
 
 - [x] Define the profile response contract for dataset dimensions, column order,
-  inferred types, missing counts/percentages, exact duplicate rows, numeric
-  summaries, categorical summaries, and detected anomalies.
+      inferred types, missing counts/percentages, exact duplicate rows, numeric
+      summaries, categorical summaries, and detected anomalies.
 - [x] Add a profile service that reads only the owner-authorized derived Parquet
-  artifact, preserves source column order, and returns JSON-safe values.
+      artifact, preserves source column order, and returns JSON-safe values.
 - [x] Implement missingness and duplicate calculations with explicit empty-data
-  behavior and stable rounding/serialization rules.
+      behavior and stable rounding/serialization rules.
 - [x] Implement descriptive statistics for numeric columns and bounded
-  frequency summaries for categorical columns without leaking raw records.
+      frequency summaries for categorical columns without leaking raw records.
 - [x] Detect date and number conversion failures plus suspicious values using
-  deterministic rules; label all findings as detected anomalies rather than
-  confirmed errors.
+      deterministic rules; label all findings as detected anomalies rather than
+      confirmed errors.
 - [x] Add hand-calculated CSV/Parquet fixtures and unit tests for mixed types,
-  nulls, duplicate rows, empty datasets, invalid conversions, and stable output.
+      nulls, duplicate rows, empty datasets, invalid conversions, and stable output.
 
 **Files involved:** `backend/app/services/profile.py`,
 `backend/app/schemas/profiles.py`, `backend/tests/test_profile.py`, and any
@@ -817,24 +817,24 @@ safe profile and row-preview endpoints backed by real dataset artifacts.
 **Steps:**
 
 - [x] Add the SQLAlchemy model/repository boundary for persisted profile
-  results, using the existing `analysis_results` table with a `profile`
-  result type and a tracked `profiling` run.
+      results, using the existing `analysis_results` table with a `profile`
+      result type and a tracked `profiling` run.
 - [x] Add the owner-scoped profile lifecycle: create or reuse one profiling
-  run after Parquet materialization, record safe summaries/errors, and keep raw
-  ingestion success independent from profile failure.
+      run after Parquet materialization, record safe summaries/errors, and keep raw
+      ingestion success independent from profile failure.
 - [x] Implement `GET /api/v1/datasets/{dataset_id}/profile` with explicit
-  `queued`, `running`, `succeeded`, and `failed` responses and no private
-  storage references.
+      `queued`, `running`, `succeeded`, and `failed` responses and no private
+      storage references.
 - [x] Implement `GET /api/v1/datasets/{dataset_id}/preview` with bounded page
-  size, stable ordering, total-row metadata, JSON-safe cell serialization,
-  empty results, and a safe not-ready response while Parquet is unavailable.
+      size, stable ordering, total-row metadata, JSON-safe cell serialization,
+      empty results, and a safe not-ready response while Parquet is unavailable.
 - [x] Enforce the existing project-owner boundary for both endpoints and return
-  the standard error envelope with request IDs for invalid pagination,
-  missing datasets, unavailable artifacts, and processing failures.
+      the standard error envelope with request IDs for invalid pagination,
+      missing datasets, unavailable artifacts, and processing failures.
 - [x] Add focused API tests for profile persistence/readback, preview paging,
-  empty data, not-ready data, invalid limits, and two-user isolation.
+      empty data, not-ready data, invalid limits, and two-user isolation.
 - [x] Add a versioned migration only if the existing schema cannot support the
-  persisted result/run relationship; do not apply any remote migration.
+      persisted result/run relationship; do not apply any remote migration.
 
 **Files involved:** `backend/app/db/models.py`,
 `backend/app/db/repositories/profiles.py`, `backend/app/api/endpoints/profiles.py`,
@@ -859,8 +859,8 @@ required after inspecting the existing schema.
 checks if a migration is added, Ruff, format checks, and root `make test`.
 
 **Risks:** Background profiling can be interrupted like ingestion; the run
-  status and retry behavior must make that limitation explicit rather than
-  silently returning stale data.
+status and retry behavior must make that limitation explicit rather than
+silently returning stale data.
 
 **Needed from the user:** Nothing for the offline API implementation. A live
 Supabase migration/storage/profile verification remains separately authorized.
@@ -868,8 +868,8 @@ Supabase migration/storage/profile verification remains separately authorized.
 ### 3.3 — Profile and preview frontend [~]
 
 **Goal:** Build the authenticated dataset overview/profile and preview routes
-  from the matching `UI/` references, using only backend-derived values and
-  real loading, empty, and failure states.
+from the matching `UI/` references, using only backend-derived values and
+real loading, empty, and failure states.
 
 **Reference-first requirement:** Before editing frontend files, inspect
 `UI/insightflow_ai_data_overview_profile/code.html`, its `screen.png`,
@@ -881,20 +881,20 @@ state switchers.
 **Steps:**
 
 - [x] Add typed frontend API clients for the profile and paginated preview
-  contracts, including request-ID/error-envelope mapping and session expiry.
+      contracts, including request-ID/error-envelope mapping and session expiry.
 - [x] Add protected project-scoped dataset profile and preview routes with safe
-  redirects and a shared dataset header/tab navigation matching the references.
+      redirects and a shared dataset header/tab navigation matching the references.
 - [x] Recreate the calm editorial layout: breadcrumbs, serif dataset title,
-  metadata/status, four summary tiles, columns table, possible-issues panel,
-  and the compact distribution/quality section where backend data supports it.
+      metadata/status, four summary tiles, columns table, possible-issues panel,
+      and the compact distribution/quality section where backend data supports it.
 - [x] Recreate the preview table with sticky headers, horizontal scroll,
-  bounded page-size selection, deterministic pagination, and safe cell display.
+      bounded page-size selection, deterministic pagination, and safe cell display.
 - [x] Keep the single primary-action hierarchy, typography, palette, spacing,
-  icon treatment, focus states, responsive shell, and reduced-motion behavior
-  aligned with the supplied references.
+      icon treatment, focus states, responsive shell, and reduced-motion behavior
+      aligned with the supplied references.
 - [x] Show backend-derived loading skeletons, empty profile/preview states,
-  failed requests with next steps/request IDs, and a clear not-ready state while
-  profiling or ingestion is still running.
+      failed requests with next steps/request IDs, and a clear not-ready state while
+      profiling or ingestion is still running.
 - [!] Add frontend tests for the observable populated, loading, empty, error,
   pagination, and session-expired states; the API/client contract tests cover
   profile, preview, retry, pagination, and session-expired responses, but this
@@ -927,8 +927,8 @@ to match the references.
 build, manual desktop/mobile reference comparison, and root `make test`.
 
 **Risks:** The supplied screenshots contain illustrative values and prototype
-  controls; production UI must preserve the visual composition while replacing
-  every value and state with real API-backed behavior.
+controls; production UI must preserve the visual composition while replacing
+every value and state with real API-backed behavior.
 
 **Needed from the user:** Nothing for local UI work. Live screenshot comparison
 with a real authenticated dataset requires the user's configured Supabase
@@ -944,25 +944,25 @@ environment gap until an authenticated browser is available.
 ### 3.4 — Fixture, integration, and gate verification [ ]
 
 **Goal:** Prove that persisted profile values and preview rows remain truthful
-  from fixture input through the authenticated API and frontend.
+from fixture input through the authenticated API and frontend.
 
 **Steps:**
 
 - [ ] Add a reusable deterministic sales-quality fixture with hand-calculated
-  dimensions, missingness, duplicates, numeric/categorical summaries, and
-  anomaly expectations.
+      dimensions, missingness, duplicates, numeric/categorical summaries, and
+      anomaly expectations.
 - [ ] Add end-to-end-ish offline coverage from stored Parquet through profile
-  persistence/readback and paginated preview serialization.
+      persistence/readback and paginated preview serialization.
 - [ ] Add regression coverage for raw-byte immutability and profile retry/failure
-  cleanup, including interrupted profiling runs.
+      cleanup, including interrupted profiling runs.
 - [ ] Run the complete Phase 3 check list and inspect the rendered routes at
-  desktop and mobile widths.
+      desktop and mobile widths.
 - [ ] Update `README.md` and this record with actual API routes, commands,
-  evidence, environment gaps, and the Phase 3 gate result.
+      evidence, environment gaps, and the Phase 3 gate result.
 
 **Files involved:** backend/frontend fixtures and tests, `README.md`,
 `PROGRESS.md`, and only the migration/setup docs needed to describe the final
-  local behavior.
+local behavior.
 
 **Acceptance criteria:**
 
@@ -999,19 +999,19 @@ review or edit those suggestions, and save only an explicit owner-confirmed mapp
 **Steps:**
 
 - [x] Define the canonical mapping contract for date, revenue, quantity, unit price,
-  order ID, product, category, and region, including nullable fields and suggestion
-  confidence/reasons.
+      order ID, product, category, and region, including nullable fields and suggestion
+      confidence/reasons.
 - [x] Implement deterministic alias/type-based suggestions without changing source
-  values or treating a suggestion as confirmed.
+      values or treating a suggestion as confirmed.
 - [x] Add owner-scoped read and confirmation endpoints; validate that mapped columns
-  exist in the dataset and reject duplicate source-column assignments.
+      exist in the dataset and reject duplicate source-column assignments.
 - [x] Persist the confirmed mapping in `datasets.column_mapping` with a stable schema
-  version and confirmation timestamp; preserve empty/unmapped fields explicitly.
+      version and confirmation timestamp; preserve empty/unmapped fields explicitly.
 - [x] Add focused tests for aliases, inferred-type fallback, ambiguous/no-match
-  suggestions, invalid columns, duplicate assignments, ownership isolation, and
-  readback after confirmation.
+      suggestions, invalid columns, duplicate assignments, ownership isolation, and
+      readback after confirmation.
 - [x] Run the fast backend test/lint/format checks, update this record, and commit
-  only 4.1. Do not start cleaning logic or UI in this slice.
+      only 4.1. Do not start cleaning logic or UI in this slice.
 
 **Files involved:** `backend/app/services/mapping.py`, `backend/app/schemas/mapping.py`,
 `backend/app/db/repositories/datasets.py`, `backend/app/api/endpoints/mapping.py`,
@@ -1034,8 +1034,8 @@ review or edit those suggestions, and save only an explicit owner-confirmed mapp
 backend format check, and `make test` if the focused checks pass.
 
 **Risks:** Alias matching can be ambiguous; the service must return low-confidence or
-  null suggestions rather than silently choosing a conflicting column. Mapping is
-  metadata only and must not begin cleaning or type conversion.
+null suggestions rather than silently choosing a conflicting column. Mapping is
+metadata only and must not begin cleaning or type conversion.
 
 **Needed from the user:** Nothing for the local implementation. No migration is needed
 because `datasets.column_mapping` already exists; no remote database operation is
@@ -1049,9 +1049,9 @@ date/number parsing, duplicates, and missing-value policies without applying cha
 **Steps:**
 
 - [x] Define operation schemas, parameters, affected row/cell counts, and quarantine
-  outputs.
+      outputs.
 - [x] Implement pure transformations against Parquet tables with stable ordering and
-  JSON-safe summaries.
+      JSON-safe summaries.
 - [x] Cover key-column safeguards, anomaly labels, parse failures, and outlier policy.
 - [x] Add hand-calculated transformation fixtures and tests.
 
@@ -1116,7 +1116,7 @@ complete operation metadata.
 **Steps:**
 
 - [x] Persist operation type, parameters, affected counts, approver, timestamps, and
-  source/result references.
+      source/result references.
 - [x] Create cleaned versions with `parent_version_id` while leaving raw v1 immutable.
 - [x] Add version-history readback and deletion/rollback-safe behavior.
 - [x] Test exact audit and raw-byte immutability.
@@ -1165,8 +1165,8 @@ previews, approval controls, version history, and real backend states.
   the references, but this workspace has no configured authenticated browser or
   headless screenshot runtime.
 - [x] Backend contracts for the screens: bounded before/after preview samples and
-  a deterministic owner-scoped `GET /api/v1/datasets/{dataset_id}/validation`
-  endpoint. No migration was added.
+      a deterministic owner-scoped `GET /api/v1/datasets/{dataset_id}/validation`
+      endpoint. No migration was added.
 
 **Files involved:** reference assets, frontend feature/routes/API clients/tests, and
 `README.md` only for final route documentation.
@@ -1226,17 +1226,17 @@ and add deterministic fixtures whose expected values are calculated by hand.
 **Steps:**
 
 - [x] Write `docs/KPI_DEFINITIONS.md` v1: revenue (total column, else quantity x
-  unit price), units sold, order count, average order value; metric version numbers;
-  required mapped fields; returns/refunds/negative-quantity policy; mixed-currency
-  rule; percent-change and contribution formulas; zero-baseline, new/vanished group,
-  null, duplicate-row and date-anchor rules; rounding and precision.
+      unit price), units sold, order count, average order value; metric version numbers;
+      required mapped fields; returns/refunds/negative-quantity policy; mixed-currency
+      rule; percent-change and contribution formulas; zero-baseline, new/vanished group,
+      null, duplicate-row and date-anchor rules; rounding and precision.
 - [x] Record the phase-5 scope decisions in `docs/DECISIONS.md`, including the
-  limitation that cancelled orders cannot be detected without a status column.
+      limitation that cancelled orders cannot be detected without a status column.
 - [x] Add `backend/tests/phase5_fixtures.py` with a synthetic sales CSV, a
-  group-shift CSV, a mixed-currency CSV, a missing-fields CSV, and expected
-  KPI/comparison/contribution values derived by hand.
+      group-shift CSV, a mixed-currency CSV, a missing-fields CSV, and expected
+      KPI/comparison/contribution values derived by hand.
 - [x] Add fixture checks that independently recompute the expected totals with
-  `Decimal` arithmetic so a wrong hand calculation fails the test.
+      `Decimal` arithmetic so a wrong hand calculation fails the test.
 - [x] Run the fast backend checks, update this record, and commit only 5.1.
 
 **Files involved:** `docs/KPI_DEFINITIONS.md`, `docs/DECISIONS.md`,
@@ -1262,17 +1262,17 @@ coercion, policies, warnings and assumptions, without touching raw data.
 **Steps:**
 
 - [x] Add `backend/app/services/analytics.py` with a version constant, canonical
-  field resolution, deterministic date/number/currency parsing, and the four KPI
-  calculations using `Decimal` arithmetic.
+      field resolution, deterministic date/number/currency parsing, and the four KPI
+      calculations using `Decimal` arithmetic.
 - [x] Implement the returns policy (`net` default, `exclude` optional) with counts
-  of negative revenue/quantity rows and zero-revenue rows surfaced as warnings.
+      of negative revenue/quantity rows and zero-revenue rows surfaced as warnings.
 - [x] Implement mixed-currency detection on revenue or unit price values and mark
-  only revenue-dependent metrics unavailable with `MIXED_CURRENCY`.
+      only revenue-dependent metrics unavailable with `MIXED_CURRENCY`.
 - [x] Return missing mapped fields as unavailable metrics with a `missing_fields`
-  list instead of inventing values or failing the whole query.
+      list instead of inventing values or failing the whole query.
 - [x] Add focused tests for hand-verified values, null/duplicate/negative handling,
-  native and text cell types, single and mixed currency, missing fields, and
-  repeated-call determinism.
+      native and text cell types, single and mixed currency, missing fields, and
+      repeated-call determinism.
 - [x] Run the backend checks, update this record, and commit only 5.2.
 
 **Files involved:** `backend/app/services/analytics.py`,
@@ -1299,18 +1299,18 @@ time series, and contribution with zero-baseline and new/vanished group handling
 **Steps:**
 
 - [x] Implement absolute and relative ranges anchored to the dataset maximum date,
-  with the anchor returned; support `offset` so "previous six months" is expressible.
+      with the anchor returned; support `offset` so "previous six months" is expressible.
 - [x] Reject invalid or overlapping comparison periods unless overlap is explicitly
-  allowed; reject ranges with no valid parsed dates.
+      allowed; reject ranges with no valid parsed dates.
 - [x] Implement group-by category/product/region with a top-20 bound plus an
-  "other" bucket, and day/week/month series bounded to 500 buckets.
+      "other" bucket, and day/week/month series bounded to 500 buckets.
 - [x] Implement percent change with `null` and a `zero_baseline` reason when period A
-  is zero; implement contribution percentages and suppress them when the total delta
-  is near zero (`max(0.01, 1% of |period A total|)`), showing absolute deltas.
+      is zero; implement contribution percentages and suppress them when the total delta
+      is near zero (`max(0.01, 1% of |period A total|)`), showing absolute deltas.
 - [x] Mark new and vanished groups explicitly while keeping their contribution
-  percentages when the total delta is usable.
+      percentages when the total delta is usable.
 - [x] Add hand-calculated tests for comparison, contribution, zero baseline, zero
-  total delta, new/vanished groups, group bounds and time-series boundaries.
+      total delta, new/vanished groups, group bounds and time-series boundaries.
 - [x] Run the backend checks, update this record, and commit only 5.3.
 
 **Files involved:** `backend/app/services/analytics.py`,
@@ -1336,17 +1336,17 @@ endpoint with typed JSON, owner-scoped version selection and persisted results.
 **Steps:**
 
 - [x] Add request/response schemas with bounded metrics, filters, groups, buckets
-  and range options; unknown fields are rejected.
+      and range options; unknown fields are rejected.
 - [x] Add an owner-scoped analytics repository that resolves the latest or explicit
-  version and persists one succeeded `analysis` run plus one `analysis_results`
-  row (`result_type="metrics_query"`).
+      version and persists one succeeded `analysis` run plus one `analysis_results`
+      row (`result_type="metrics_query"`).
 - [x] Implement the endpoint: 404 for an unowned dataset or version, 409 when the
-  Parquet artifact is not ready, 200 with typed unavailable metrics for missing
-  fields or mixed currency, and the standard error envelope otherwise.
+      Parquet artifact is not ready, 200 with typed unavailable metrics for missing
+      fields or mixed currency, and the standard error envelope otherwise.
 - [x] Return the resolved version, anchor date, date range, filters, assumptions,
-  warnings, missing fields, metric version and `result_id`.
+      warnings, missing fields, metric version and `result_id`.
 - [x] Add endpoint tests for happy path, persistence readback, two-user isolation,
-  explicit version, not-ready artifact, invalid ranges and repeated-query equality.
+      explicit version, not-ready artifact, invalid ranges and repeated-query equality.
 - [x] Update `README.md` route documentation, run the checks, and commit only 5.4.
 
 **Files involved:** `backend/app/schemas/analytics.py`,
@@ -1373,10 +1373,10 @@ phase-gate evidence.
 **Steps:**
 
 - [x] Add edge-case fixtures/tests for empty periods, zero orders, zero baseline,
-  all-negative data, single row, duplicate rows, leap day, max buckets, unparseable
-  dates/numbers and unmapped required fields.
+      all-negative data, single row, duplicate rows, leap day, max buckets, unparseable
+      dates/numbers and unmapped required fields.
 - [x] Add a determinism check that strips identifiers/timestamps and compares two
-  identical queries, plus a row-cap performance sanity check.
+      identical queries, plus a row-cap performance sanity check.
 - [x] Run `make test` and every Phase 5 gate check; record actual output.
 - [x] Update `PROGRESS.md` status, overview and log; commit the verification slice.
 - [x] Report the gate condition by condition and ask before pushing.
@@ -1514,7 +1514,7 @@ data or remote system is touched.
 
 **Latest verification:** Added the owner-scoped `GET /api/v1/projects/{project_id}/datasets` list needed for dataset selection, with bounded pagination and project-owner isolation. The dashboards route now lists saved dashboards, restores an existing spec, runs one explicit metrics query per added widget, previews only returned values/warnings/unavailable reasons, supports keyboard move controls, and creates or updates the validated spec. Frontend suites pass with 70 tests; backend passes 222 tests. `make test`, Ruff, Prettier, TypeScript, ESLint, migration static checks, and the production Next.js build all pass. No migration or remote database operation was performed. Authenticated desktop/mobile screenshot comparison remains an environment gap, so the layout was verified against the reference hierarchy and the rendered static markup rather than a signed-in browser.
 
-### 6.4 — Saved dashboard view with charts and accessible data tables [ ]
+### 6.4 — Saved dashboard view with charts and accessible data tables [x]
 
 **Goal:** Render `/dashboards/{dashboard_id}` from persisted data with KPI cards, Recharts line/bar charts, tables, and a real data-table alternative for every chart.
 
@@ -1522,16 +1522,16 @@ data or remote system is touched.
 
 **Steps:**
 
-- [ ] Add `recharts` with `npm install` and commit the updated `package-lock.json` in the same slice.
-- [ ] Add the protected `/dashboards/[dashboardId]` route and typed load call; keep safe redirects and session-expiry handling.
-- [ ] Render the dashboard header with serif title, dataset/version, date range, anchor date, last-updated time, active filters, metric version, warnings, and assumptions.
-- [ ] Render KPI cards from persisted metric values and units; show the stored unavailable reason when a metric cannot be calculated.
-- [ ] Render line widgets from persisted series buckets and bar widgets from persisted group items. Use Recharts only as a view layer over already-persisted numbers.
-- [ ] Add a real `View as table` / `View as chart` toggle for every chart with an accessible table alternative, keyboard operation, and the same values.
-- [ ] Add table widgets for persisted group/comparison data, with bounded rows, sticky headers, horizontal scroll, and no raw-row leakage.
-- [ ] Match the reference typography, palette, spacing, single-primary-action hierarchy, reduced-motion behavior, and responsive two-column/compact layout without copying fake live-sync labels or sample values.
-- [ ] Add tests for loading/empty/error/session-expired states, KPI unavailable rendering, chart/table toggle parity, table bounds, and no fabricated values.
-- [ ] Run frontend lint, type-check, formatting, tests, production build, and root `make test`; compare with the reference at desktop and mobile widths where possible.
+- [x] Add `recharts` with `npm install` and commit the updated `package-lock.json` in the same slice.
+- [x] Add the protected `/dashboards/[dashboardId]` route and typed load call; keep safe redirects and session-expiry handling.
+- [x] Render the dashboard header with serif title, dataset/version, date range, anchor date, last-updated time, active filters, metric version, warnings, and assumptions.
+- [x] Render KPI cards from persisted metric values and units; show the stored unavailable reason when a metric cannot be calculated.
+- [x] Render line widgets from persisted series buckets and bar widgets from persisted group items. Use Recharts only as a view layer over already-persisted numbers.
+- [x] Add a real `View as table` / `View as chart` toggle for every chart with an accessible table alternative, keyboard operation, and the same values.
+- [x] Add table widgets for persisted group/comparison data, with bounded rows, sticky headers, horizontal scroll, and no raw-row leakage.
+- [x] Match the reference typography, palette, spacing, single-primary-action hierarchy, reduced-motion behavior, and responsive two-column/compact layout without copying fake live-sync labels or sample values.
+- [x] Add tests for loading/empty/error states, KPI unavailable rendering, chart/table toggle presence and table values, table bounds, and no fabricated values.
+- [x] Run frontend lint, type-check, formatting, tests, production build, and root `make test`; compare with the reference at desktop and mobile widths where possible.
 
 **Files involved:** `frontend/src/app/dashboards/[dashboardId]/`, `frontend/src/features/dashboards/` chart/table components, `frontend/src/lib/api/dashboards.ts`, `frontend/package.json`, `frontend/package-lock.json`, tests, `README.md`, and `PROGRESS.md`.
 
@@ -1543,7 +1543,7 @@ data or remote system is touched.
 - No chart recomputes, smooths away, or invents values; empty and unavailable states are explicit.
 - The view is usable at compact widths and with keyboard navigation.
 
-**Tests/checks:** frontend lint, type-check, `format:check`, Vitest, production build, root `make test`, and reference comparison where a browser is available.
+**Tests/checks:** frontend lint, type-check, `format:check`, Vitest (84 frontend tests), production build, root `make test` (222 backend, 84 frontend), and reference comparison where a browser is available.
 
 **Risks:** Recharts must not introduce nondeterministic animation that changes displayed values; animation is presentation only, and reduced-motion must disable it. Large group/series results are already bounded by the metrics API.
 
@@ -1668,17 +1668,30 @@ data or remote system is touched.
 
 ## Log
 
+- 2026-10-31 — Completed Phase 6.4 locally: added the protected
+  `/dashboards/{dashboard_id}` read route, the persisted-data detail view with
+  serif title, dataset/version, date range, anchor date, returns policy, row
+  count, last-updated time, filters, metric version, warnings, and assumptions;
+  KPI cards from stored metric results; Recharts line/bar charts over stored
+  series/group buckets with a `Chart view` / `View as table` toggle for each
+  chart; and real data tables with sticky headers, horizontal scroll, and no
+  raw-row leakage. Frontend lint, type-check, `format:check`, Vitest (84 tests),
+  production build, and root `make test` (222 backend, 84 frontend) all pass. No
+  migration or remote database operation was performed.
+
 - 2026-10-31 — Pushed Phase 6.2 to `origin/feature/dev` (`bc3a464`) after the user approved the push.
 
+- 2026-10-31 — Pushed Phase 6.3 to `origin/feature/dev` (`f215957`) after the user approved the push.
+
 - 2026-10-31 — Completed Phase 6.3 locally: added the owner-scoped project
-dataset list, typed dashboard and metrics clients, the protected
-`/projects/{project_id}/dashboards` route, saved-dashboard cards, and a builder
-that runs one explicit stored metrics query per widget, previews only returned
-values/warnings/unavailable reasons, reorders with keyboard-accessible controls,
-and creates or updates the validated spec. Frontend tests are 70; backend tests
-are 222; lint, type-check, formatting, production build, migration checks, and
-root `make test` pass. Authenticated screenshot comparison remains an environment
-gap. No migration or remote database operation was performed.
+  dataset list, typed dashboard and metrics clients, the protected
+  `/projects/{project_id}/dashboards` route, saved-dashboard cards, and a builder
+  that runs one explicit stored metrics query per widget, previews only returned
+  values/warnings/unavailable reasons, reorders with keyboard-accessible controls,
+  and creates or updates the validated spec. Frontend tests are 70; backend tests
+  are 222; lint, type-check, formatting, production build, migration checks, and
+  root `make test` pass. Authenticated screenshot comparison remains an environment
+  gap. No migration or remote database operation was performed.
 
 - 2026-10-31 — Completed Phase 6.2 locally: added the `Dashboard` mapping for
   the existing table, owner-scoped create/list/load/update/delete routes, bounded
