@@ -110,3 +110,28 @@ Saving a dashboard stores only the spec. Loading it resolves the same persisted
 result payloads server-side. A reloaded dashboard must therefore show values,
 units, warnings and unavailable reasons identical to the persisted analytics
 output. Recomputation in the browser is forbidden; this is the Phase 6 gate.
+
+## Report contract
+
+`GET /api/v1/dashboards/{dashboard_id}/report` returns a document-style report
+composed from the dashboard's persisted results and the dataset's latest stored
+profile. The response contains:
+
+| Field | Content |
+|---|---|
+| `report_version` | Report schema version (`1.0`) |
+| `report_generated_at` | Server timestamp for the rendered document |
+| `project_id`, `dashboard_id`, `dataset_id` | Ownership-scoped identifiers |
+| `dashboard_title`, `dataset_name` | Stored dashboard and dataset labels |
+| `dataset_versions`, `metric_versions` | Unique stored versions across widgets |
+| `kpis` | Persisted KPI widget values, units, availability, and stored reasons |
+| `quality_notes` | Stored profile row/column/missing/duplicate counts, anomalies, merged metric warnings, and stored assumptions |
+| `findings` | Always `{"status": "pending_phase_8", "findings": []}` in this phase |
+| `limitations` | Static report limitations |
+
+The endpoint never recomputes a KPI, never substitutes a value for an
+unavailable metric, and never generates causal or recommendation text. A missing
+stored profile sets `quality_notes.status` to `unavailable` with a safe reason.
+Missing or foreign dashboards return `DASHBOARD_NOT_FOUND`; an unreadable stored
+spec returns `DASHBOARD_SPEC_INVALID`. Another user learns nothing about the
+dashboard or its data.

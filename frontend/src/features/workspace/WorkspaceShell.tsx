@@ -139,6 +139,9 @@ function WorkspaceNavigation({
     if (section === "dashboards") {
       return encodedProjectId ? `/projects/${encodedProjectId}/dashboards` : null;
     }
+    if (section === "reports") {
+      return encodedProjectId ? `/projects/${encodedProjectId}/reports` : null;
+    }
     return null;
   }
 

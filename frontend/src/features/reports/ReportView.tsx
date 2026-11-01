@@ -1,0 +1,365 @@
+"use client";
+
+import Link from "next/link";
+import React from "react";
+
+import type { Report } from "@/lib/api/reports";
+
+import { summarizeReport, type ReportKpiCard } from "./report-model";
+
+export function ReportView({ report }: { report: Report }) {
+  const summary = summarizeReport(report);
+  const dashboardHref = `/dashboards/${encodeURIComponent(report.dashboard_id)}`;
+
+  return (
+    <div className="flex flex-col gap-8 lg:gap-10">
+      <header className="flex flex-col gap-6 border-b border-[#e3e3dd] pb-8">
+        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-[12px] font-medium uppercase tracking-[0.08em] text-[#4f6356]">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-[#2f5844]"
+              />
+              Dashboard report · v{report.report_version}
+            </div>
+            <h1 className="font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[38px] sm:leading-[46px]">
+              {report.dashboard_title}
+            </h1>
+            <p className="max-w-2xl text-[16px] leading-[26px] text-[#4f6356]">
+              A deterministic summary of {report.dataset_name} built from persisted
+              analysis results and the stored quality profile.
+            </p>
+            <p className="flex flex-wrap items-center gap-2 text-[12px] leading-4 text-[#717973]">
+              <span>Compiled {summary.generatedAtText}</span>
+              <span aria-hidden="true" className="text-[#c1c8c1]">
+                ·
+              </span>
+              <span>Dataset {summary.datasetVersionText}</span>
+              <span aria-hidden="true" className="text-[#c1c8c1]">
+                ·
+              </span>
+              <span>Metric {summary.metricVersionText}</span>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium leading-5 text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+              href={dashboardHref}
+            >
+              <span aria-hidden="true" className="home-icon text-[17px]">
+                dashboard
+              </span>
+              Open dashboard
+            </Link>
+            <button
+              aria-disabled="true"
+              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white opacity-60 shadow-sm"
+              disabled
+              title="Report exports arrive in the next phase."
+              type="button"
+            >
+              <span aria-hidden="true" className="home-icon text-[17px]">
+                ios_share
+              </span>
+              Export report
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section aria-label="Report key indicators" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-[22px] leading-7 text-[#1b1c19]">
+            Key indicators
+          </h2>
+          <span className="rounded bg-[#efeee8] px-2 py-1 text-[12px] text-[#4f6356]">
+            {summary.availableKpiCount} of {summary.kpiCards.length} available
+          </span>
+        </div>
+
+        {summary.kpiCards.length === 0 ? (
+          <p className="rounded-xl border border-[#e3e3dd] bg-white p-6 text-[14px] leading-6 text-[#717973]">
+            This dashboard does not contain KPI widgets. Add one in the dashboard builder
+            to include a persisted summary here.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+            {summary.kpiCards.map((card) => (
+              <ReportKpiSummaryCard card={card} key={`${card.metric}-${card.title}`} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section aria-label="Quality notes" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-[22px] leading-7 text-[#1b1c19]">
+            Quality notes
+          </h2>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[12px] font-medium ${
+              report.quality_notes.status === "available"
+                ? "bg-[#d2e8d8] text-[#2f5844]"
+                : "border border-[#fadcd9] bg-[#fdf0ee] text-[#932a22]"
+            }`}
+          >
+            {summary.qualityStatusText}
+          </span>
+        </div>
+
+        <div className="rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-6">
+          {report.quality_notes.status === "available" ? (
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 text-[12px] sm:grid-cols-4">
+              <QualityDetail
+                label="Rows profiled"
+                value={formatCount(report.quality_notes.row_count)}
+              />
+              <QualityDetail
+                label="Columns profiled"
+                value={formatCount(report.quality_notes.column_count)}
+              />
+              <QualityDetail
+                label="Missing values"
+                value={formatCount(report.quality_notes.missing_value_count)}
+                note={formatPercent(report.quality_notes.missing_value_percent)}
+              />
+              <QualityDetail
+                label="Duplicate rows"
+                value={formatCount(report.quality_notes.duplicate_row_count)}
+              />
+            </dl>
+          ) : (
+            <p className="text-[14px] leading-6 text-[#414943]">
+              {report.quality_notes.reason ??
+                "No stored quality profile was available for this dataset."}
+            </p>
+          )}
+
+          <div className="mt-6 flex flex-col gap-5 border-t border-[#e3e3dd] pt-5">
+            {report.quality_notes.status === "available" ? (
+              <NoteList
+                emptyMessage="No profile anomalies were stored for this dataset."
+                items={report.quality_notes.anomalies.map((anomaly) => ({
+                  code: anomaly.kind,
+                  message: anomaly.column
+                    ? `${anomaly.column}: ${anomaly.message} (${anomaly.count})`
+                    : `${anomaly.message} (${anomaly.count})`,
+                }))}
+                title="Profile anomalies"
+              />
+            ) : null}
+            <NoteList
+              emptyMessage="No metric warnings were stored with these results."
+              items={report.quality_notes.warnings.map((warning) => ({
+                code: warning.code,
+                message: `${warning.message} (${warning.count})`,
+              }))}
+              title="Stored metric warnings"
+            />
+            <NoteList
+              emptyMessage="No assumptions were stored with these results."
+              items={report.quality_notes.assumptions.map((assumption) => ({
+                message: assumption,
+              }))}
+              title="Stored assumptions"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="Findings" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-[22px] leading-7 text-[#1b1c19]">
+            Findings and synthesis
+          </h2>
+          <span className="rounded border border-[#e3e3dd] bg-[#f5f4ee] px-2 py-0.5 text-[12px] font-medium text-[#414943]">
+            Pending Phase 8
+          </span>
+        </div>
+
+        <div className="rounded-xl border border-[#e3e3dd] bg-white p-8 text-center shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-12">
+          <span
+            aria-hidden="true"
+            className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#efeee8] text-[#717973]"
+          >
+            <span className="home-icon text-[24px]">troubleshoot</span>
+          </span>
+          <h3 className="mt-4 font-display text-[22px] leading-7 text-[#1b1c19]">
+            No findings yet
+          </h3>
+          <p className="mx-auto mt-2 max-w-lg text-[14px] leading-6 text-[#414943]">
+            Automated findings and recommendations are not generated in this phase. This
+            report shows persisted metrics and stored quality notes only. The findings
+            workflow arrives in Phase 8.
+          </p>
+        </div>
+      </section>
+
+      <section
+        aria-label="Methodology and limitations"
+        className="rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e3e3dd] pb-4">
+          <div>
+            <h2 className="font-display text-[20px] leading-7 text-[#1b1c19]">
+              Methodology &amp; limitations
+            </h2>
+            <p className="mt-1 text-[12px] leading-4 text-[#717973]">
+              Provenance for this report
+            </p>
+          </div>
+          <span className="text-[12px] font-medium text-[#4f6356]">
+            Report v{report.report_version}
+          </span>
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="flex flex-col gap-3 text-[14px] leading-6 text-[#414943] lg:col-span-7">
+            <p>
+              This report is assembled by FastAPI from persisted dashboard results and the
+              stored dataset profile. It does not recompute metrics, infer causes, or
+              generate recommendations.
+            </p>
+            <p className="text-[#717973]">
+              Dashboard widgets resolve to stored analysis result IDs. If a result is no
+              longer available, the report marks that KPI as unavailable instead of
+              substituting a value.
+            </p>
+            <div className="rounded-lg bg-[#f5f4ee] p-4 text-[12px] leading-5 text-[#414943]">
+              <span className="block font-medium text-[#1b1c19]">Source</span>
+              <span>
+                {report.dataset_name} · Dataset {summary.datasetVersionText} · Metric{" "}
+                {summary.metricVersionText}
+              </span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <h3 className="text-[12px] font-medium uppercase tracking-[0.08em] text-[#717973]">
+              Limitations
+            </h3>
+            {report.limitations.length > 0 ? (
+              <ul className="mt-2 flex list-disc flex-col gap-2 pl-4 text-[13px] leading-5 text-[#414943]">
+                {report.limitations.map((limitation) => (
+                  <li key={limitation}>{limitation}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-[13px] leading-5 text-[#717973]">
+                No additional limitations were recorded for this report.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <p className="rounded-xl border border-[#e3e3dd] bg-white/60 p-4 text-[12px] leading-5 text-[#717973]">
+        Report values are read from persisted analysis results. Reloading this page cannot
+        change the KPI figures, and unavailable values are never replaced.
+      </p>
+    </div>
+  );
+}
+
+function ReportKpiSummaryCard({ card }: { card: ReportKpiCard }) {
+  return (
+    <article className="flex min-h-[160px] flex-col justify-between rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)]">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#717973]">
+            {card.title}
+          </p>
+          <p className="mt-1 text-[12px] text-[#4f6356]">
+            {card.metric} · {card.unit}
+          </p>
+        </div>
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 rounded-full ${
+            card.available ? "bg-[#2f5844]" : "bg-[#ba1a1a]"
+          }`}
+        />
+      </div>
+      <p
+        className={`mt-4 text-[28px] leading-9 tracking-[-0.01em] tabular-nums ${
+          card.available ? "text-[#1b1c19]" : "text-[#932a22]"
+        }`}
+      >
+        {card.valueText}
+      </p>
+      <p className="mt-2 text-[12px] leading-4 text-[#717973]">
+        {card.available
+          ? "Persisted analysis result"
+          : (card.reason ?? "The stored result is unavailable.")}
+      </p>
+    </article>
+  );
+}
+
+function QualityDetail({
+  label,
+  note,
+  value,
+}: {
+  label: string;
+  note?: string | null;
+  value: string;
+}) {
+  return (
+    <div>
+      <dt className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#717973]">
+        {label}
+      </dt>
+      <dd className="mt-1 text-[16px] leading-6 tabular-nums text-[#1b1c19]">{value}</dd>
+      {note ? <p className="text-[11px] text-[#717973]">{note}</p> : null}
+    </div>
+  );
+}
+
+function NoteList({
+  emptyMessage,
+  items,
+  title,
+}: {
+  emptyMessage: string;
+  items: Array<{ code?: string; message: string }>;
+  title: string;
+}) {
+  return (
+    <div>
+      <h3 className="text-[12px] font-medium uppercase tracking-[0.08em] text-[#717973]">
+        {title}
+      </h3>
+      {items.length === 0 ? (
+        <p className="mt-1 text-[13px] leading-5 text-[#717973]">{emptyMessage}</p>
+      ) : (
+        <ul className="mt-2 flex flex-col gap-2">
+          {items.map((item) => (
+            <li
+              className="rounded-lg bg-[#f5f4ee] p-3 text-[12px] leading-5 text-[#414943]"
+              key={`${item.code ?? "note"}-${item.message}`}
+            >
+              {item.code ? (
+                <span className="font-mono text-[11px] text-[#932a22]">{item.code}</span>
+              ) : null}
+              {item.code ? " " : null}
+              {item.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function formatCount(value: number | null): string {
+  if (value === null) return "—";
+  return new Intl.NumberFormat("en-US").format(value);
+}
+
+function formatPercent(value: number | null): string | null {
+  if (value === null) return null;
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value)}%`;
+}

@@ -2,11 +2,11 @@
 
 ## Current focus
 
-- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.4 complete locally; 6.5 next)
-- **Next sub-phase:** 6.5 — Report read endpoint and reports page. The 6.4 commit is pending push approval.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, and 6.4 added the saved dashboard view with Recharts charts and accessible tables. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.5 complete locally; 6.6 next)
+- **Next sub-phase:** 6.6 — Formula-safe exports and short-lived signed URLs. The 6.5 commit is pending push approval.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
-- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path.
+- **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
 
 ## Overview
 
@@ -18,7 +18,7 @@
 | 3     | Profiling and data-quality report                 | [~] Offline gate passes; authenticated screenshot comparison pending      | Complete reference comparison when browser/session access is available     |
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
-| 6     | Dashboards, reports and exports                   | [~] 6.1–6.4 complete locally; 6.5 next                                    | Start 6.5 report read endpoint                                             |
+| 6     | Dashboards, reports and exports                   | [~] 6.1–6.5 complete locally; 6.6 next                                    | Start 6.6 formula-safe exports                                             |
 | 7     | Agent orchestration and natural-language analysis | [ ] Not started                                                           | Start only after Phases 5 and 6 pass                                       |
 | 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
@@ -1549,7 +1549,7 @@ data or remote system is touched.
 
 **Needed from the user:** Nothing for local implementation; authenticated browser access only for screenshot evidence.
 
-### 6.5 — Report read endpoint and reports page [ ]
+### 6.5 — Report read endpoint and reports page [x]
 
 **Goal:** Provide a deterministic, document-style report for a saved dashboard using persisted KPIs, quality notes, limitations, and an explicit empty findings placeholder, then render it at `/projects/{project_id}/reports`.
 
@@ -1557,13 +1557,13 @@ data or remote system is touched.
 
 **Steps:**
 
-- [ ] Add `GET /api/v1/dashboards/{dashboard_id}/report` returning a typed report payload: dashboard/dataset/version metadata, report timestamp, persisted KPI summaries, stored quality-profile notes, filtered warnings/assumptions, and a `findings` list that is explicitly empty with `pending_phase_8` status.
-- [ ] Compose only from persisted results and the stored profile; do not recompute KPIs and do not generate causal or recommendation text.
-- [ ] Enforce dashboard/dataset/project ownership and return the standard envelope for missing dashboards, missing profiles, or unreadable artifacts without exposing paths.
-- [ ] Add the protected project reports route with a saved-dashboard selector (or latest dashboard default), loading/empty/error/session-expired states, and a clear `No findings yet` placeholder.
-- [ ] Render summary KPI cards, methodology/quality notes, limitations, and the findings placeholder in the calm document layout; one primary export action remains disabled until 6.6 exists.
-- [ ] Add backend tests for persisted-value equality, profile note mapping, missing profile, two-user isolation, empty findings, and no fabricated text; add frontend state tests.
-- [ ] Run backend and frontend checks plus root `make test`.
+- [x] Add `GET /api/v1/dashboards/{dashboard_id}/report` returning a typed report payload: dashboard/dataset/version metadata, report timestamp, persisted KPI summaries, stored quality-profile notes, filtered warnings/assumptions, and a `findings` list that is explicitly empty with `pending_phase_8` status.
+- [x] Compose only from persisted results and the stored profile; do not recompute KPIs and do not generate causal or recommendation text.
+- [x] Enforce dashboard/dataset/project ownership and return the standard envelope for missing dashboards, missing profiles, or unreadable artifacts without exposing paths.
+- [x] Add the protected project reports route with a saved-dashboard selector (or latest dashboard default), loading/empty/error/session-expired states, and a clear `No findings yet` placeholder.
+- [x] Render summary KPI cards, methodology/quality notes, limitations, and the findings placeholder in the calm document layout; one primary export action remains disabled until 6.6 exists.
+- [x] Add backend tests for persisted-value equality, profile note mapping, missing profile, two-user isolation, empty findings, and no fabricated text; add frontend state tests.
+- [x] Run backend and frontend checks plus root `make test`.
 
 **Files involved:** `backend/app/api/endpoints/reports.py`, `backend/app/schemas/reports.py`, `backend/app/services/reports.py`, `backend/app/db/repositories/dashboards.py`, `backend/app/main.py`, `backend/tests/test_reports.py`, `frontend/src/app/projects/[projectId]/reports/`, `frontend/src/features/reports/`, `frontend/src/lib/api/reports.ts`, tests, `README.md`, and `PROGRESS.md`.
 
@@ -1575,7 +1575,7 @@ data or remote system is touched.
 - Another user receives 404 for the dashboard/report and learns nothing.
 - The page matches the reference document hierarchy without copying sample insights, confidence scores, or export claims that are not backed by data.
 
-**Tests/checks:** focused backend report tests, frontend lint/type-check/format/tests/build, and root `make test`.
+**Tests/checks:** focused backend report tests (6), frontend lint/type-check/format/tests/build, and root `make test` (228 backend, 91 frontend).
 
 **Risks:** The reference report is AI-synthesized and contains invented findings. None of that content may be copied; the production report is facts plus a labeled placeholder.
 
@@ -1667,6 +1667,24 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-01 — Completed Phase 6.5 locally: added the owner-scoped
+  `GET /api/v1/dashboards/{dashboard_id}/report` endpoint, a strict report
+  schema, and a deterministic report service that composes persisted KPI
+  widgets, stored profile quality notes, merged metric warnings, stored
+  assumptions, versions, and limitations. Findings are an explicit
+  `pending_phase_8` placeholder with an empty list; no KPI is recomputed and no
+  causal or recommendation text is generated. Missing profiles and unreadable
+  profile payloads render as unavailable quality notes; missing or foreign
+  dashboards return `DASHBOARD_NOT_FOUND`, and invalid stored specs return
+  `DASHBOARD_SPEC_INVALID`. Added the protected
+  `/projects/{project_id}/reports` route with a saved-dashboard selector, latest
+  dashboard default, loading/empty/error/session states, the calm document
+  layout, KPI cards, quality sections, methodology/limitations, and the
+  `No findings yet` placeholder. The export action is disabled until 6.6.
+  Focused report tests pass (6); frontend lint, type-check, `format:check`,
+  Vitest (91 tests), production build, and root `make test` (228 backend, 91
+  frontend) all pass. No migration or remote database operation was performed.
 
 - 2026-10-31 — Completed Phase 6.4 locally: added the protected
   `/dashboards/{dashboard_id}` read route, the persisted-data detail view with
