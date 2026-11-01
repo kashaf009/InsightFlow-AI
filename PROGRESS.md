@@ -2,7 +2,7 @@
 
 ## Current focus
 
-- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.3 complete locally; push pending approval)
+- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.3 complete and pushed; CI green)
 - **Next sub-phase:** Phase 7.4 — Context policy, run/event persistence, analysis API and workspace.
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
@@ -19,7 +19,7 @@
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
 | 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1                                                            |
-| 7     | Agent orchestration and natural-language analysis | [~] 7.3 complete locally; push pending approval                             | Push after approval, then build 7.4                                        |
+| 7     | Agent orchestration and natural-language analysis | [~] 7.3 complete and pushed; CI green                                        | Build 7.4                                                                  |
 | 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
@@ -1874,10 +1874,12 @@ lint/format is clean across `backend/app` and `backend/tests`.
 
 ## Log
 
-- 2026-11-01 — Completed Phase 7.3 locally (push pending user approval): added
-  the provider adapter in `backend/app/services/llm.py` and the bounded
-  orchestrator in `backend/app/services/agent.py`, plus 27 offline tests in
-  `backend/tests/test_agent_orchestrator.py`. The adapter targets
+- 2026-11-01 — Completed Phase 7.3 and pushed it to `origin/feature/dev`
+  (`c0076a5`) after the user approved the push; GitHub Actions CI run
+  `41333617021` completed green on every step of the "Backend and frontend
+  quality" job. Work: the provider adapter in `backend/app/services/llm.py`
+  and the bounded orchestrator in `backend/app/services/agent.py`, plus 27
+  offline tests in `backend/tests/test_agent_orchestrator.py`. The adapter targets
   OpenAI-compatible chat completions in JSON mode for `groq`, `euri`, and
   `ollama`; the confirmed default is local `ollama`
   (`http://localhost:11434/v1`, `llama3.1:latest`, no key). The orchestrator
