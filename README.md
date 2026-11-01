@@ -2,7 +2,7 @@
 
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository has
-completed local Phase 6.6: the Next.js frontend, Supabase
+completed local Phase 6.7: the Next.js frontend, Supabase
 JWT/project boundary, hardened CSV/XLSX validation, owner-scoped raw upload
 persistence, private Parquet materialization, tracked ingestion runs,
 owner-scoped run polling, profiling, deterministic cleaning previews,
@@ -226,6 +226,26 @@ Local capability URLs require `EXPORT_SIGNING_SECRET`; set
 request base URL. Live Supabase signed-URL verification remains a separately
 authorized integration check.
 
+### Phase 6 gate
+
+Phase 6.7 closes the dashboard phase with an offline, deterministic gate. The
+test `test_phase6_gate_two_reloads_match_persisted_payload_exactly` creates a
+persisted metrics result, saves a dashboard with KPI, line, bar, and table
+widgets, reloads it twice, and asserts the full response is identical while each
+widget's values, units, warnings, filters, date range, assumptions, versions, and
+unavailable reason equal the stored `analysis_results.payload_json`. The export
+gate asserts CSV formula escaping and that a local signed download stops working
+after its expiry. Additional tests require a valid JWT on every protected
+dashboard, report, and export route and verify two-user isolation.
+
+Accessibility pass: form fields are labelled and error-linked, the export dialog
+traps and restores focus, chart view toggles expose `aria-pressed` and a
+same-value table alternative, data tables have captions and scoped headers, long
+titles wrap, and reduced-motion disables pulse animations. No migration was
+added or applied. An authenticated-browser screenshot comparison and live
+Supabase signed-URL check remain environment-dependent evidence gaps, not
+claimed passes.
+
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value
 changed and JSON-safe values only. The validation endpoint runs five
@@ -325,7 +345,7 @@ preview frontend routes with real loading, empty, not-ready, failure, and
 session-expired states.
 The application will not let an LLM invent metric values or execute arbitrary
 code; those rules are defined in the PRD and guide all later phases. Cleaning
-operations are deterministic, approval-gated, and auditable. Phase 6.6 adds
+operations are deterministic, approval-gated, and auditable. Phase 6 adds
 owner-scoped CSV/HTML export creation, private export objects, and short-lived
 signed downloads without adding a database migration or changing an existing
 API contract.

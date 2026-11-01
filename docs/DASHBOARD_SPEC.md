@@ -111,6 +111,21 @@ result payloads server-side. A reloaded dashboard must therefore show values,
 units, warnings and unavailable reasons identical to the persisted analytics
 output. Recomputation in the browser is forbidden; this is the Phase 6 gate.
 
+The automated gate test
+`test_phase6_gate_two_reloads_match_persisted_payload_exactly` covers this
+contract. It persists a metrics result containing an available metric, an
+unavailable metric with a stored reason, filters, a date range, warnings, and
+assumptions; saves KPI, line, bar, and table widgets from it; reloads twice; and
+asserts the responses are identical and each widget field equals the stored
+`analysis_results.payload_json`. A separate export gate verifies formula-safe
+CSV output and signed-URL expiry. Neither test calls the metrics endpoint to
+recompute anything.
+
+Rendered chart widgets expose a `Chart view` / `View as table` toggle with
+`aria-pressed` state, and the table alternative contains the same persisted
+values. Tables use captions and scoped headers. An unavailable widget renders
+its stored reason instead of a substitute value.
+
 ## Report contract
 
 `GET /api/v1/dashboards/{dashboard_id}/report` returns a document-style report

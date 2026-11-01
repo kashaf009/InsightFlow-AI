@@ -106,10 +106,19 @@ export function ExportDialog({
 
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    const active = document.activeElement;
+    const insideDialog =
+      active instanceof Node && Boolean(dialogRef.current?.contains(active));
+
+    if (!insideDialog) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+    if (event.shiftKey && (active === first || active === dialogRef.current)) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && active === last) {
       event.preventDefault();
       first.focus();
     }
@@ -190,6 +199,7 @@ export function ExportDialog({
         type="button"
       />
       <div
+        aria-describedby="export-dialog-description"
         aria-labelledby="export-dialog-title"
         aria-modal="true"
         className="relative z-10 max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-[#e3e3dd] bg-white p-6 shadow-[0_12px_32px_rgba(20,32,25,0.08)] focus:outline-none sm:p-8"
@@ -209,7 +219,10 @@ export function ExportDialog({
             >
               Export report data
             </h2>
-            <p className="mt-2 text-[13px] leading-5 text-[#414943]">
+            <p
+              className="mt-2 text-[13px] leading-5 text-[#414943]"
+              id="export-dialog-description"
+            >
               Choose a format for {report.dashboard_title}. Exports contain persisted
               values only and are available through a short-lived private link.
             </p>
@@ -382,6 +395,7 @@ export function ExportDialog({
           <div
             aria-live="polite"
             className="mt-4 rounded-lg border border-[#b6ccbd] bg-[#d2e8d8]/40 p-4"
+            role="status"
           >
             <div className="flex items-start gap-3">
               <span
@@ -445,6 +459,7 @@ export function ExportDialog({
             {exportDetail ? "Close" : "Cancel"}
           </button>
           <button
+            aria-busy={isCreating}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#47715b] px-4 py-2 text-[14px] font-semibold leading-5 text-white shadow-sm transition-colors hover:bg-[#2f5844] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
             disabled={createDisabled}
             onClick={() => void handleCreate()}

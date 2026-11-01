@@ -2,10 +2,10 @@
 
 ## Current focus
 
-- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.6 complete; 6.6 pushed; 6.7 next)
-- **Next sub-phase:** 6.7 — Accessibility, security audit and Phase 6 gate.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
-- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
+- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.7 complete and pushed)
+- **Next sub-phase:** Phase 7.1 — Agent plan and tool schemas.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
 
 ## Overview
@@ -18,8 +18,8 @@
 | 3     | Profiling and data-quality report                 | [~] Offline gate passes; authenticated screenshot comparison pending      | Complete reference comparison when browser/session access is available     |
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
-| 6     | Dashboards, reports and exports                   | [~] 6.1–6.6 complete locally; 6.7 next                                    | Start 6.7 accessibility/security gate                                      |
-| 7     | Agent orchestration and natural-language analysis | [ ] Not started                                                           | Start only after Phases 5 and 6 pass                                       |
+| 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1 planning                                                   |
+| 7     | Agent orchestration and natural-language analysis | [ ] Not started                                                           | Plan 7.1 after the Phase 6 push                                            |
 | 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
@@ -1615,18 +1615,31 @@ data or remote system is touched.
 
 **Needed from the user:** A local signing secret only if they want to exercise the local capability URL outside tests (place it in untracked `backend/.env`); Supabase credentials and authorization for live signed-URL verification.
 
-### 6.7 — Accessibility, security audit and Phase 6 gate [ ]
+### 6.7 — Accessibility, security audit and Phase 6 gate [x]
 
 **Goal:** Prove the Phase 6 gate with real command output and verify the dashboard, report, and export surfaces are accessible, owner-scoped, and free of fabricated or leaked data.
 
+**Gate result (local): PASSED.** The two-reload value test, protected-route auth tests, CSV formula/expiry gate, full `make test`, frontend checks, production build, and migration static checks all pass. No migration was added. Docker and authenticated-browser checks are recorded as environment gaps, not passes.
+
 **Steps:**
 
-- [ ] Run a keyboard/label/focus/reduced-motion audit across the dashboard workspace, builder, saved view, reports page, and export dialog; fix missing labels, focus traps, toggle semantics, table captions, and compact-width overflow.
-- [ ] Run a security sweep: every new route requires a valid JWT and owner check; two-user tests cover dashboard CRUD, report read, export create/read, and local signed download; no response exposes storage paths, tokens, secrets, or stack traces.
-- [ ] Add the gate test: create a metrics result, save a dashboard from it, reload twice, and assert every widget value, unit, warning, filter, date range, and unavailable reason exactly equals the persisted `analysis_results` payload.
-- [ ] Verify CSV formula escaping and signed-URL expiry in the gate run, and confirm no migration was added or applied.
-- [ ] Run `make test`, all frontend checks, the production build, migration static checks, and `make docker-build` when the Docker daemon is available; record any environment gap honestly.
-- [ ] Update `README.md`, `docs/DECISIONS.md`, `docs/DASHBOARD_SPEC.md`, and this record; report each gate condition with evidence, mark Phase 6 complete only if all pass, and ask before pushing.
+- [x] Run a keyboard/label/focus/reduced-motion audit across the dashboard workspace, builder, saved view, reports page, and export dialog; fix missing labels, focus traps, toggle semantics, table captions, and compact-width overflow.
+- [x] Run a security sweep: every new route requires a valid JWT and owner check; two-user tests cover dashboard CRUD, report read, export create/read, and local signed download; no response exposes storage paths, tokens, secrets, or stack traces.
+- [x] Add the gate test: create a metrics result, save a dashboard from it, reload twice, and assert every widget value, unit, warning, filter, date range, and unavailable reason exactly equals the persisted `analysis_results` payload.
+- [x] Verify CSV formula escaping and signed-URL expiry in the gate run, and confirm no migration was added or applied.
+- [x] Run `make test`, all frontend checks, the production build, migration static checks, and `make docker-build` when the Docker daemon is available; record any environment gap honestly.
+- [x] Update `README.md`, `docs/DECISIONS.md`, `docs/DASHBOARD_SPEC.md`, and this record; report each gate condition with evidence, mark Phase 6 complete only if all pass, and ask before pushing.
+
+**Gate evidence:**
+
+- `test_phase6_gate_two_reloads_match_persisted_payload_exactly` (dashboard API) asserts two reloads are byte-for-byte identical and every widget's values, units, warnings, filters, date range, assumptions, versions, and unavailable reason equal the stored `analysis_results.payload_json`.
+- `test_phase6_gate_csv_formula_escaping_and_signed_url_expiry` (exports) asserts apostrophe escaping for `=`, `+`, `-`, `@` cells and a 403 `EXPORT_LINK_INVALID` after the capability URL expires.
+- `test_phase6_gate_dashboard_routes_require_a_valid_token`, `test_phase6_gate_export_routes_require_a_valid_token`, and `test_report_requires_a_valid_token` cover missing-token rejection; existing two-user tests cover foreign dashboard CRUD, report read, export create/read, and local signed download.
+- `make test`: 245 backend tests and 102 frontend tests pass, including Ruff, ESLint, TypeScript, Prettier, and migration static checks.
+- `python3 scripts/check_migration.py`: passes; `supabase/migrations` still contains only `0001` and `0002`.
+- `npm run build --prefix frontend`: production build passes.
+- `make docker-build`: not run because the Docker daemon is unavailable in this workspace.
+- Authenticated-browser screenshot comparison and live Supabase signed-URL verification remain environment gaps and are not claimed as passes.
 
 **Files involved:** frontend/backend tests, accessibility-related components, `README.md`, `docs/DECISIONS.md`, `docs/DASHBOARD_SPEC.md`, `PROGRESS.md`, and no migration.
 
@@ -1669,6 +1682,33 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-01 — Pushed Phase 6.7 to `origin/feature/dev` (`00eefb8`) after the user approved the push. Phase 6 is complete and pushed.
+
+- 2026-11-01 — Completed Phase 6.7 locally (push pending user approval): closed
+  the Phase 6 gate. Added
+  `test_phase6_gate_two_reloads_match_persisted_payload_exactly`, which persists
+  a metrics result containing an available metric, an unavailable metric with a
+  stored reason, filters, a date range, warnings, and assumptions; saves KPI,
+  line, bar, and table widgets; reloads twice; and asserts the full response is
+  identical while every widget field equals the stored
+  `analysis_results.payload_json`. Added
+  `test_phase6_gate_csv_formula_escaping_and_signed_url_expiry` (apostrophe
+  escaping for `=`, `+`, `-`, `@` and `403 EXPORT_LINK_INVALID` after expiry) and
+  missing-token tests for dashboard CRUD, report read, and export create/read.
+  Accessibility pass: export dialog focus trap/restore plus
+  `aria-describedby`/`role="status"`/`aria-busy`; labelled builder fields with
+  hint linkage; `aria-live` widget count; verified `aria-pressed` chart toggles;
+  heading-level, warning-list and unavailable-note semantics; wrapping long
+  titles; and `.animate-pulse` suppression under reduced motion. Evidence:
+  focused dashboard/report/export suites pass (29); `make test` passes 245
+  backend + 102 frontend including Ruff, ESLint, TypeScript, Prettier, and
+  migration static checks; `python3 scripts/check_migration.py` passes with only
+  `0001` and `0002` present; `npm run build --prefix frontend` passes. `make
+  docker-build` was not run because the Docker daemon is unavailable.
+  Authenticated-browser screenshot comparison and live Supabase signed-URL
+  verification remain environment gaps, not claimed passes. No migration or
+  remote database operation was performed.
 
 - 2026-11-01 — Pushed Phase 6.6 to `origin/feature/dev` (`868d7dd`) after the user approved the push.
 

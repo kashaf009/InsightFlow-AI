@@ -252,6 +252,20 @@ def add_profile(session: Session, payload: dict | None = None) -> None:
     session.commit()
 
 
+def test_report_requires_a_valid_token(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    client, _session = dashboard_client
+    created = create_dashboard(client, dashboard_payload(widget()))
+    dashboard_id = created.json()["id"]
+
+    response = client.get(f"/api/v1/dashboards/{dashboard_id}/report")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+    assert "Traceback" not in response.text
+
+
 def test_report_returns_persisted_kpi_values(
     dashboard_client: tuple[TestClient, Session],
 ) -> None:

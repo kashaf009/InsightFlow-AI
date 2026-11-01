@@ -563,6 +563,68 @@ def test_download_link_rejects_tampered_and_expired_tokens(
     assert unknown.json()["error"]["code"] == "EXPORT_LINK_INVALID"
 
 
+def test_phase6_gate_export_routes_require_a_valid_token(
+    export_client: tuple[TestClient, Session, MemoryStorage, Settings],
+) -> None:
+    client, _session, _storage, _settings = export_client
+    created = create_export(client, {"kind": "report", "dashboard_id": str(DASHBOARD_A)})
+    assert created.status_code == 201
+    export_id = created.json()["id"]
+
+    no_auth_create = client.post(
+        f"/api/v1/projects/{PROJECT_A}/exports",
+        json={"kind": "report", "dashboard_id": str(DASHBOARD_A)},
+    )
+    no_auth_get = client.get(f"/api/v1/exports/{export_id}")
+
+    for response in (no_auth_create, no_auth_get):
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+        assert "Traceback" not in response.text
+
+
+def test_phase6_gate_csv_formula_escaping_and_signed_url_expiry(
+    export_client: tuple[TestClient, Session, MemoryStorage, Settings],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Phase 6 gate: formula-safe CSV and an expiring private capability URL."""
+
+    client, _session, _storage, _settings = export_client
+    created = create_export(
+        client,
+        {
+            "kind": "csv",
+            "dataset_id": str(DATASET_A),
+            "dataset_version_id": str(VERSION_A1),
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+
+    download = client.get(body["download_url"])
+    assert download.status_code == 200
+    text = download.content.decode("utf-8")
+    rows = list(csv.reader(StringIO(text, newline="")))
+    assert rows[0] == ["'=formula", "name", "unicode", "'-profit", "'@handle"]
+    assert rows[1][0] == "'=SUM(A1:A2)"
+    assert rows[2][0] == "'+1"
+    assert rows[1][3] == "'-5.0"
+    assert rows[1][4] == "'@cmd"
+
+    parsed = urlparse(body["download_url"])
+    expires = int(parse_qs(parsed.query)["expires"][0])
+    monkeypatch.setattr(
+        "app.api.endpoints.exports.time.time",
+        lambda: expires + 1,
+    )
+    expired = client.get(body["download_url"])
+    assert expired.status_code == 403
+    assert expired.json()["error"]["code"] == "EXPORT_LINK_INVALID"
+
+    for forbidden in (EXPORT_SECRET, "storage_path", "projects/", ".data", "/private/"):
+        assert forbidden not in created.text
+
+
 def test_failed_object_write_leaves_no_export_row_or_object(
     export_client: tuple[TestClient, Session, MemoryStorage, Settings],
 ) -> None:

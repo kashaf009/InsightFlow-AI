@@ -336,14 +336,24 @@ export function DashboardBuilder({
               </div>
 
               <div>
-                <label
-                  className="block text-[14px] font-semibold leading-[22px] text-[#1b1c19]"
-                  htmlFor="dashboard-dataset"
-                >
-                  Source dataset
-                </label>
+                {isEditing ? (
+                  <span
+                    className="block text-[14px] font-semibold leading-[22px] text-[#1b1c19]"
+                    id="dashboard-dataset-label"
+                  >
+                    Source dataset
+                  </span>
+                ) : (
+                  <label
+                    className="block text-[14px] font-semibold leading-[22px] text-[#1b1c19]"
+                    htmlFor="dashboard-dataset"
+                  >
+                    Source dataset
+                  </label>
+                )}
                 {isEditing ? (
                   <p
+                    aria-labelledby="dashboard-dataset-label"
                     className="mt-1.5 rounded-lg border border-[#e3e3dd] bg-[#f5f4ee] px-3.5 py-2.5 text-[14px] leading-[22px] text-[#414943]"
                     id="dashboard-dataset"
                   >
@@ -411,7 +421,10 @@ export function DashboardBuilder({
                   result ID.
                 </p>
               </div>
-              <span className="rounded bg-[#f5f4ee] px-2 py-1 text-[12px] text-[#4f6356]">
+              <span
+                aria-live="polite"
+                className="rounded bg-[#f5f4ee] px-2 py-1 text-[12px] text-[#4f6356]"
+              >
                 {widgets.length} of 12 widgets
               </span>
             </div>
@@ -512,6 +525,7 @@ export function DashboardBuilder({
                 label="Widget title"
               >
                 <input
+                  aria-describedby="widget-title-hint"
                   className="w-full rounded-lg border border-[#c1c8c1] bg-white px-3.5 py-2.5 text-[14px] leading-[22px] text-[#1b1c19] outline-none transition-colors placeholder:text-[#717973] focus:border-[#47715b] focus:ring-2 focus:ring-[#47715b]/20"
                   id="widget-title"
                   maxLength={120}
@@ -550,6 +564,7 @@ export function DashboardBuilder({
                 computed in the browser.
               </p>
               <button
+                aria-busy={isAdding}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#f5f4ee] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#1b1c19] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={isAdding || widgets.length >= 12 || !datasetId}
                 onClick={() => void handleAddWidget()}
@@ -658,6 +673,7 @@ export function DashboardBuilder({
                 Cancel
               </button>
               <button
+                aria-busy={isSaving}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#47715b] px-5 py-2.5 text-[14px] font-semibold leading-[22px] text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={isSaving}
                 onClick={() => void handleSave()}
@@ -696,7 +712,11 @@ function Field({
         {label}
       </label>
       <div className="mt-1.5">{children}</div>
-      {hint ? <p className="mt-1 text-[11px] leading-4 text-[#717973]">{hint}</p> : null}
+      {hint ? (
+        <p className="mt-1 text-[11px] leading-4 text-[#717973]" id={`${htmlFor}-hint`}>
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }
