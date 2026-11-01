@@ -1849,6 +1849,14 @@ data or remote system is touched.
 
 ## Log
 
+- 2026-11-01 — Pushed Phase 7.1 and the CI concurrency fix to
+  `origin/feature/dev` (`fe98cdc`) after the user approved the push. Also
+  replaced the stale Phase 0 LLM placeholders in `backend/.env.example` with the
+  Phase 7 provider profiles: `LLM_PROVIDER`, `GROQ_*`, `EURI_*`, `OLLAMA_*`
+  (local default `http://localhost:11434/v1`, `llama3.1:latest`, no key), and
+  the `AGENT_*` budget values. Real keys remain only in untracked
+  `backend/.env`.
+
 - 2026-11-01 — Investigated the GitHub CI result the user reported. The newest
   commit `b0a6a55` passed both its push run and its pull-request run: 245
   backend tests, 102 frontend tests, lint/format and migration checks all green.
