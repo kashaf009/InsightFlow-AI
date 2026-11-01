@@ -246,6 +246,17 @@ added or applied. An authenticated-browser screenshot comparison and live
 Supabase signed-URL check remain environment-dependent evidence gaps, not
 claimed passes.
 
+### Agent tools
+
+Phase 7.1 adds the versioned analysis-plan and registered-tool contracts in
+`backend/app/schemas/agent.py`, documented in `docs/AGENT_TOOLS.md`. The agent
+may call only ten registered tools; `apply_cleaning` is never callable. Every
+tool input and output is a strict bounded model, metric results must carry a
+persisted `result_id`, and a non-`ok` result cannot carry a payload. The
+provider adapter targets OpenAI-compatible endpoints and supports Groq, Euri,
+and a local Ollama server; tests run offline against mocked responses.
+
+
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value
 changed and JSON-safe values only. The validation endpoint runs five

@@ -2,8 +2,8 @@
 
 ## Current focus
 
-- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (planned; 7.1 next)
-- **Next sub-phase:** Phase 7.1 — Analysis-plan and tool schemas.
+- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.1 complete locally; push pending approval)
+- **Next sub-phase:** Phase 7.2 — Tool registry, authorization and deterministic tool execution.
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
@@ -19,7 +19,7 @@
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
 | 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1                                                            |
-| 7     | Agent orchestration and natural-language analysis | [~] Planned (7.1–7.5); 7.1 next                                           | Build 7.1 analysis-plan and tool schemas                                   |
+| 7     | Agent orchestration and natural-language analysis | [~] 7.1 complete locally; push pending approval                             | Push after approval, then build 7.2                                        |
 | 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
@@ -1668,30 +1668,30 @@ data or remote system is touched.
 **Scope decisions for this phase:**
 
 - The LLM only plans and explains. Every number in an analysis answer comes from a persisted deterministic tool result, and every numeric claim must reference a `result_id`. The model never computes, estimates, or repairs a metric.
-- `apply_cleaning` is not a tool. The registry exposes only the nine PRD tools, and `preview_cleaning` returns a preview artifact; applying stays a user action on the existing approval endpoint.
+- `apply_cleaning` is not a tool. The registry exposes only the ten PRD tools, and `preview_cleaning` returns a preview artifact; applying stays a user action on the existing approval endpoint.
 - `create_dashboard_spec` and `validate_dashboard_spec` produce or check a spec draft against persisted results. They never persist a dashboard. Saving still happens through the user-facing dashboard route or the PRD's `POST /analyses/{analysis_id}/dashboard`.
 - Analysis runs reuse the existing `runs` table with `run_type = "analysis"` and the existing `agent_events` table; `analysis_id` is the run ID. This needs no migration. Statuses use the existing `queued`, `running`, `needs_input`, `succeeded`, `failed`, `interrupted` values.
 - The three analysis routes are already in the PRD API outline: `POST /api/v1/datasets/{dataset_id}/analyses`, `GET /api/v1/analyses/{analysis_id}`, and `POST /api/v1/analyses/{analysis_id}/dashboard`. No new route family is invented.
-- The LLM provider stays behind a small adapter interface so tests run offline against recorded/mocked responses. The provider and model choice must be confirmed by the user before 7.3; the placeholder settings `ANTHROPIC_API_KEY`, `LLM_MODEL`, `AGENT_MAX_TOOL_CALLS`, `AGENT_TIMEOUT_SECONDS`, and `AGENT_MAX_OUTPUT_TOKENS` already exist in `backend/.env.example`.
+- The LLM provider stays behind a small adapter interface so tests run offline against recorded/mocked responses. The adapter targets OpenAI-compatible chat-completions endpoints, so the same code covers Groq, Euri, and a local Ollama server. The user confirmed Groq and Euri keys plus a local Ollama model (`llama3.1:latest`) are available; provider, base URL, model, and key come from server-side settings (`GROQ_*`, `EURI_*`, `OLLAMA_*`, `AGENT_*`). Keys stay in untracked `.env`. The provider is selected per environment; tests never call a live provider.
 - Budgets start at the PRD values: 8 tool calls, 60-second wall clock, bounded output tokens per call, and a per-run token cap. Tool results sent back to the model carry aggregates and capped samples only.
 - Every step, tool call, retry, and failure is written to `agent_events` with the request ID. Event payloads never contain raw rows, storage paths, tokens, secrets, or stack traces.
 - Context policy: dataset text is passed as delimited data, never as instructions. Column names and cell values are untrusted. The workspace shows a notice that selected data is sent to a third-party LLM provider.
 - Phase 7 produces no recommendations or causal findings. Those remain Phase 8. An analysis answer states limitations and missing data explicitly.
 - Carried evidence gaps remain: Phase 3.4 and the authenticated screenshot comparisons for 3.3/4.5/Phase 6 stay open. Phase 7 will record its own screenshot comparison honestly if no authenticated browser is available.
 
-### 7.1 — Analysis-plan and tool schemas [ ]
+### 7.1 — Analysis-plan and tool schemas [x]
 
 **Goal:** Define the versioned analysis-plan contract and the input/output schema for every registered tool, so the orchestrator and registry can only exchange validated, bounded data.
 
 **Steps:**
 
-- [ ] Write `docs/AGENT_TOOLS.md`: the nine registered tools, their exact inputs and outputs, authorization rules, bounds, the non-callable `apply_cleaning` boundary, budget constants, context policy, and stable error codes.
-- [ ] Add `backend/app/schemas/agent.py` with `extra="forbid"` models for the analysis plan (`plan_version: 1`, objective, at most 8 steps, each step naming one tool and validated arguments, rationale, required inputs, assumptions, limitations, and an optional clarifying question for `needs_input`).
-- [ ] Add one bounded input model per tool: `get_schema`, `profile_dataset`, `validate_dataset`, `preview_cleaning`, `calculate_kpi`, `compare_periods`, `group_metric`, `create_dashboard_spec`, `validate_dashboard_spec`, `generate_report`; reuse the existing metric, filter, date-range, cleaning-rule, and dashboard-spec types instead of duplicating them.
-- [ ] Add typed output models that carry only persisted deterministic data plus `status` (`ok`, `needs_input`, `error`), `summary`, `result_ids`, warnings, and a safe error code/next step; no raw rows, storage paths, or unbounded samples.
-- [ ] Add the `ToolName` literal and a registry-key contract that excludes `apply_cleaning`; unknown tool names fail schema validation.
-- [ ] Add stable agent error codes to `backend/app/core/errors.py` for unknown tool, invalid tool input, invalid plan, budget exceeded, timeout, invalid LLM output, needs input, tool failure, and analysis not found, each mapping to the existing envelope.
-- [ ] Add hand-built tests for valid plans, extra/unknown fields, step and argument bounds, each tool's required/forbidden arguments, unavailable-metric passthrough, `apply_cleaning` rejection, `needs_input` shape, and deterministic serialization.
+- [x] Write `docs/AGENT_TOOLS.md`: the ten registered tools, their exact inputs and outputs, authorization rules, bounds, the non-callable `apply_cleaning` boundary, budget constants, context policy, and stable error codes.
+- [x] Add `backend/app/schemas/agent.py` with `extra="forbid"` models for the analysis plan (`plan_version: 1`, objective, at most 8 steps, each step naming one tool and validated arguments, rationale, required inputs, assumptions, limitations, and an optional clarifying question for `needs_input`).
+- [x] Add one bounded input model per tool: `get_schema`, `profile_dataset`, `validate_dataset`, `preview_cleaning`, `calculate_kpi`, `compare_periods`, `group_metric`, `create_dashboard_spec`, `validate_dashboard_spec`, `generate_report`; reuse the existing metric, filter, date-range, cleaning-rule, and dashboard-spec types instead of duplicating them.
+- [x] Add typed output models that carry only persisted deterministic data plus `status` (`ok`, `needs_input`, `error`), `summary`, `result_ids`, warnings, and a safe error code/next step; no raw rows, storage paths, or unbounded samples.
+- [x] Add the `ToolName` literal and a registry-key contract that excludes `apply_cleaning`; unknown tool names fail schema validation.
+- [x] Add stable agent error codes to `backend/app/core/errors.py` for unknown tool, invalid tool input, invalid plan, budget exceeded, timeout, invalid LLM output, needs input, tool failure, and analysis not found, each mapping to the existing envelope.
+- [x] Add hand-built tests for valid plans, extra/unknown fields, step and argument bounds, each tool's required/forbidden arguments, unavailable-metric passthrough, `apply_cleaning` rejection, `needs_input` shape, and deterministic serialization.
 
 **Files involved:** `docs/AGENT_TOOLS.md`, `backend/app/schemas/agent.py`, `backend/app/core/errors.py`, `backend/tests/test_agent_schemas.py`, and `PROGRESS.md`.
 
@@ -1707,7 +1707,9 @@ data or remote system is touched.
 
 **Risks:** Over-flexible tool arguments would let the orchestrator bypass deterministic validation. Each argument set must stay narrow, and the schema must not accept free-form SQL, Python, or raw-row payloads.
 
-**Needed from the user:** Nothing for this offline schema slice. The LLM provider/model decision is needed before 7.3.
+**Needed from the user:** Nothing for this offline schema slice. The provider profiles (Groq, Euri, local Ollama) are settled for 7.3.
+
+**Latest verification:** `uv run --locked --offline pytest tests/test_agent_schemas.py -q` passes with 19 tests covering the ten registered tools, plan bounds and ordering, duplicate-step rejection, `apply_cleaning` rejection, strict extra-field rejection, preview-only cleaning bounds, result status/error/payload rules, persisted `result_id` traceability, unavailable-metric passthrough, bounded cleaning previews, dashboard widget-count consistency, answer evidence rules, request bounds, and all ten stable agent error codes. Backend Ruff lint/format passes, and root `make test` passes with 264 backend tests (245 existing plus the 19 new) and 102 frontend tests. No LLM call, route, run persistence, or migration was added.
 
 ### 7.2 — Tool registry, authorization and deterministic tool execution [ ]
 
@@ -1728,7 +1730,7 @@ data or remote system is touched.
 
 **Acceptance criteria:**
 
-- Only the nine registered tools can execute; `apply_cleaning` and any unknown name are rejected before any work happens.
+- Only the ten registered tools can execute; `apply_cleaning` and any unknown name are rejected before any work happens.
 - Every handler enforces ownership; a foreign project, dataset, version, or result returns the standard 404 envelope.
 - Metric tools return values equal to the deterministic service and persisted payload, with `result_id` traceability.
 - Cleaning previews create no new version and cannot apply.
@@ -1746,13 +1748,13 @@ data or remote system is touched.
 
 **Steps:**
 
-- [ ] Confirm the LLM provider/model and add the server-side adapter behind a narrow interface (`plan`/`next_step` and schema-validated structured output), keeping the key in untracked `.env` only.
+- [ ] Confirm the provider profiles and add the server-side adapter behind a narrow interface (`plan`/`next_step` and schema-validated structured output): OpenAI-compatible `groq`, `euri`, and local `ollama` (default `http://localhost:11434/v1`, model from `OLLAMA_MODEL`; local mode needs no key). Keys stay in untracked `.env` only.
 - [ ] Add the single orchestrator loop: build the bounded context, request a plan, validate it, execute steps in order, feed typed tool results back, and finish with a structured answer or `needs_input`.
 - [ ] Enforce budgets: 8 tool calls, 60-second wall clock, per-call output-token cap, per-run token cap, and a bounded retry policy for transient idempotent reads only.
 - [ ] Validate every LLM plan and answer against its schema; reject unknown tools, extra fields, unregistered arguments, and numeric claims that do not reference a `result_id`.
 - [ ] Return `needs_input` with a specific clarifying question when a required column, metric definition, period, or filter is missing or ambiguous, instead of guessing.
 - [ ] Add offline tests with mocked/recorded LLM responses for a supported question, a missing-column question, an ambiguous metric, a tool failure, a budget overrun, a timeout, malformed JSON, and an attempt to call `apply_cleaning`.
-- [ ] Add settings for the provider, model, token caps, and retry count to `backend/app/config/settings.py` and `backend/.env.example` with placeholders.
+- [ ] Add settings for the provider, base URLs, models, token caps, and retry count to `backend/app/config/settings.py` and `backend/.env.example` with placeholders, including `LLM_PROVIDER`, `GROQ_*`, `EURI_*`, and `OLLAMA_*` (Ollama base URL default `http://localhost:11434/v1`).
 
 **Files involved:** `backend/app/services/agent.py`, `backend/app/services/llm.py`, `backend/app/config/settings.py`, `backend/.env.example`, `backend/pyproject.toml`/lockfile only if an SDK is required, `backend/tests/test_agent_orchestrator.py`, and `PROGRESS.md`.
 
@@ -1768,7 +1770,7 @@ data or remote system is touched.
 
 **Risks:** Provider-specific tool-calling formats can leak into core logic. Keep the adapter thin and the loop provider-agnostic. Live-provider behavior must be checked manually once, on demand, with a small prompt.
 
-**Needed from the user:** Choose the LLM provider/model for the adapter, and place its key in untracked `backend/.env`. No secret in chat.
+**Needed from the user:** Confirm the default provider profile (`groq`, `euri`, or `ollama`) for local runs. Keys already exist in untracked `backend/.env`; no secret in chat.
 
 ### 7.4 — Context policy, run/event persistence, analysis API and workspace [ ]
 
@@ -1846,6 +1848,17 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-01 — Investigated the GitHub CI result the user reported. The newest
+  commit `b0a6a55` passed both its push run and its pull-request run: 245
+  backend tests, 102 frontend tests, lint/format and migration checks all green.
+  The single cancelled check belongs to `00eefb8` and was cancelled by the
+  `b0a6a55` push because the workflow used `cancel-in-progress: true`; it was
+  superseded, not failed. No code defect was found. To keep quick consecutive
+  pushes from leaving an older commit with a cancelled check, CI now cancels
+  in-progress runs only for `pull_request` events and lets branch pushes finish.
+  Local `make test` for 7.1 passes with 264 backend tests (245 existing plus 19
+  new) and 102 frontend tests.
 
 - 2026-11-01 — Planned Phase 7 (agent orchestration) into five slices: 7.1
   analysis-plan and tool schemas, 7.2 registry/authorization/deterministic tool
