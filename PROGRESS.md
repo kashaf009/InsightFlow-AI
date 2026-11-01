@@ -1744,7 +1744,7 @@ data or remote system is touched.
 
 **Latest verification:** `uv run --locked --offline pytest tests/test_agent_tools.py -q` passes with 24 tests covering the closed ten-tool registry, unknown and `apply_cleaning` rejection, strict argument/step validation without echoing input values, analysis-dataset scope enforcement, two-user 404 isolation for datasets, versions, results, and dashboards, persisted schema/profile/validation reads, persisted KPI/comparison/group results with `result_id` traceability, preview-never-applies (no new dataset version), draft/validation/report composition without dashboard persistence, repeated-run determinism, budget exhaustion, safe `AGENT_TOOL_FAILED` mapping, and 404 propagation. Backend Ruff lint/format passes, and root `make test` passes with 288 backend tests (264 existing plus 24 new) and 102 frontend tests. No LLM call, route, migration, or dashboard persistence was added.
 
-### 7.3 — Orchestrator loop, LLM adapter, budgets and retries [ ]
+### 7.3 — Orchestrator loop, LLM adapter, budgets and retries [~]
 
 **Goal:** Run one bounded LLM tool-calling loop that plans, calls registered tools, validates every output, and stops safely on budget, timeout, or invalid output.
 
@@ -1772,7 +1772,9 @@ data or remote system is touched.
 
 **Risks:** Provider-specific tool-calling formats can leak into core logic. Keep the adapter thin and the loop provider-agnostic. Live-provider behavior must be checked manually once, on demand, with a small prompt.
 
-**Needed from the user:** Confirm the default provider profile (`groq`, `euri`, or `ollama`) for local runs. Keys already exist in untracked `backend/.env`; no secret in chat.
+**Needed from the user:** Confirmed — the default provider profile is `ollama`
+(local `http://localhost:11434/v1`, `llama3.1:latest`, no key). Keys already
+exist in untracked `backend/.env`; no secret in chat.
 
 ### 7.4 — Context policy, run/event persistence, analysis API and workspace [ ]
 
@@ -1851,7 +1853,10 @@ data or remote system is touched.
 
 ## Log
 
-- 2026-11-01 — Completed Phase 7.2 locally (push pending user approval): added
+- 2026-11-01 — Completed Phase 7.2 and pushed it to `origin/feature/dev`
+  (`0c5c81a`) after the user approved the push; GitHub Actions CI run
+  `41301727466` completed green on every step of the "Backend and frontend
+  quality" job. The slice added
   the closed ten-tool registry and owner-scoped execution in
   `backend/app/services/agent_tools.py`, plus 24 tests in
   `backend/tests/test_agent_tools.py`. Handlers delegate to the existing
@@ -1866,6 +1871,10 @@ data or remote system is touched.
   dataset. `docs/AGENT_TOOLS.md` records the execution-scope rule. `make test`
   passes with 288 backend tests (264 existing plus 24 new) and 102 frontend
   tests. Next: 7.3, after the default provider profile is confirmed.
+
+- 2026-11-01 — Started Phase 7.3 with the default provider profile set to
+  `ollama` (local `http://localhost:11434/v1`, `llama3.1:latest`, no key).
+  Tests stay offline against mocked OpenAI-compatible responses.
 
 - 2026-11-01 — Pushed Phase 7.1 and the CI concurrency fix to
   `origin/feature/dev` (`fe98cdc`) after the user approved the push. Also
