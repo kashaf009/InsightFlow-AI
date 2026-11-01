@@ -2,13 +2,13 @@
 
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository has
-completed local Phase 5: the Next.js frontend, Supabase
+completed local Phase 6.5: the Next.js frontend, Supabase
 JWT/project boundary, hardened CSV/XLSX validation, owner-scoped raw upload
 persistence, private Parquet materialization, tracked ingestion runs,
 owner-scoped run polling, profiling, deterministic cleaning previews,
-immutable version history, and documented deterministic sales KPIs are
-available. The metrics endpoint is backend-only; dashboards and the agent
-remain planned work.
+immutable version history, documented deterministic sales KPIs, saved
+dashboards, and deterministic dashboard reports are available. The metrics
+endpoint is backend-only; exports and the agent remain planned work.
 
 ## Prerequisites
 
@@ -79,6 +79,7 @@ authentication flow:
 - `/projects/{project_id}/datasets/upload` — protected CSV/XLSX upload UI with ingestion polling
 - `/projects/{project_id}/dashboards` — protected dashboard list and metric-backed builder
 - `/dashboards/{dashboard_id}` — protected saved dashboard view with charts, accessible tables, and metadata
+- `/projects/{project_id}/reports` — protected deterministic dashboard report with KPI, quality, limitation, and findings-placeholder sections
 
 Only the canonical `/login` and `/signup` routes are exposed. The protected
 upload endpoint is:
@@ -105,6 +106,7 @@ GET  /api/v1/projects/{project_id}/dashboards?limit=20&offset=0
 GET  /api/v1/dashboards/{dashboard_id}
 PUT  /api/v1/dashboards/{dashboard_id}
 DELETE /api/v1/dashboards/{dashboard_id}
+GET  /api/v1/dashboards/{dashboard_id}/report
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -179,6 +181,16 @@ saves the validated spec through the API. The saved dashboard view resolves widg
 data again from persisted results, renders KPI cards, Recharts line/bar views, and
 real data tables, and exposes a `Chart view` / `View as table` toggle so every
 chart has an accessible identical-value table alternative.
+
+The dashboard report route composes a document-style report from the same
+persisted results plus the stored dataset profile. It returns KPI summaries,
+profile quality notes (rows, columns, missing values, duplicates, anomalies),
+stored metric warnings and assumptions, and report limitations. Findings are an
+explicit empty placeholder with `pending_phase_8` status; the report never
+recomputes a KPI, generates causal text, or copies sample insights. The
+protected `/projects/{project_id}/reports` page selects a saved dashboard,
+renders the report in the calm document layout, and keeps the export action
+disabled until Phase 6.6.
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value

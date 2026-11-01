@@ -23,6 +23,7 @@ export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
   const encodedProjectId = encodeURIComponent(detail.project_id);
   const dashboardsHref = `/projects/${encodedProjectId}/dashboards`;
   const editHref = `${dashboardsHref}?edit=${encodeURIComponent(detail.id)}`;
+  const reportHref = `/projects/${encodedProjectId}/reports?dashboard=${encodeURIComponent(detail.id)}`;
   const datasetsHref = `/projects/${encodedProjectId}/datasets/upload`;
   const hasNotes =
     metadata.filters.length > 0 ||
@@ -94,6 +95,15 @@ export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
                   arrow_back
                 </span>
                 All dashboards
+              </Link>
+              <Link
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium leading-5 text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                href={reportHref}
+              >
+                <span aria-hidden="true" className="home-icon text-[17px]">
+                  description
+                </span>
+                View report
               </Link>
               <Link
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
