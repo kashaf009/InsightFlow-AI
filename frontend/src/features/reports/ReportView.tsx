@@ -1,15 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import React from "react";
+import React, { useRef, useState } from "react";
 
 import type { Report } from "@/lib/api/reports";
 
+import { ExportDialog } from "./ExportDialog";
 import { summarizeReport, type ReportKpiCard } from "./report-model";
 
-export function ReportView({ report }: { report: Report }) {
+export function ReportView({
+  accessToken,
+  onSessionExpired,
+  projectId,
+  report,
+}: {
+  accessToken: string;
+  onSessionExpired: () => void;
+  projectId: string;
+  report: Report;
+}) {
   const summary = summarizeReport(report);
   const dashboardHref = `/dashboards/${encodeURIComponent(report.dashboard_id)}`;
+  const exportButtonRef = useRef<HTMLButtonElement>(null);
+  const [isExportOpen, setIsExportOpen] = useState(false);
 
   return (
     <div className="flex flex-col gap-8 lg:gap-10">
@@ -54,10 +67,9 @@ export function ReportView({ report }: { report: Report }) {
               Open dashboard
             </Link>
             <button
-              aria-disabled="true"
-              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white opacity-60 shadow-sm"
-              disabled
-              title="Report exports arrive in the next phase."
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+              onClick={() => setIsExportOpen(true)}
+              ref={exportButtonRef}
               type="button"
             >
               <span aria-hidden="true" className="home-icon text-[17px]">
@@ -259,6 +271,17 @@ export function ReportView({ report }: { report: Report }) {
         Report values are read from persisted analysis results. Reloading this page cannot
         change the KPI figures, and unavailable values are never replaced.
       </p>
+
+      {isExportOpen ? (
+        <ExportDialog
+          accessToken={accessToken}
+          onClose={() => setIsExportOpen(false)}
+          onSessionExpired={onSessionExpired}
+          projectId={projectId}
+          report={report}
+          triggerRef={exportButtonRef}
+        />
+      ) : null}
     </div>
   );
 }

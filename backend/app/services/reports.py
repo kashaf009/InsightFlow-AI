@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from ..core.errors import (
+    AnalysisResultNotFoundError,
+    DashboardNotFoundError,
+    DashboardSpecInvalidError,
+)
 from ..db.models import Dashboard, Dataset
+from ..db.repositories.dashboards import DashboardRepository
+from ..db.repositories.profiles import ProfileRepository
 from ..schemas.analytics import MetricWarning
-from ..schemas.dashboards import DashboardWidgetView
+from ..schemas.dashboards import DashboardSpec, DashboardWidgetView
 from ..schemas.profiles import DatasetProfile
 from ..schemas.reports import Report, ReportFindings, ReportKpi, ReportQualityNotes
+from .dashboards import resolve_dashboard_widgets, unavailable_dashboard_widgets
 
 _LIMITATIONS = (
     "This report renders persisted analytics results only.",
@@ -127,4 +139,66 @@ def build_report(
             status="pending_phase_8",
         ),
         limitations=list(_LIMITATIONS),
+    )
+
+
+def build_owned_report(
+    session: Session,
+    *,
+    dashboard_id: UUID,
+    owner_id: UUID,
+    generated_at: datetime,
+) -> Report:
+    """Load one owned dashboard and compose its persisted-data report."""
+
+    row = DashboardRepository.get_for_owner(
+        session,
+        dashboard_id=dashboard_id,
+        owner_id=owner_id,
+    )
+    if row is None:
+        raise DashboardNotFoundError()
+    dashboard, dataset = row
+
+    try:
+        spec = DashboardSpec.model_validate(dashboard.spec_json)
+    except ValidationError:
+        raise DashboardSpecInvalidError() from None
+
+    try:
+        _validation, widgets = resolve_dashboard_widgets(
+            session,
+            dataset_id=dashboard.dataset_id,
+            owner_id=owner_id,
+            spec=spec,
+        )
+    except AnalysisResultNotFoundError:
+        widgets = unavailable_dashboard_widgets(spec)
+
+    run = ProfileRepository.get_latest_run(
+        session,
+        dataset_id=dashboard.dataset_id,
+        owner_id=owner_id,
+    )
+    profile_result = None
+    if run is not None:
+        profile_result = ProfileRepository.get_result_for_run(
+            session,
+            dataset_id=dashboard.dataset_id,
+            run_id=run.id,
+            owner_id=owner_id,
+        )
+    profile = None
+    if profile_result is not None:
+        try:
+            profile = DatasetProfile.model_validate(profile_result.payload_json)
+        except ValidationError:
+            profile = None
+
+    return build_report(
+        dashboard=dashboard,
+        dataset=dataset,
+        widgets=widgets,
+        profile=profile,
+        generated_at=generated_at,
     )

@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.5 complete locally; 6.6 next)
-- **Next sub-phase:** 6.6 — Formula-safe exports and short-lived signed URLs. The 6.5 commit is pending push approval.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 6 — Dashboards, reports and exports (6.1–6.6 complete; 6.6 pushed; 6.7 next)
+- **Next sub-phase:** 6.7 — Accessibility, security audit and Phase 6 gate.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and future Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
 
@@ -18,7 +18,7 @@
 | 3     | Profiling and data-quality report                 | [~] Offline gate passes; authenticated screenshot comparison pending      | Complete reference comparison when browser/session access is available     |
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
-| 6     | Dashboards, reports and exports                   | [~] 6.1–6.5 complete locally; 6.6 next                                    | Start 6.6 formula-safe exports                                             |
+| 6     | Dashboards, reports and exports                   | [~] 6.1–6.6 complete locally; 6.7 next                                    | Start 6.7 accessibility/security gate                                      |
 | 7     | Agent orchestration and natural-language analysis | [ ] Not started                                                           | Start only after Phases 5 and 6 pass                                       |
 | 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
@@ -1581,21 +1581,21 @@ data or remote system is touched.
 
 **Needed from the user:** Nothing for local implementation.
 
-### 6.6 — Formula-safe exports and short-lived signed URLs [ ]
+### 6.6 — Formula-safe exports and short-lived signed URLs [x]
 
 **Goal:** Create CSV and HTML report exports through explicit endpoints, store them privately, and return short-lived signed download URLs with formula injection prevented.
 
 **Steps:**
 
-- [ ] Add export settings: exports bucket name, signed-URL TTL, local signing secret, and optional public API base URL; add placeholders to `backend/.env.example` without real secrets.
-- [ ] Extend the storage adapter with signed-URL support: Supabase Storage `createSignedUrl`, and a local HMAC capability URL backed by a public, expiry-validating download route. Keep token signing/verification constant-time and never log tokens or paths.
-- [ ] Implement a deterministic CSV exporter for an owned dataset version: stable column order, UTF-8, RFC 4180 quoting, null handling, bounded row/size caps, and apostrophe-prefixing for headers/cells beginning with `=`, `+`, `-`, or `@`.
-- [ ] Implement a deterministic HTML report exporter from the 6.5 report payload with escaped text, persisted values, version/timestamp/limitations, and no external assets or scripts.
-- [ ] Add `POST /api/v1/projects/{project_id}/exports` with `kind` (`csv` or `report`), dataset/dashboard/version selection, bounded validation, private object write, `exports` row creation, and cleanup on failure.
-- [ ] Add `GET /api/v1/exports/{export_id}` returning a fresh short-lived signed URL and expiry for an owned export, plus the local capability download route that validates signature and expiry before streaming bytes.
-- [ ] Build the reports-page export dialog: choose CSV or HTML report, create, show filename/expiry, and provide a download action; cover loading/error/expired/session states. Do not claim Excel or 24-hour sample links.
-- [ ] Add tests for formula-leading headers/cells, commas/quotes/newlines/Unicode/nulls, row caps, report HTML escaping, ownership isolation, missing objects, expired/tampered tokens, TTL behavior, and absence of storage paths or secrets in responses/logs.
-- [ ] Document the export routes, formats, limits, and TTL in `README.md`.
+- [x] Add export settings: exports bucket name, signed-URL TTL, local signing secret, and optional public API base URL; add placeholders to `backend/.env.example` without real secrets.
+- [x] Extend the storage adapter with signed-URL support: Supabase Storage `createSignedUrl`, and a local HMAC capability URL backed by a public, expiry-validating download route. Keep token signing/verification constant-time and never log tokens or paths.
+- [x] Implement a deterministic CSV exporter for an owned dataset version: stable column order, UTF-8, RFC 4180 quoting, null handling, bounded row/size caps, and apostrophe-prefixing for headers/cells beginning with `=`, `+`, `-`, or `@`.
+- [x] Implement a deterministic HTML report exporter from the 6.5 report payload with escaped text, persisted values, version/timestamp/limitations, and no external assets or scripts.
+- [x] Add `POST /api/v1/projects/{project_id}/exports` with `kind` (`csv` or `report`), dataset/dashboard/version selection, bounded validation, private object write, `exports` row creation, and cleanup on failure.
+- [x] Add `GET /api/v1/exports/{export_id}` returning a fresh short-lived signed URL and expiry for an owned export, plus the local capability download route that validates signature and expiry before streaming bytes.
+- [x] Build the reports-page export dialog: choose CSV or HTML report, create, show filename/expiry, and provide a download action; cover loading/error/expired/session states. Do not claim Excel or 24-hour sample links.
+- [x] Add tests for formula-leading headers/cells, commas/quotes/newlines/Unicode/nulls, row caps, report HTML escaping, ownership isolation, missing objects, expired/tampered tokens, TTL behavior, and absence of storage paths or secrets in responses/logs.
+- [x] Document the export routes, formats, limits, and TTL in `README.md`.
 
 **Files involved:** `backend/app/config/settings.py`, `backend/.env.example`, `backend/app/services/storage.py`, `backend/app/services/exports.py`, `backend/app/schemas/exports.py`, `backend/app/db/models.py`, `backend/app/db/repositories/exports.py`, `backend/app/api/endpoints/exports.py`, `backend/app/main.py`, `backend/tests/test_exports.py`, `frontend/src/features/reports/` export dialog, `frontend/src/lib/api/exports.ts`, tests, `README.md`, and `PROGRESS.md`.
 
@@ -1606,6 +1606,8 @@ data or remote system is touched.
 - The report export contains only persisted values and the labeled findings placeholder.
 - Download URLs expire, are not guessable, and reveal no storage path; a tampered or expired token fails safely.
 - Failed export writes leave no `exports` row or partial object, and no response exposes a secret or absolute path.
+
+**Latest verification:** Added `Export` mapping for the existing table (no migration), owner-scoped export persistence, deterministic CSV/HTML builders, a shared `build_owned_report` composition, and export create/read/local-download routes. The focused suite covers formula-leading headers/cells, commas/quotes/newlines/Unicode/nulls, latest-version selection, HTML escaping and persisted report values, two-user isolation, missing objects, tampered/expired capability tokens, TTL refresh, failed object writes and database cleanup, row/byte caps, invalid selections, and path/secret non-disclosure. Backend suite passes 240 tests. The reports page now opens an export dialog with HTML/CSV selection, immutable version selection, loading/error/session states, filename and expiry, download, and fresh-link refresh; frontend tests pass 102. Live Supabase signed-URL verification remains a separately authorized integration check.
 
 **Tests/checks:** focused export tests, Ruff lint/format, migration static checks, frontend checks, and root `make test`. Live Supabase signed-URL verification remains a separately authorized integration check.
 
@@ -1667,6 +1669,24 @@ data or remote system is touched.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-01 — Pushed Phase 6.6 to `origin/feature/dev` (`868d7dd`) after the user approved the push.
+
+- 2026-11-01 — Completed Phase 6.6 locally: added export settings and env
+  placeholders, the `Export` mapping for the existing table, owner-scoped export
+  persistence, deterministic formula-safe CSV serialization, a standalone
+  escaped HTML report export, and create/read/local-download routes. Local
+  downloads use an HMAC capability URL with constant-time verification; Supabase
+  mode uses Storage `createSignedUrl`. Exports are written to the private
+  `exports` bucket, default to a 300-second TTL, and are capped at 200,000 rows
+  and 25 MB. Failed writes or metadata persistence leave no row or object, and
+  responses/logs expose no storage path or secret. The reports page now opens an
+  export dialog with HTML/CSV selection, immutable version selection,
+  loading/error/session states, filename/expiry, download, and fresh-link
+  refresh. Focused export tests pass (12); backend suite passes 240; frontend
+  tests pass 102. No migration or remote database operation was performed. Live
+  Supabase signed-URL verification remains a separately authorized integration
+  check.
 
 - 2026-11-01 — Completed Phase 6.5 locally: added the owner-scoped
   `GET /api/v1/dashboards/{dashboard_id}/report` endpoint, a strict report
