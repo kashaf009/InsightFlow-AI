@@ -368,6 +368,102 @@ class DashboardPersistenceError(AppError):
         )
 
 
+class ExportInvalidRequestError(AppError):
+    """An export request is incomplete or mixes unrelated selections."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            400,
+            "EXPORT_INVALID_REQUEST",
+            "The export request is incomplete or inconsistent.",
+            "Choose one export format and the matching dataset or dashboard.",
+        )
+
+
+class ExportTooLargeError(AppError):
+    """An export exceeds the configured row or byte bound."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            413,
+            "EXPORT_TOO_LARGE",
+            "This export exceeds the configured limit.",
+            "Choose a smaller dataset version or reduce the number of rows.",
+        )
+
+
+class ExportUnavailableError(AppError):
+    """The source artifact for an export cannot be read safely."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "EXPORT_UNAVAILABLE",
+            "The export source data could not be read.",
+            "Retry the export. If it continues, rebuild the dataset version and try again.",
+        )
+
+
+class ExportStorageError(AppError):
+    """A private export object could not be stored safely."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "EXPORT_STORAGE_FAILED",
+            "The export could not be stored safely.",
+            "Retry the export. If it continues, provide the request ID to support.",
+        )
+
+
+class ExportPersistenceError(AppError):
+    """Export metadata could not be saved after the object write."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "EXPORT_PERSISTENCE_FAILED",
+            "The export could not be saved.",
+            "Retry the export. If it continues, provide the request ID to support.",
+        )
+
+
+class ExportSigningConfigurationError(AppError):
+    """Signed export downloads are not configured safely."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "EXPORT_SIGNING_NOT_CONFIGURED",
+            "Export downloads are not configured on this server.",
+            "Configure the export signing secret and public API base URL, then retry.",
+        )
+
+
+class ExportNotFoundError(AppError):
+    """An export is absent, unowned, or its private object is missing."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "EXPORT_NOT_FOUND",
+            "Export not found.",
+            "Create a new export and try again.",
+        )
+
+
+class ExportLinkInvalidError(AppError):
+    """A capability token is expired, tampered with, or not applicable."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            403,
+            "EXPORT_LINK_INVALID",
+            "This export link is invalid or has expired.",
+            "Create a new export or request a fresh download link.",
+        )
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 

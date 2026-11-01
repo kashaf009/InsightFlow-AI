@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.endpoints.cleaning import router as cleaning_router
 from .api.endpoints.dashboards import router as dashboards_router
 from .api.endpoints.datasets import router as datasets_router
+from .api.endpoints.exports import router as exports_router
 from .api.endpoints.health import router as health_router
 from .api.endpoints.mapping import router as mapping_router
 from .api.endpoints.metrics import router as metrics_router
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
     application.include_router(projects_router)
     application.include_router(dashboards_router)
     application.include_router(datasets_router)
+    application.include_router(exports_router)
     application.include_router(cleaning_router)
     application.include_router(versions_router)
     application.include_router(validation_router)

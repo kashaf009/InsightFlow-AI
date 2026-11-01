@@ -2,13 +2,14 @@
 
 InsightFlow AI is a business-intelligence workspace that turns uploaded sales
 data into traceable metrics, dashboards, and recommendations. The repository has
-completed local Phase 6.5: the Next.js frontend, Supabase
+completed local Phase 6.6: the Next.js frontend, Supabase
 JWT/project boundary, hardened CSV/XLSX validation, owner-scoped raw upload
 persistence, private Parquet materialization, tracked ingestion runs,
 owner-scoped run polling, profiling, deterministic cleaning previews,
 immutable version history, documented deterministic sales KPIs, saved
-dashboards, and deterministic dashboard reports are available. The metrics
-endpoint is backend-only; exports and the agent remain planned work.
+dashboards, deterministic dashboard reports, and formula-safe CSV/HTML exports
+with short-lived signed URLs are available. The metrics endpoint is
+backend-only; the agent remains planned work.
 
 ## Prerequisites
 
@@ -107,6 +108,9 @@ GET  /api/v1/dashboards/{dashboard_id}
 PUT  /api/v1/dashboards/{dashboard_id}
 DELETE /api/v1/dashboards/{dashboard_id}
 GET  /api/v1/dashboards/{dashboard_id}/report
+POST /api/v1/projects/{project_id}/exports
+GET  /api/v1/exports/{export_id}
+GET  /api/v1/exports/{export_id}/download?expires=...&signature=...
 ```
 
 The upload accepts one CSV/XLSX multipart file and an optional `worksheet` form
@@ -189,8 +193,38 @@ stored metric warnings and assumptions, and report limitations. Findings are an
 explicit empty placeholder with `pending_phase_8` status; the report never
 recomputes a KPI, generates causal text, or copies sample insights. The
 protected `/projects/{project_id}/reports` page selects a saved dashboard,
-renders the report in the calm document layout, and keeps the export action
-disabled until Phase 6.6.
+renders the report in the calm document layout, and opens an export dialog for
+a standalone HTML report or a CSV of an immutable dataset version.
+
+Exports are written to the private exports bucket (`exports` by default) and are
+never served from a public object path. `POST /api/v1/projects/{project_id}/exports`
+accepts `kind = "report"` with `dashboard_id`, or `kind = "csv"` with
+`dataset_id` plus an optional `dataset_version_id` (defaults to the latest owned
+version). Unrelated or mixed selections are rejected with
+`EXPORT_INVALID_REQUEST`; another user's project, dataset, version, or dashboard
+is returned as not found. CSV exports use stable column order, UTF-8, RFC 4180
+quoting, deterministic null handling, and apostrophe-prefixing for headers and
+cells that begin with `=`, `+`, `-`, or `@` to prevent spreadsheet formula
+injection. HTML reports contain inline CSS only, escaped text, persisted values,
+dataset/metric versions, timestamps, limitations, and the labeled Phase 8
+findings placeholder; they load no scripts or external assets. PDF and XLSX
+exports are not implemented.
+
+`GET /api/v1/exports/{export_id}` returns a fresh short-lived download URL for an
+owned export and refreshes its stored expiry. The default TTL is 300 seconds
+(`SIGNED_URL_TTL_SECONDS`, bounded 30–3600). In Supabase mode the URL is a real
+Storage signed URL; in local mode it is an HMAC capability URL validated by
+`GET /api/v1/exports/{export_id}/download`. The capability signature covers the
+export ID, expiry, and private object key, is compared in constant time, and the
+route rejects tampered, expired, or unknown links. Responses never expose
+storage paths, the signing secret, or provider credentials. CSV exports are
+bounded to 200,000 rows and 25 MB by default (`EXPORT_MAX_ROWS`, `EXPORT_MAX_MB`)
+and fail with `EXPORT_TOO_LARGE` before creating a row or object when a limit is
+exceeded. Failed object writes or metadata persistence leave no partial export.
+Local capability URLs require `EXPORT_SIGNING_SECRET`; set
+`PUBLIC_API_BASE_URL` when the API origin seen by the browser differs from the
+request base URL. Live Supabase signed-URL verification remains a separately
+authorized integration check.
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value
@@ -291,7 +325,10 @@ preview frontend routes with real loading, empty, not-ready, failure, and
 session-expired states.
 The application will not let an LLM invent metric values or execute arbitrary
 code; those rules are defined in the PRD and guide all later phases. Cleaning
-operations are deterministic, approval-gated, and auditable.
+operations are deterministic, approval-gated, and auditable. Phase 6.6 adds
+owner-scoped CSV/HTML export creation, private export objects, and short-lived
+signed downloads without adding a database migration or changing an existing
+API contract.
 
 ## Data retention and deletion
 

@@ -204,7 +204,12 @@ export function ReportsWorkspace({
                 title="Report unavailable"
               />
             ) : report ? (
-              <ReportView report={report} />
+              <ReportView
+                accessToken={accessToken}
+                onSessionExpired={onSessionExpired}
+                projectId={projectId}
+                report={report}
+              />
             ) : null}
           </>
         )}

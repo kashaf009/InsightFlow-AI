@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     storage_root: str = ".data/storage"
     storage_bucket_raw: str = "raw-uploads"
     storage_bucket_cleaned: str = "cleaned-data"
+    storage_bucket_exports: str = "exports"
+    signed_url_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    export_signing_secret: str | None = None
+    public_api_base_url: str | None = None
+    export_max_rows: int = Field(default=200_000, ge=1, le=1_000_000)
+    export_max_mb: int = Field(default=25, ge=1, le=100)
 
     @property
     def resolved_database_url(self) -> str | None:
@@ -80,6 +86,12 @@ class Settings(BaseSettings):
         """Return the configured XLSX archive expansion cap in bytes."""
 
         return self.max_uncompressed_xlsx_mb * 1024 * 1024
+
+    @property
+    def export_max_bytes(self) -> int:
+        """Return the configured export size cap in bytes."""
+
+        return self.export_max_mb * 1024 * 1024
 
 
 @lru_cache
