@@ -78,7 +78,7 @@ Rules:
 |---|---|---|
 | `get_schema` | `dataset_id`, optional `version_id` | dataset/version metadata, confirmed mapping, at most 200 column summaries |
 | `profile_dataset` | `dataset_id`, optional `version_id` | the persisted `DatasetProfile` |
-| `validate_dataset` | `dataset_id`, optional `version_id` | the persisted `DatasetValidationResponse` |
+| `validate_dataset` | `dataset_id`, optional `version_id` | the deterministic `DatasetValidationResponse` built from persisted facts |
 | `preview_cleaning` | `dataset_id`, `plan`, optional `source_version_id` | preview ID/run ID, before/after counts, at most 20 anomaly labels, at most 10 change samples |
 | `calculate_kpi` | `dataset_id`, one `metric`, optional `version_id`, `date_range`, up to 5 `filters`, `returns_policy` | persisted `MetricsQueryResponse` with `result_id` |
 | `compare_periods` | `dataset_id`, one `metric`, `period_a`, `period_b`, optional `dimension`, up to 5 `filters`, `allow_overlap`, `returns_policy` | persisted `MetricsQueryResponse` with comparison and optional contribution |
@@ -96,6 +96,11 @@ Bounds:
   existing cleaning preview service.
 - Metric payloads are already bounded by the analytics service (bucket, group,
   and period limits).
+
+Execution scope: a call's `dataset_id` must match the analysis run's dataset. A
+mismatch is rejected as `AGENT_TOOL_INVALID_INPUT` before any read. Ownership is
+still re-checked against the database, so a foreign dataset, version, result, or
+dashboard returns its standard 404 envelope.
 
 ## Tool results
 
