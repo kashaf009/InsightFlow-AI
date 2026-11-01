@@ -726,16 +726,18 @@ class AnalysisObservation(BaseModel):
         return _clean_text(value)
 
 
-class AnalysisAnswer(BaseModel):
-    """The final structured answer returned to the workspace."""
+class AnalysisAnswerDraft(BaseModel):
+    """The model-authored part of an answer.
+
+    Tool results are attached by the orchestrator from what actually executed,
+    so the model cannot invent a result or a persisted ID.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    answer_version: Literal[1] = 1
     status: AnswerStatus
     summary: str = Field(min_length=1, max_length=MAX_ANALYSIS_SUMMARY_CHARS)
     observations: list[AnalysisObservation] = Field(default_factory=list, max_length=12)
-    tool_results: list[ToolResult] = Field(default_factory=list, max_length=MAX_TOOL_CALLS)
     clarifying_question: str | None = Field(default=None, min_length=1, max_length=500)
     missing_data: list[str] = Field(default_factory=list, max_length=20)
     limitations: list[str] = Field(default_factory=list, max_length=10)
@@ -751,7 +753,7 @@ class AnalysisAnswer(BaseModel):
         return None if value is None else _clean_text(value)
 
     @model_validator(mode="after")
-    def _consistent_answer(self) -> AnalysisAnswer:
+    def _consistent_answer(self) -> AnalysisAnswerDraft:
         if self.status == "succeeded":
             if not self.observations:
                 raise ValueError("succeeded answers require at least one observation")
@@ -770,6 +772,13 @@ class AnalysisAnswer(BaseModel):
         return self
 
 
+class AnalysisAnswer(AnalysisAnswerDraft):
+    """The final structured answer returned to the workspace."""
+
+    answer_version: Literal[1] = 1
+    tool_results: list[ToolResult] = Field(default_factory=list, max_length=MAX_TOOL_CALLS)
+
+
 __all__ = [
     "AGENT_TIMEOUT_SECONDS",
     "MAX_ANALYSIS_REQUEST_CHARS",
@@ -784,6 +793,7 @@ __all__ = [
     "TOOL_NAMES",
     "AgentErrorCode",
     "AnalysisAnswer",
+    "AnalysisAnswerDraft",
     "AnalysisObservation",
     "AnalysisPlan",
     "AnalysisRequest",

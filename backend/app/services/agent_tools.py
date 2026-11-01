@@ -188,7 +188,7 @@ def parse_tool_call(tool: str, arguments: Mapping[str, Any]) -> ToolCall:
     except ValidationError as exc:
         raise AgentToolInvalidInputError(
             "The analysis plan supplied invalid tool arguments.",
-            details={"fields": _safe_validation_fields(exc)},
+            details={"fields": safe_validation_fields(exc)},
         ) from None
 
 
@@ -200,7 +200,7 @@ def parse_plan_step(step: Mapping[str, Any]) -> PlanStep:
     except ValidationError as exc:
         raise AgentToolInvalidInputError(
             "The analysis plan supplied an invalid step.",
-            details={"fields": _safe_validation_fields(exc)},
+            details={"fields": safe_validation_fields(exc)},
         ) from None
 
 
@@ -237,7 +237,7 @@ def execute_tool_call(context: ToolContext, call: ToolCall) -> ToolResult:
         raise AgentToolFailedError() from None
 
 
-def _safe_validation_fields(exc: ValidationError) -> list[dict[str, str]]:
+def safe_validation_fields(exc: ValidationError) -> list[dict[str, str]]:
     """Keep only location and error type; never echo untrusted input values."""
 
     fields: list[dict[str, str]] = []
@@ -368,8 +368,10 @@ def _run_metric_query(
     )
 
 
-def _get_schema(context: ToolContext, call: GetSchemaCall) -> GetSchemaToolResult:
-    dataset, version = _resolve_dataset(context, call.version_id)
+def schema_snapshot(context: ToolContext, version_id: UUID | None = None) -> SchemaToolPayload:
+    """Return the bounded schema/mapping snapshot used by prompts and tools."""
+
+    dataset, version = _resolve_dataset(context, version_id)
     schema = _read_schema(context, version)
     mapping, _schema_version, _confirmed_at = mapping_from_json(dataset.column_mapping)
     mapped = _mapped_columns(mapping)
@@ -381,7 +383,7 @@ def _get_schema(context: ToolContext, call: GetSchemaCall) -> GetSchemaToolResul
         )
         for field in schema
     ][:200]
-    payload = SchemaToolPayload(
+    return SchemaToolPayload(
         dataset_id=dataset.id,
         version_id=version.id,
         version=version.version,
@@ -390,10 +392,14 @@ def _get_schema(context: ToolContext, call: GetSchemaCall) -> GetSchemaToolResul
         mapping=mapping,
         columns=columns,
     )
+
+
+def _get_schema(context: ToolContext, call: GetSchemaCall) -> GetSchemaToolResult:
+    payload = schema_snapshot(context, call.version_id)
     return GetSchemaToolResult(
         tool="get_schema",
         status="ok",
-        summary=f"Read {len(columns)} columns from dataset version {version.version}.",
+        summary=f"Read {len(payload.columns)} columns from dataset version {payload.version}.",
         payload=payload,
     )
 

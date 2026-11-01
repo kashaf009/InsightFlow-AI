@@ -1,6 +1,7 @@
 """Environment-backed application settings."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,6 +46,23 @@ class Settings(BaseSettings):
     public_api_base_url: str | None = None
     export_max_rows: int = Field(default=200_000, ge=1, le=1_000_000)
     export_max_mb: int = Field(default=25, ge=1, le=100)
+
+    # Phase 7 analysis agent. Provider keys stay server-side and untracked.
+    llm_provider: Literal["groq", "euri", "ollama"] = "ollama"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_api_key: str | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    euri_base_url: str = "https://api.euron.one/api/v1/euri"
+    euri_api_key: str | None = None
+    euri_model: str = "gpt-4.1"
+    ollama_base_url: str = "http://localhost:11434/v1"
+    ollama_api_key: str | None = None
+    ollama_model: str = "llama3.1:latest"
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=8)
+    agent_timeout_seconds: int = Field(default=60, ge=5, le=300)
+    agent_max_output_tokens: int = Field(default=2_000, ge=128, le=8_192)
+    agent_max_run_tokens: int = Field(default=20_000, ge=1_000, le=200_000)
+    agent_max_retries: int = Field(default=2, ge=0, le=3)
 
     @property
     def resolved_database_url(self) -> str | None:

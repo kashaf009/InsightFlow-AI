@@ -2,8 +2,8 @@
 
 ## Current focus
 
-- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.2 complete locally; push pending approval)
-- **Next sub-phase:** Phase 7.3 — Orchestrator loop, LLM adapter, budgets and retries.
+- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.3 complete and pushed; CI green)
+- **Next sub-phase:** Phase 7.4 — Context policy, run/event persistence, analysis API and workspace.
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
@@ -19,7 +19,7 @@
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
 | 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1                                                            |
-| 7     | Agent orchestration and natural-language analysis | [~] 7.2 complete locally; push pending approval                             | Push after approval, then build 7.3                                        |
+| 7     | Agent orchestration and natural-language analysis | [~] 7.3 complete and pushed; CI green                                        | Build 7.4                                                                  |
 | 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
@@ -1744,19 +1744,19 @@ data or remote system is touched.
 
 **Latest verification:** `uv run --locked --offline pytest tests/test_agent_tools.py -q` passes with 24 tests covering the closed ten-tool registry, unknown and `apply_cleaning` rejection, strict argument/step validation without echoing input values, analysis-dataset scope enforcement, two-user 404 isolation for datasets, versions, results, and dashboards, persisted schema/profile/validation reads, persisted KPI/comparison/group results with `result_id` traceability, preview-never-applies (no new dataset version), draft/validation/report composition without dashboard persistence, repeated-run determinism, budget exhaustion, safe `AGENT_TOOL_FAILED` mapping, and 404 propagation. Backend Ruff lint/format passes, and root `make test` passes with 288 backend tests (264 existing plus 24 new) and 102 frontend tests. No LLM call, route, migration, or dashboard persistence was added.
 
-### 7.3 — Orchestrator loop, LLM adapter, budgets and retries [ ]
+### 7.3 — Orchestrator loop, LLM adapter, budgets and retries [x]
 
 **Goal:** Run one bounded LLM tool-calling loop that plans, calls registered tools, validates every output, and stops safely on budget, timeout, or invalid output.
 
 **Steps:**
 
-- [ ] Confirm the provider profiles and add the server-side adapter behind a narrow interface (`plan`/`next_step` and schema-validated structured output): OpenAI-compatible `groq`, `euri`, and local `ollama` (default `http://localhost:11434/v1`, model from `OLLAMA_MODEL`; local mode needs no key). Keys stay in untracked `.env` only.
-- [ ] Add the single orchestrator loop: build the bounded context, request a plan, validate it, execute steps in order, feed typed tool results back, and finish with a structured answer or `needs_input`.
-- [ ] Enforce budgets: 8 tool calls, 60-second wall clock, per-call output-token cap, per-run token cap, and a bounded retry policy for transient idempotent reads only.
-- [ ] Validate every LLM plan and answer against its schema; reject unknown tools, extra fields, unregistered arguments, and numeric claims that do not reference a `result_id`.
-- [ ] Return `needs_input` with a specific clarifying question when a required column, metric definition, period, or filter is missing or ambiguous, instead of guessing.
-- [ ] Add offline tests with mocked/recorded LLM responses for a supported question, a missing-column question, an ambiguous metric, a tool failure, a budget overrun, a timeout, malformed JSON, and an attempt to call `apply_cleaning`.
-- [ ] Add settings for the provider, base URLs, models, token caps, and retry count to `backend/app/config/settings.py` and `backend/.env.example` with placeholders, including `LLM_PROVIDER`, `GROQ_*`, `EURI_*`, and `OLLAMA_*` (Ollama base URL default `http://localhost:11434/v1`).
+- [x] Confirm the provider profiles and add the server-side adapter behind a narrow interface (`plan`/`next_step` and schema-validated structured output): OpenAI-compatible `groq`, `euri`, and local `ollama` (default `http://localhost:11434/v1`, model from `OLLAMA_MODEL`; local mode needs no key). Keys stay in untracked `.env` only.
+- [x] Add the single orchestrator loop: build the bounded context, request a plan, validate it, execute steps in order, feed typed tool results back, and finish with a structured answer or `needs_input`.
+- [x] Enforce budgets: 8 tool calls, 60-second wall clock, per-call output-token cap, per-run token cap, and a bounded retry policy for transient idempotent reads only.
+- [x] Validate every LLM plan and answer against its schema; reject unknown tools, extra fields, unregistered arguments, and numeric claims that do not reference a `result_id`.
+- [x] Return `needs_input` with a specific clarifying question when a required column, metric definition, period, or filter is missing or ambiguous, instead of guessing.
+- [x] Add offline tests with mocked/recorded LLM responses for a supported question, a missing-column question, an ambiguous metric, a tool failure, a budget overrun, a timeout, malformed JSON, and an attempt to call `apply_cleaning`.
+- [x] Add settings for the provider, base URLs, models, token caps, and retry count to `backend/app/config/settings.py` and `backend/.env.example` with placeholders, including `LLM_PROVIDER`, `GROQ_*`, `EURI_*`, and `OLLAMA_*` (Ollama base URL default `http://localhost:11434/v1`).
 
 **Files involved:** `backend/app/services/agent.py`, `backend/app/services/llm.py`, `backend/app/config/settings.py`, `backend/.env.example`, `backend/pyproject.toml`/lockfile only if an SDK is required, `backend/tests/test_agent_orchestrator.py`, and `PROGRESS.md`.
 
@@ -1772,7 +1772,30 @@ data or remote system is touched.
 
 **Risks:** Provider-specific tool-calling formats can leak into core logic. Keep the adapter thin and the loop provider-agnostic. Live-provider behavior must be checked manually once, on demand, with a small prompt.
 
-**Needed from the user:** Confirm the default provider profile (`groq`, `euri`, or `ollama`) for local runs. Keys already exist in untracked `backend/.env`; no secret in chat.
+**Needed from the user:** Confirmed — the default provider profile is `ollama`
+(local `http://localhost:11434/v1`, `llama3.1:latest`, no key). Keys already
+exist in untracked `backend/.env`; no secret in chat.
+
+**Latest verification:** `uv run --locked --offline pytest
+tests/test_agent_orchestrator.py -q` passes with 27 offline tests covering a
+supported plan/execute/answer run, missing-column and ambiguous-metric
+`needs_input`, `apply_cleaning` and unknown-tool rejection before execution,
+schema-invalid plans, read-only retry versus no-retry for persisting calls, tool
+`needs_input`, tool-call/token/wall-clock budgets, malformed output, transport
+failure redaction, fabricated numbers and result IDs, ungrounded numeric
+claims, foreign-dataset rejection before any model call, cross-dataset plan
+rejection before any write, the answer-draft contract, the `ollama` default
+profile, provider key requirements, and the
+OpenAI-compatible request/response/error paths through `httpx.MockTransport`.
+No test calls a live provider. `backend/pyproject.toml` and `uv.lock` move
+`httpx` to runtime dependencies; no SDK was added. The optional live Ollama
+smoke check was not run because nothing was listening on
+`http://localhost:11434` in this workspace; transport failure is covered
+offline and surfaces as a safe `AGENT_TOOL_FAILED`.
+
+Full verification: `make test` passes with 315 backend tests (the previous 288
+plus the 27 new orchestrator/adapter tests) and 102 frontend tests, and Ruff
+lint/format is clean across `backend/app` and `backend/tests`.
 
 ### 7.4 — Context policy, run/event persistence, analysis API and workspace [ ]
 
@@ -1851,7 +1874,29 @@ data or remote system is touched.
 
 ## Log
 
-- 2026-11-01 — Completed Phase 7.2 locally (push pending user approval): added
+- 2026-11-01 — Completed Phase 7.3 and pushed it to `origin/feature/dev`
+  (`c0076a5`) after the user approved the push; GitHub Actions CI run
+  `41333617021` completed green on every step of the "Backend and frontend
+  quality" job. Work: the provider adapter in `backend/app/services/llm.py`
+  and the bounded orchestrator in `backend/app/services/agent.py`, plus 27
+  offline tests in `backend/tests/test_agent_orchestrator.py`. The adapter targets
+  OpenAI-compatible chat completions in JSON mode for `groq`, `euri`, and
+  `ollama`; the confirmed default is local `ollama`
+  (`http://localhost:11434/v1`, `llama3.1:latest`, no key). The orchestrator
+  reads a bounded schema snapshot through the existing owner-scoped tool code,
+  requests and validates an `AnalysisPlan`, rejects forbidden/unknown tools
+  before execution, runs steps through `execute_tool_call`, retries idempotent
+  reads only, attaches the executed tool results to the answer, and rejects
+  ungrounded numbers or result IDs. Budgets cover 8 tool calls, a 60-second
+  wall clock, per-call output tokens, per-run tokens, and transport retries.
+  Settings gained the `LLM_*`/`GROQ_*`/`EURI_*`/`OLLAMA_*`/`AGENT_*` values;
+  `httpx` moved to runtime dependencies and `uv.lock` was updated. No route,
+  migration, run persistence, or frontend change was added.
+
+- 2026-11-01 — Completed Phase 7.2 and pushed it to `origin/feature/dev`
+  (`0c5c81a`) after the user approved the push; GitHub Actions CI run
+  `41301727466` completed green on every step of the "Backend and frontend
+  quality" job. The slice added
   the closed ten-tool registry and owner-scoped execution in
   `backend/app/services/agent_tools.py`, plus 24 tests in
   `backend/tests/test_agent_tools.py`. Handlers delegate to the existing
@@ -1866,6 +1911,10 @@ data or remote system is touched.
   dataset. `docs/AGENT_TOOLS.md` records the execution-scope rule. `make test`
   passes with 288 backend tests (264 existing plus 24 new) and 102 frontend
   tests. Next: 7.3, after the default provider profile is confirmed.
+
+- 2026-11-01 — Started Phase 7.3 with the default provider profile set to
+  `ollama` (local `http://localhost:11434/v1`, `llama3.1:latest`, no key).
+  Tests stay offline against mocked OpenAI-compatible responses.
 
 - 2026-11-01 — Pushed Phase 7.1 and the CI concurrency fix to
   `origin/feature/dev` (`fe98cdc`) after the user approved the push. Also

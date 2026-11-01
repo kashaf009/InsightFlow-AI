@@ -256,6 +256,16 @@ persisted `result_id`, and a non-`ok` result cannot carry a payload. The
 provider adapter targets OpenAI-compatible endpoints and supports Groq, Euri,
 and a local Ollama server; tests run offline against mocked responses.
 
+Phase 7.3 adds the bounded orchestrator in `backend/app/services/agent.py` and
+the provider adapter in `backend/app/services/llm.py`. One run reads an
+owner-scoped schema snapshot, validates a JSON plan, rejects forbidden or
+unknown tools before execution, runs steps through the closed registry, retries
+only idempotent reads, and enforces tool-call, wall-clock, and token budgets.
+The final answer may cite only persisted `result_id` values produced by that
+run; a number that does not appear in those results is rejected. The default
+provider profile is local Ollama (`llama3.1:latest`, no key). No route,
+migration, or frontend change was added in this slice.
+
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value

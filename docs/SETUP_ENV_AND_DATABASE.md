@@ -77,11 +77,21 @@ MAX_UNCOMPRESSED_XLSX_MB=200
 PROCESSING_TIMEOUT_SECONDS=120
 
 # --- LLM / agent ---
-ANTHROPIC_API_KEY=replace-me
-LLM_MODEL=your-model-name
+# Provider profile: groq, euri, or ollama (local default, no key).
+LLM_PROVIDER=ollama
+GROQ_API_KEY=
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_BASE_URL=https://api.groq.com/openai/v1
+EURI_API_KEY=
+EURI_BASE_URL=https://api.euron.one/api/v1/euri
+EURI_MODEL=gpt-4.1
+OLLAMA_BASE_URL=http://localhost:11434/v1
+OLLAMA_MODEL=llama3.1:latest
 AGENT_MAX_TOOL_CALLS=8
 AGENT_TIMEOUT_SECONDS=60
 AGENT_MAX_OUTPUT_TOKENS=2000
+AGENT_MAX_RUN_TOKENS=20000
+AGENT_MAX_RETRIES=2
 ```
 
 Copy it and fill it in: `cp backend/.env.example backend/.env`.
