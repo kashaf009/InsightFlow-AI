@@ -140,7 +140,7 @@ function DashboardCard({
             Updated {formatUpdated(dashboard.updated_at)}
           </span>
         </div>
-        <h3 className="mt-3 font-display text-[20px] leading-7 text-[#1b1c19]">
+        <h3 className="mt-3 break-words font-display text-[20px] leading-7 text-[#1b1c19]">
           {dashboard.title}
         </h3>
         <p className="mt-1 text-[12px] leading-4 text-[#717973]">

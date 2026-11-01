@@ -48,7 +48,10 @@ export function DashboardKpiCard({ widget }: { widget: DashboardWidgetView }) {
     <article className={`${cardClassName} justify-between gap-4`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate font-display text-[19px] leading-6 text-[#1b1c19]">
+          <h3
+            className="truncate font-display text-[19px] leading-6 text-[#1b1c19]"
+            title={widget.title}
+          >
             {widget.title}
           </h3>
           <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#717973]">
@@ -89,9 +92,9 @@ export function DashboardChartCard({ widget }: { widget: DashboardWidgetView }) 
     <article className={`${cardClassName} gap-4`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-display text-[21px] leading-7 text-[#1b1c19]">
+          <h3 className="break-words font-display text-[21px] leading-7 text-[#1b1c19]">
             {widget.title}
-          </h2>
+          </h3>
           <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#717973]">
             {widgetTypeLabel(widget.widget_type)} · {widgetUnitText(widget)}
           </p>
@@ -162,9 +165,9 @@ export function DashboardTableCard({ widget }: { widget: DashboardWidgetView }) 
     <article className={`${cardClassName} gap-4`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-display text-[21px] leading-7 text-[#1b1c19]">
+          <h3 className="break-words font-display text-[21px] leading-7 text-[#1b1c19]">
             {widget.title}
-          </h2>
+          </h3>
           <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#717973]">
             Data table · {tableSourceLabel(widget.table_source ?? "metrics")} ·{" "}
             {widgetUnitText(widget)}
@@ -346,7 +349,7 @@ function BarChartView({ widget }: { widget: DashboardWidgetView }) {
 
 function DashboardUnavailable({ widget }: { widget: DashboardWidgetView }) {
   return (
-    <div className="rounded-lg border border-[#f4b8b2] bg-[#fdf0ee] p-3" role="status">
+    <div className="rounded-lg border border-[#f4b8b2] bg-[#fdf0ee] p-3" role="note">
       <p className="text-[12px] font-semibold text-[#932a22]">
         {widget.reason_code ?? "METRIC_UNAVAILABLE"}
       </p>
@@ -360,7 +363,10 @@ function DashboardUnavailable({ widget }: { widget: DashboardWidgetView }) {
 function WidgetWarnings({ widget }: { widget: DashboardWidgetView }) {
   if (widget.warnings.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-1 rounded-lg bg-[#f5f4ee] p-3 text-[12px] leading-4 text-[#414943]">
+    <ul
+      aria-label={`Stored metric warnings for ${widget.title}`}
+      className="flex flex-col gap-1 rounded-lg bg-[#f5f4ee] p-3 text-[12px] leading-4 text-[#414943]"
+    >
       {widget.warnings.map((warning) => (
         <li key={`${warning.code}-${warning.message}`}>
           <span className="font-mono text-[11px] text-[#717973]">{warning.code}</span>{" "}

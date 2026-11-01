@@ -36,7 +36,7 @@ export function ReportView({
               />
               Dashboard report · v{report.report_version}
             </div>
-            <h1 className="font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[38px] sm:leading-[46px]">
+            <h1 className="break-words font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[38px] sm:leading-[46px]">
               {report.dashboard_title}
             </h1>
             <p className="max-w-2xl text-[16px] leading-[26px] text-[#4f6356]">
@@ -291,7 +291,7 @@ function ReportKpiSummaryCard({ card }: { card: ReportKpiCard }) {
     <article className="flex min-h-[160px] flex-col justify-between rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)]">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#717973]">
+          <p className="break-words text-[11px] font-medium uppercase tracking-[0.08em] text-[#717973]">
             {card.title}
           </p>
           <p className="mt-1 text-[12px] text-[#4f6356]">
@@ -314,7 +314,7 @@ function ReportKpiSummaryCard({ card }: { card: ReportKpiCard }) {
       </p>
       <p className="mt-2 text-[12px] leading-4 text-[#717973]">
         {card.available
-          ? "Persisted analysis result"
+          ? "Available · persisted analysis result"
           : (card.reason ?? "The stored result is unavailable.")}
       </p>
     </article>

@@ -144,3 +144,53 @@ backend services.
   reference these result IDs instead of recomputing values in the browser.
 - No migration was needed; the existing `runs` and `analysis_results` schema
   supports the relationship.
+
+# Phase 6 decisions
+
+## Dashboard persistence and reload determinism
+
+- A saved dashboard stores only the versioned spec. Every widget references an
+  owner-scoped `analysis_results` row with `result_type = "metrics_query"`; the
+  spec never copies metric values, warnings, filters, or date ranges.
+- Reloading a dashboard revalidates each stored result server-side and copies
+  `date_range`, `filters`, `warnings`, `assumptions`, `returns_policy`,
+  `version_kind`, `row_count`, dataset/metric versions, and the selected metric
+  block from that payload. The browser never recomputes a metric.
+- The Phase 6 gate test saves a dashboard, reloads it twice, and asserts the full
+  response is identical while every widget field equals the stored payload. An
+  unavailable metric keeps its stored `reason_code` and `reason`; it is never
+  replaced with zero or a fabricated value.
+- Deleted result rows keep the saved layout readable with
+  `ANALYSIS_RESULT_NOT_FOUND`; malformed stored payloads fail with
+  `DASHBOARD_RESULT_INVALID` instead of leaking a stack trace.
+
+## Reports and exports
+
+- Reports are composed from persisted widgets plus the latest stored profile.
+  `findings` is always `{"status": "pending_phase_8", "findings": []}` until the
+  Phase 8 recommendation workflow exists.
+- Exports are limited to CSV and standalone HTML. CSV is serialized from one
+  immutable Parquet version with stable column order, RFC 4180 quoting, and
+  apostrophe-prefixing for headers and cells beginning with `=`, `+`, `-`, or `@`.
+  HTML is escaped, inline-only, and contains no scripts or external assets.
+- Export objects stay in the private `exports` bucket. Creation and read routes
+  require a JWT and ownership; the local download route is signature- and
+  expiry-gated. Supabase mode uses a real Storage signed URL.
+- The default signed-URL TTL is 300 seconds, the row cap is 200,000, and the size
+  cap is 25 MB. Failed writes or metadata persistence leave no row or object.
+
+## Accessibility and security gate
+
+- Every protected dashboard, report, and export route requires a valid Supabase
+  JWT; foreign resources return 404. Automated two-user tests cover dashboard
+  CRUD, report read, export create/read, and local capability downloads.
+- Frontend surfaces use explicit labels, `aria-invalid`/`aria-describedby` error
+  links, `aria-pressed` chart toggles with same-value tables, captioned tables,
+  focus trapping and focus restoration in the export dialog, wrapping titles, and
+  reduced-motion handling. Decorative icons are `aria-hidden`; icon-only controls
+  have accessible names.
+- No migration was added or applied in Phase 6.7. `scripts/check_migration.py`
+  remains the static check, and `make test` runs it with the full suite.
+- An authenticated-browser screenshot comparison and a live Supabase signed-URL
+  check cannot be claimed in this environment; they remain explicit evidence
+  gaps rather than passes.

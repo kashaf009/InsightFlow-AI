@@ -63,7 +63,7 @@ export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <div className="flex min-w-0 flex-col gap-2">
               <div className="flex flex-wrap items-center gap-3">
-                <h1 className="font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[38px] sm:leading-[46px]">
+                <h1 className="break-words font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[38px] sm:leading-[46px]">
                   {detail.title}
                 </h1>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#d2e8d8] px-2 py-0.5 text-[12px] font-medium text-[#2f5844]">

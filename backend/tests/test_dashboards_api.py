@@ -30,6 +30,7 @@ DATASET_B = UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
 RESULT_A = UUID("f1111111-1111-4111-8111-111111111111")
 RESULT_A2 = UUID("f2222222-2222-4222-8222-222222222222")
 RESULT_B = UUID("f3333333-3333-4333-8333-333333333333")
+GATE_RESULT = UUID("f4444444-4444-4444-8444-444444444444")
 
 
 def auth_header(user_id: UUID = USER_A) -> dict[str, str]:
@@ -129,6 +130,49 @@ def metrics_payload(dataset_id: UUID = DATASET_A, result_id: UUID = RESULT_A) ->
         "warnings": [],
         "missing_fields": [],
     }
+
+
+def gate_metrics_payload() -> dict:
+    """A persisted payload covering filters, warnings, and an unavailable metric."""
+
+    payload = metrics_payload(result_id=GATE_RESULT)
+    payload["date_range"] = {
+        "kind": "absolute",
+        "start": "2026-02-01",
+        "end": "2026-02-28",
+        "unit": None,
+        "count": None,
+        "offset": None,
+    }
+    payload["filters"] = [{"field": "region", "values": ["West", "East"]}]
+    payload["returns_policy"] = "exclude"
+    payload["metrics"] = [
+        {
+            "metric": "revenue",
+            "value": 865.5,
+            "unit": "currency",
+            "available": True,
+            "reason_code": None,
+            "reason": None,
+        },
+        {
+            "metric": "units_sold",
+            "value": None,
+            "unit": "units",
+            "available": False,
+            "reason_code": "MISSING_FIELDS",
+            "reason": "Units sold needs a mapped quantity column.",
+        },
+    ]
+    payload["warnings"] = [
+        {
+            "code": "MISSING_DATE_VALUES",
+            "count": 3,
+            "message": "Three rows without a usable date were excluded.",
+        }
+    ]
+    payload["assumptions"] = ["Negative revenue rows were excluded."]
+    return payload
 
 
 def widget(
@@ -485,3 +529,114 @@ def test_saved_dashboard_survives_deleted_result_and_invalid_payload(
     assert len(body["widgets"]) == 2
     assert all(item["available"] is False for item in body["widgets"])
     assert all(item["reason_code"] == "ANALYSIS_RESULT_NOT_FOUND" for item in body["widgets"])
+
+
+def test_phase6_gate_dashboard_routes_require_a_valid_token(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    client, _session = dashboard_client
+    created = create_dashboard(client)
+    assert created.status_code == 201
+    dashboard_id = created.json()["id"]
+
+    responses = [
+        client.get(f"/api/v1/projects/{PROJECT_A}/dashboards"),
+        client.post(
+            f"/api/v1/projects/{PROJECT_A}/dashboards",
+            json=dashboard_payload(),
+        ),
+        client.get(f"/api/v1/dashboards/{dashboard_id}"),
+        client.put(
+            f"/api/v1/dashboards/{dashboard_id}",
+            json={"title": "No token"},
+        ),
+        client.delete(f"/api/v1/dashboards/{dashboard_id}"),
+    ]
+    for response in responses:
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+        assert "Traceback" not in response.text
+
+
+def test_phase6_gate_two_reloads_match_persisted_payload_exactly(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    """Phase 6 gate: a saved dashboard reload is value-identical to persisted data."""
+
+    client, session = dashboard_client
+    payload = gate_metrics_payload()
+    session.add(
+        AnalysisResult(
+            id=GATE_RESULT,
+            dataset_id=DATASET_A,
+            result_type="metrics_query",
+            payload_json=payload,
+        )
+    )
+    session.commit()
+
+    widgets = [
+        widget("gate-revenue", "kpi", result_id=GATE_RESULT),
+        widget("gate-units", "kpi", result_id=GATE_RESULT, metric="units_sold"),
+        widget("gate-line", "line", result_id=GATE_RESULT),
+        widget("gate-bar", "bar", result_id=GATE_RESULT),
+        widget("gate-groups", "table", result_id=GATE_RESULT, table_source="groups"),
+        widget("gate-series", "table", result_id=GATE_RESULT, table_source="series"),
+        widget(
+            "gate-comparison",
+            "table",
+            result_id=GATE_RESULT,
+            table_source="comparison",
+        ),
+    ]
+    created = create_dashboard(client, dashboard_payload(widgets=widgets))
+    assert created.status_code == 201
+    dashboard_id = created.json()["id"]
+
+    first = client.get(f"/api/v1/dashboards/{dashboard_id}", headers=auth_header())
+    second = client.get(f"/api/v1/dashboards/{dashboard_id}", headers=auth_header())
+    assert first.status_code == 200
+    assert second.status_code == 200
+    first_body = first.json()
+    assert first_body == second.json()
+
+    assert [item["result_id"] for item in first_body["spec"]["widgets"]] == [
+        str(GATE_RESULT)
+    ] * len(widgets)
+    assert [item["id"] for item in first_body["spec"]["widgets"]] == [
+        item["id"] for item in widgets
+    ]
+
+    by_id = {item["widget_id"]: item for item in first_body["widgets"]}
+    assert len(by_id) == len(widgets)
+    for view in first_body["widgets"]:
+        assert view["result_id"] == str(GATE_RESULT)
+        assert view["date_range"] == payload["date_range"]
+        assert view["filters"] == payload["filters"]
+        assert view["warnings"] == payload["warnings"]
+        assert view["assumptions"] == payload["assumptions"]
+        assert view["returns_policy"] == payload["returns_policy"]
+        assert view["dataset_version"] == payload["dataset_version"]
+        assert view["metric_version"] == payload["metric_version"]
+        assert view["anchor_date"] == payload["anchor_date"]
+        assert view["row_count"] == payload["row_count"]
+
+    assert by_id["gate-revenue"]["metrics"] == [payload["metrics"][0]]
+    assert by_id["gate-revenue"]["unit"] == payload["metrics"][0]["unit"]
+    assert by_id["gate-units"]["metrics"] == [payload["metrics"][1]]
+    assert by_id["gate-units"]["available"] is False
+    assert by_id["gate-units"]["unit"] == payload["metrics"][1]["unit"]
+    assert by_id["gate-units"]["reason_code"] == payload["metrics"][1]["reason_code"]
+    assert by_id["gate-units"]["reason"] == payload["metrics"][1]["reason"]
+    assert by_id["gate-line"]["series"] == payload["series"][0]
+    assert by_id["gate-bar"]["groups"] == payload["groups"][0]
+    assert by_id["gate-groups"]["groups"] == payload["groups"][0]
+    assert by_id["gate-series"]["series"] == payload["series"][0]
+    assert by_id["gate-comparison"]["comparison"] == payload["comparison"]
+
+    foreign = client.get(
+        f"/api/v1/dashboards/{dashboard_id}",
+        headers=auth_header(USER_B),
+    )
+    assert foreign.status_code == 404
+    assert foreign.json()["error"]["code"] == "DASHBOARD_NOT_FOUND"
