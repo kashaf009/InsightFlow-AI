@@ -194,3 +194,26 @@ backend services.
 - An authenticated-browser screenshot comparison and a live Supabase signed-URL
   check cannot be claimed in this environment; they remain explicit evidence
   gaps rather than passes.
+
+# Phase 7 decisions
+
+## Agent tools and orchestration
+
+- The agent may call only ten registered tools. `apply_cleaning` is not one of
+  them; applying a preview stays a user-approved action on the existing cleaning
+  endpoint. Dashboard-spec tools return drafts or validation summaries and never
+  persist a dashboard.
+- Tool arguments and results use strict `extra="forbid"` models. A result carries
+  a payload only when its status is `ok`, so a failed tool cannot leak a partial
+  number. Metric results must carry a persisted `result_id` that appears in the
+  result's `result_ids`.
+- Analysis runs reuse the existing `runs` table with `run_type = "analysis"` and
+  the existing `agent_events` table; `analysis_id` is the run ID. No migration is
+  needed.
+- The LLM provider sits behind one adapter that speaks OpenAI-compatible chat
+  completions. Provider profiles cover Groq, Euri, and a local Ollama server
+  (`http://localhost:11434/v1` by default, model from `OLLAMA_MODEL`, no key in
+  local mode). The provider, base URL, model, and key are server-side settings;
+  keys live only in untracked `.env` files.
+- Tests run offline against mocked/recorded responses. A live provider check is
+  an on-demand manual step, not part of `make test`.

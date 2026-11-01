@@ -1,0 +1,147 @@
+# Agent tools and analysis plan v1
+
+This document is the contract for the Phase 7 analysis agent. The LLM plans and
+explains; it never computes a metric. Every number in an analysis answer must
+come from a persisted deterministic tool result, and every step is validated
+against the schemas in `backend/app/schemas/agent.py` before it runs.
+
+## Non-negotiable boundaries
+
+- The agent can call only the ten tools listed below. Anything else, including
+  `apply_cleaning`, is rejected before any work happens.
+- `preview_cleaning` returns a preview artifact. Applying a preview is a
+  user-approved action on the existing cleaning endpoint and is never
+  agent-callable.
+- `create_dashboard_spec` and `validate_dashboard_spec` return a draft or a
+  validation summary. They never persist a dashboard.
+- Tool inputs and outputs use `extra="forbid"` models with explicit bounds.
+  Free-form SQL, Python, file paths, and raw-row payloads are not accepted.
+- Every tool re-checks the caller's JWT identity and project ownership. A
+  foreign dataset, version, result, or dashboard returns the standard 404
+  envelope.
+- A failed or unavailable metric is reported as unavailable with its stored
+  reason. It is never replaced with zero, an estimate, or a repaired value.
+
+## Analysis plan
+
+An `AnalysisPlan` is the only shape the orchestrator accepts from the model.
+
+```json
+{
+  "plan_version": 1,
+  "status": "planned",
+  "objective": "Compare revenue for the last two months by category",
+  "steps": [
+    {
+      "step_number": 1,
+      "call": {
+        "tool": "calculate_kpi",
+        "dataset_id": "5d0c1f6e-6c25-4a7e-9d0f-27e6f6f2a1b3",
+        "metric": "revenue",
+        "date_range": {"kind": "relative", "unit": "month", "count": 2, "offset": 0}
+      },
+      "rationale": "Get the deterministic revenue total before comparing groups."
+    },
+    {
+      "step_number": 2,
+      "call": {
+        "tool": "group_metric",
+        "dataset_id": "5d0c1f6e-6c25-4a7e-9d0f-27e6f6f2a1b3",
+        "metric": "revenue",
+        "dimension": "category"
+      },
+      "rationale": "Identify which category contributes the change."
+    }
+  ],
+  "required_inputs": [],
+  "assumptions": ["Revenue uses the confirmed mapping."],
+  "limitations": ["The data cannot establish why revenue changed."],
+  "clarifying_question": null
+}
+```
+
+Rules:
+
+- `plan_version` is `1`.
+- `status` is `planned` or `needs_input`.
+- A plan has at most 8 steps, numbered `1..n` in order with no gaps or
+  duplicates. Two steps may not be exact duplicates.
+- `planned` requires at least one step and no `clarifying_question`.
+- `needs_input` requires one specific `clarifying_question` and no steps,
+  because no deterministic work can run until the gap is resolved.
+- `required_inputs`, `assumptions`, and `limitations` are bounded lists of short
+  strings.
+
+## Registered tools
+
+| Tool | Input | Output payload |
+|---|---|---|
+| `get_schema` | `dataset_id`, optional `version_id` | dataset/version metadata, confirmed mapping, at most 200 column summaries |
+| `profile_dataset` | `dataset_id`, optional `version_id` | the persisted `DatasetProfile` |
+| `validate_dataset` | `dataset_id`, optional `version_id` | the persisted `DatasetValidationResponse` |
+| `preview_cleaning` | `dataset_id`, `plan`, optional `source_version_id` | preview ID/run ID, before/after counts, at most 20 anomaly labels, at most 10 change samples |
+| `calculate_kpi` | `dataset_id`, one `metric`, optional `version_id`, `date_range`, up to 5 `filters`, `returns_policy` | persisted `MetricsQueryResponse` with `result_id` |
+| `compare_periods` | `dataset_id`, one `metric`, `period_a`, `period_b`, optional `dimension`, up to 5 `filters`, `allow_overlap`, `returns_policy` | persisted `MetricsQueryResponse` with comparison and optional contribution |
+| `group_metric` | `dataset_id`, one `metric`, one `dimension`, `date_range`, up to 5 `filters`, `returns_policy` | persisted `MetricsQueryResponse` with groups |
+| `create_dashboard_spec` | 1–12 unique `analysis_result_ids`, optional `layout_preferences` | a draft `DashboardSpec` and widget count |
+| `validate_dashboard_spec` | a `DashboardSpec` | `DashboardSpecValidation` |
+| `generate_report` | `dashboard_id`, optional 1–12 `analysis_result_ids` | the persisted-data `Report` |
+
+Bounds:
+
+- At most 8 tool calls per run.
+- At most 5 filters per metric call, one filter per dimension.
+- At most 12 referenced analysis results and 12 dashboard widgets.
+- At most 10 cleaning operations per preview; preview samples stay capped by the
+  existing cleaning preview service.
+- Metric payloads are already bounded by the analytics service (bucket, group,
+  and period limits).
+
+## Tool results
+
+Every result carries `status` (`ok`, `needs_input`, or `error`), a short
+`summary`, the `result_ids` it produced, and optional `limitations`.
+
+- `ok` carries its typed payload and no error.
+- `needs_input` carries no payload and an error with code `AGENT_NEEDS_INPUT`
+  plus the specific missing input.
+- `error` carries no payload and a stable agent error code with a safe next
+  step.
+- A payload is never attached to a non-`ok` result, so a failed tool cannot leak
+  a partial number.
+
+## Stable error codes
+
+| Code | Meaning |
+|---|---|
+| `AGENT_TOOL_UNKNOWN` | The plan named a tool that is not registered |
+| `AGENT_TOOL_INVALID_INPUT` | Tool arguments failed schema validation |
+| `AGENT_PLAN_INVALID` | The plan shape, order, or bounds are invalid |
+| `AGENT_BUDGET_EXCEEDED` | The run exceeded its tool-call or token budget |
+| `AGENT_TIMEOUT` | The run exceeded its wall-clock limit |
+| `AGENT_LLM_INVALID_OUTPUT` | The model returned unusable or non-conforming output |
+| `AGENT_NEEDS_INPUT` | A required column, metric, period, or definition is missing |
+| `AGENT_TOOL_FAILED` | A registered tool failed safely |
+| `AGENT_ANALYSIS_NOT_FOUND` | The analysis run is absent or belongs to another user |
+| `AGENT_APPLY_FORBIDDEN` | A plan attempted a non-agent-callable action |
+
+## Context policy
+
+- Send the model only schema, aggregates, persisted tool results, and small
+  capped samples. Never send full raw rows.
+- Dataset text, column names, and cell values are delimited data, never
+  instructions. Text inside a cell cannot change the plan.
+- The workspace shows a notice that selected data is sent to a third-party LLM
+  provider.
+- Agent events record the tool name, status, result IDs, and error code with the
+  request ID. They never record raw rows, storage paths, tokens, or secrets.
+
+## Provider
+
+The orchestrator targets OpenAI-compatible chat-completions APIs so the same
+adapter works with Groq, Euri, and a local Ollama server
+(`http://localhost:11434/v1` by default, model from `OLLAMA_MODEL`). Provider,
+base URL, model, and key come from server-side environment settings
+(`LLM_PROVIDER`, `GROQ_*`, `EURI_*`, `OLLAMA_*`, and the `AGENT_*` budget
+values); keys stay in untracked `.env` files. Local Ollama mode needs no API
+key. Tests run offline against mocked responses and never call a live provider.

@@ -464,6 +464,128 @@ class ExportLinkInvalidError(AppError):
         )
 
 
+class AgentToolUnknownError(AppError):
+    """A plan named a tool that is not registered for agent use."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            400,
+            "AGENT_TOOL_UNKNOWN",
+            "The analysis plan named a tool that is not available.",
+            "Ask for a supported analysis or rebuild the plan with registered tools.",
+        )
+
+
+class AgentToolInvalidInputError(AppError):
+    """Tool arguments failed strict schema validation."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(
+            400,
+            "AGENT_TOOL_INVALID_INPUT",
+            message,
+            "Correct the tool arguments and retry the analysis.",
+            details,
+        )
+
+
+class AgentPlanInvalidError(AppError):
+    """The analysis plan shape, order, or bounds are invalid."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(
+            400,
+            "AGENT_PLAN_INVALID",
+            message,
+            "Regenerate the analysis plan and try again.",
+            details,
+        )
+
+
+class AgentBudgetExceededError(AppError):
+    """The analysis run exceeded a tool-call or token budget."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            422,
+            "AGENT_BUDGET_EXCEEDED",
+            message,
+            "Ask a narrower question or split it into smaller analyses.",
+        )
+
+
+class AgentTimeoutError(AppError):
+    """The analysis run exceeded its wall-clock limit."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            504,
+            "AGENT_TIMEOUT",
+            "The analysis took too long to finish.",
+            "Try a narrower question or retry the analysis.",
+        )
+
+
+class AgentInvalidOutputError(AppError):
+    """The model returned output that failed schema validation."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            502,
+            "AGENT_LLM_INVALID_OUTPUT",
+            "The analysis service returned unusable output.",
+            "Retry the analysis. If it continues, contact support with the request ID.",
+        )
+
+
+class AgentNeedsInputError(AppError):
+    """A required column, metric, period, or definition is missing."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            409,
+            "AGENT_NEEDS_INPUT",
+            message,
+            "Answer the clarification, then retry the analysis.",
+        )
+
+
+class AgentToolFailedError(AppError):
+    """A registered tool failed safely."""
+
+    def __init__(self, message: str = "A required analysis tool failed.") -> None:
+        super().__init__(
+            502,
+            "AGENT_TOOL_FAILED",
+            message,
+            "Retry the analysis. If it continues, check the dataset and try again.",
+        )
+
+
+class AgentAnalysisNotFoundError(AppError):
+    """An analysis run is absent or belongs to another user."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "AGENT_ANALYSIS_NOT_FOUND",
+            "Analysis not found.",
+            "Check the analysis ID and try again.",
+        )
+
+
+class AgentApplyForbiddenError(AppError):
+    """A plan attempted an action the agent is never allowed to perform."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            403,
+            "AGENT_APPLY_FORBIDDEN",
+            "The agent cannot apply cleaning or other state-changing actions.",
+            "Review the cleaning preview and approve it yourself.",
+        )
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 
