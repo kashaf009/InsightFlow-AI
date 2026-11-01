@@ -126,9 +126,33 @@ Every result carries `status` (`ok`, `needs_input`, or `error`), a short
 | `AGENT_TIMEOUT` | The run exceeded its wall-clock limit |
 | `AGENT_LLM_INVALID_OUTPUT` | The model returned unusable or non-conforming output |
 | `AGENT_NEEDS_INPUT` | A required column, metric, period, or definition is missing |
-| `AGENT_TOOL_FAILED` | A registered tool failed safely |
+| `AGENT_TOOL_FAILED` | A registered tool or the model provider failed safely |
 | `AGENT_ANALYSIS_NOT_FOUND` | The analysis run is absent or belongs to another user |
 | `AGENT_APPLY_FORBIDDEN` | A plan attempted a non-agent-callable action |
+
+## Orchestrator
+
+`run_agent` performs one bounded run:
+
+1. Read a bounded schema/mapping snapshot through the same owner-scoped tool
+   code the registry uses. A foreign dataset fails before any model call.
+2. Ask the adapter for a JSON plan and validate it against `AnalysisPlan`.
+   Forbidden and unknown tool names are rejected before execution.
+3. Execute steps in order through `execute_tool_call`, feeding the typed
+   results into the answer prompt. Tool calls that persist a result are never
+   retried; only idempotent reads are retried.
+4. Ask the adapter for a JSON answer draft, then attach the tool results that
+   actually executed. The model cannot supply `tool_results` or invent a
+   `result_id`.
+5. Reject an answer whose numeric claim has no `result_id`, cites an unexecuted
+   ID, or mentions a decimal, currency, or percentage value that is absent from
+   the executed results. The summary is checked the same way.
+
+Budgets are enforced before every model call and every tool call: at most eight
+tool calls, a 60-second wall clock, a per-call output-token cap, a per-run token
+cap, and a bounded transport-retry count. Exceeding any of them stops the run
+with `AGENT_BUDGET_EXCEEDED` or `AGENT_TIMEOUT`; a tool failure stops it with
+`AGENT_TOOL_FAILED` and no partial numeric answer.
 
 ## Context policy
 
@@ -145,8 +169,12 @@ Every result carries `status` (`ok`, `needs_input`, or `error`), a short
 
 The orchestrator targets OpenAI-compatible chat-completions APIs so the same
 adapter works with Groq, Euri, and a local Ollama server
-(`http://localhost:11434/v1` by default, model from `OLLAMA_MODEL`). Provider,
-base URL, model, and key come from server-side environment settings
-(`LLM_PROVIDER`, `GROQ_*`, `EURI_*`, `OLLAMA_*`, and the `AGENT_*` budget
-values); keys stay in untracked `.env` files. Local Ollama mode needs no API
-key. Tests run offline against mocked responses and never call a live provider.
+(`http://localhost:11434/v1` by default, model from `OLLAMA_MODEL`). The
+default profile is `ollama` (`llama3.1:latest`), which needs no API key.
+Requests use JSON mode (`response_format: {"type": "json_object"}`),
+`temperature: 0`, and the per-call output-token cap. Provider, base URL, model,
+and key come from server-side environment settings (`LLM_PROVIDER`, `GROQ_*`,
+`EURI_*`, `OLLAMA_*`, and the `AGENT_*` budget values); keys stay in untracked
+`.env` files. A missing key for `groq` or `euri` fails configuration before any
+request. Tests run offline against mocked responses and never call a live
+provider.
