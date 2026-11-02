@@ -13,7 +13,12 @@ from ..models import Dataset, DatasetVersion, Project, Run, RunStatus, RunType
 
 _RUN_TYPES = frozenset(run_type.value for run_type in RunType)
 _TERMINAL_STATUSES = frozenset(
-    {RunStatus.SUCCEEDED.value, RunStatus.FAILED.value, RunStatus.INTERRUPTED.value}
+    {
+        RunStatus.SUCCEEDED.value,
+        RunStatus.NEEDS_INPUT.value,
+        RunStatus.FAILED.value,
+        RunStatus.INTERRUPTED.value,
+    }
 )
 _TRANSITIONS = {
     RunStatus.QUEUED.value: frozenset({RunStatus.RUNNING.value}),
@@ -258,7 +263,7 @@ class RunRepository:
                     error_code or "RUN_INTERRUPTED", fallback="RUN_INTERRUPTED"
                 )
             )
-            if target == RunStatus.SUCCEEDED.value:
+            if target in {RunStatus.SUCCEEDED.value, RunStatus.NEEDS_INPUT.value}:
                 run.error_code = None
             if target == RunStatus.INTERRUPTED.value and error_code is None:
                 run.error_code = "RUN_INTERRUPTED"
@@ -288,6 +293,26 @@ class RunRepository:
             run_id,
             owner_id,
             RunStatus.SUCCEEDED,
+            summary=summary,
+            summary_json=summary_json,
+            at=at,
+        )
+
+    @staticmethod
+    def mark_needs_input(
+        session: Session,
+        run_id: UUID,
+        owner_id: UUID,
+        *,
+        summary: Mapping[str, Any] | None = None,
+        summary_json: Mapping[str, Any] | None = None,
+        at: datetime | None = None,
+    ) -> Run | None:
+        return RunRepository.transition(
+            session,
+            run_id,
+            owner_id,
+            RunStatus.NEEDS_INPUT,
             summary=summary,
             summary_json=summary_json,
             at=at,

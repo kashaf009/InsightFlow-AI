@@ -574,6 +574,18 @@ class AgentAnalysisNotFoundError(AppError):
         )
 
 
+class AgentAnalysisNotReadyError(AppError):
+    """An analysis cannot produce a dashboard yet."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "AGENT_ANALYSIS_NOT_READY",
+            "This analysis does not have a dashboard-ready result yet.",
+            "Wait for the analysis to finish with a supported metric result and try again.",
+        )
+
+
 class AgentApplyForbiddenError(AppError):
     """A plan attempted an action the agent is never allowed to perform."""
 

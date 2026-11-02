@@ -217,3 +217,30 @@ backend services.
   keys live only in untracked `.env` files.
 - Tests run offline against mocked/recorded responses. A live provider check is
   an on-demand manual step, not part of `make test`.
+
+## Analysis API, context and events
+
+- The base prompt context carries only the dataset schema and persisted profile
+  aggregates. Raw rows are never in the base context; a tool that needs samples
+  (`preview_cleaning`) returns bounded, capped values inside its own result.
+  Dataset text is delimited as data and never treated as instructions.
+- The three analysis routes are `POST
+  /api/v1/datasets/{dataset_id}/analyses`, `GET /api/v1/analyses/{analysis_id}`,
+  and `POST /api/v1/analyses/{analysis_id}/dashboard`. Each requires a Supabase
+  JWT and project ownership; another user's analysis returns 404.
+- Analysis runs reuse `runs` with `run_type = "analysis"` (`analysis_id` is the
+  run ID) and `agent_events`; no Phase 7 migration was added. The plan is stored
+  in `runs.plan_json`, a payload-free answer envelope in `runs.summary_json`, and
+  each step, tool call, and retry in `agent_events`. Events are sanitized before
+  persistence to drop paths, tokens, secrets, raw rows, and empty nested objects.
+- `needs_input` is a terminal run status (`running → needs_input`) with no
+  `error_code`. It carries one clarifying question and missing-data notes, and
+  the workspace shows no numbers in that state.
+- Analysis responses expose only tool name, status, summary, cited `result_id`s,
+  and `error_code`. Tool payloads and raw rows are never returned. Dashboard
+  handoff accepts only widget `result_id`s produced by that analysis, and an
+  analysis that is not finished fails with `409 AGENT_ANALYSIS_NOT_READY`.
+- The workspace is built from the matching `UI/` reference and covers the
+  composer, run progress, tool-step list, grounded answer with evidence, the
+  `needs_input` clarification state, a safe failure state, and the third-party
+  LLM notice.

@@ -136,6 +136,9 @@ function WorkspaceNavigation({
       if (datasetsHref) return datasetsHref;
       return encodedProjectId ? `/projects/${encodedProjectId}/datasets/upload` : null;
     }
+    if (section === "analysis") {
+      return encodedProjectId ? `/projects/${encodedProjectId}/analyses` : null;
+    }
     if (section === "dashboards") {
       return encodedProjectId ? `/projects/${encodedProjectId}/dashboards` : null;
     }
