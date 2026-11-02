@@ -245,6 +245,27 @@ backend services.
   `needs_input` clarification state, a safe failure state, and the third-party
   LLM notice.
 
+## Recommendations
+
+- Recommendations are persisted on the analysis run in `runs.summary_json` and
+  surfaced in the analysis workspace. Dashboard reports include the latest
+  verified recommendation set for the dataset from a succeeded analysis run.
+  This adds no migration and builds no new recommendation table.
+- The contract in `backend/app/schemas/recommendations.py` separates a measured
+  `finding`, an `interpretation` that is explicitly a hypothesis, and an
+  `action`. A finding requires at least one persisted `result_id`; every
+  recommendation requires at least one limitation. The schema cannot represent
+  an executable action or an impact estimate.
+- Every action is `advisory_only` and carries `requires_human_approval: true`.
+  No Phase 8 path executes an external action; any future execution path must
+  add an explicit human-approval boundary before it can run.
+- Enforcement is per recommendation. An item with an unknown result ID, an
+  ungrounded number, causal language, or an unsupported impact claim is dropped,
+  valid siblings are kept, and a visible limitation records the withholding.
+  Nothing unsupported is persisted or displayed.
+- Impact estimates are out of scope until an explicit model and assumptions
+  exist, as required by FR-064.
+
 ## Evaluation gate
 
 - The Phase 7.5 evaluation set is fixed in

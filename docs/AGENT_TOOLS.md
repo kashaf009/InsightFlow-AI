@@ -165,6 +165,40 @@ with `AGENT_BUDGET_EXCEEDED` or `AGENT_TIMEOUT`; a tool failure stops it with
 - Agent events record the tool name, status, result IDs, and error code with the
   request ID. They never record raw rows, storage paths, tokens, or secrets.
 
+## Recommendations
+
+Phase 8.1 adds the strict recommendation contract in
+`backend/app/schemas/recommendations.py`. It is not yet generated or rendered;
+later slices add enforcement and UI surfaces.
+
+One recommendation separates three things that must never be blurred:
+
+- `finding`: a measured fact with `text` and at least one
+  `RecommendationEvidence` entry. Each entry carries a persisted `result_id`,
+  an optional metric, and an optional human-readable label. Evidence stores
+  references only; values stay in `analysis_results` so they cannot drift.
+- `interpretation`: a hypothesis about the finding, explicitly not a measured
+  fact.
+- `action`: a suggested next step with `execution: "advisory_only"` and
+  `requires_human_approval: true`. No control path may treat it as executable.
+
+Every recommendation also carries `title`, `confidence` (`low`, `medium`, or
+`high`), and at least one `limitation`. A finding without evidence, a
+recommendation without a limitation, duplicate result IDs inside one finding,
+unknown confidence, and extra fields are all rejected by the schema.
+
+A `RecommendationSet` is bounded to five items and has one of three states:
+
+| Status | Meaning | Invariant |
+|---|---|---|
+| `available` | Verified recommendations | At least one item; a withheld count requires a limitation |
+| `withheld` | Every generated item was rejected | No items, a positive `withheld_count`, and explanatory limitations |
+| `unavailable` | Generation was not attempted | No items, no withheld count, and an explanatory limitation |
+
+The contract has no impact-estimate field. FR-064 permits impact estimates only
+with an explicit model and assumptions, and Phase 8 does not introduce such a
+model.
+
 ## Evaluation gate
 
 Phase 7.5 fixes the evaluation set in
