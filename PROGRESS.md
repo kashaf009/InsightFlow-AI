@@ -2,10 +2,10 @@
 
 ## Current focus
 
-- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.4 complete locally; push pending approval)
+- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.4 complete and pushed; CI green)
 - **Next sub-phase:** Phase 7.5 — Deterministic evaluation gate and Phase 7 close.
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
-- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this), and the GitHub CLI is not installed, so the default cannot be changed from this workspace yet. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
+- **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this). The GitHub CLI is now installed and authenticated, but the default branch has not been changed from this workspace. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
 
 ## Overview
@@ -19,7 +19,7 @@
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
 | 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1                                                            |
-| 7     | Agent orchestration and natural-language analysis | [~] 7.4 complete locally; push pending approval                              | Build 7.5                                                                  |
+| 7     | Agent orchestration and natural-language analysis | [~] 7.4 complete and pushed; CI green                                        | Build 7.5                                                                  |
 | 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
@@ -1891,6 +1891,26 @@ clean.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-02 — Completed Phase 7.4 and pushed it to `origin/feature/dev`
+  (`61d434e`) after the user approved the push; GitHub Actions CI run
+  `41405627725` completed green on the "Backend and frontend quality" job. Work:
+  the bounded context builder in `backend/app/services/agent_context.py`, the
+  `AgentEvent` model and sanitizing `AgentEventRepository`, the owner-scoped
+  `AnalysesRepository`, the analysis request/response schemas, the background
+  worker in `backend/app/services/analysis_tasks.py`, and the create/get/dashboard
+  routes in `backend/app/api/endpoints/analyses.py`. Analysis runs reuse `runs`
+  (`run_type = "analysis"`) and `agent_events`; `needs_input` is a terminal run
+  status without an error code. The frontend adds the typed analyses API client,
+  the `/projects/[projectId]/analyses` route, and the workspace with the
+  composer, polled progress, step list, grounded answer and evidence, the
+  `needs_input` clarification state, the safe failure state, and the
+  third-party-LLM notice. Tests: 9 backend analysis API tests and 18 frontend
+  client/workspace tests. `make test` passes with 324 backend and 120 frontend
+  tests; Ruff, ESLint, TypeScript, Prettier, the production build, and the
+  migration static check are clean. No migration was added. README and
+  `docs/DECISIONS.md` document the routes, context policy, event persistence, and
+  dashboard handoff.
 
 - 2026-11-01 — Completed Phase 7.3 and pushed it to `origin/feature/dev`
   (`c0076a5`) after the user approved the push; GitHub Actions CI run
