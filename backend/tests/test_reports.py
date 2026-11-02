@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from time import time
 from uuid import UUID
 
@@ -26,6 +27,7 @@ DATASET_A = UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
 RESULT_A = UUID("f1111111-1111-4111-8111-111111111111")
 PROFILE_RUN = UUID("a1111111-1111-4111-8111-111111111111")
 PROFILE_RESULT = UUID("a2222222-2222-4222-8222-222222222222")
+ANALYSIS_RUN = UUID("b1111111-1111-4111-8111-111111111111")
 
 
 def auth_header(user_id: UUID = USER_A) -> dict[str, str]:
@@ -122,6 +124,76 @@ def metrics_payload(dataset_id: UUID = DATASET_A, result_id: UUID = RESULT_A) ->
         "assumptions": ["Returns are net-included."],
         "warnings": [],
         "missing_fields": [],
+    }
+
+
+def recommendation_set(status: str = "available") -> dict:
+    if status != "available":
+        return {
+            "recommendation_version": 1,
+            "status": "unavailable",
+            "items": [],
+            "withheld_count": 0,
+            "limitations": ["No evidence-backed recommendation could be generated."],
+        }
+    return {
+        "recommendation_version": 1,
+        "status": "available",
+        "items": [
+            {
+                "title": "Review revenue performance",
+                "finding": {
+                    "text": "Revenue was 865.50.",
+                    "evidence": [
+                        {
+                            "result_id": str(RESULT_A),
+                            "metric": "revenue",
+                            "label": "Total revenue",
+                        }
+                    ],
+                },
+                "interpretation": {"text": "The result may reflect normal period variation."},
+                "action": {"text": "Review pricing and availability with the team."},
+                "confidence": "medium",
+                "limitations": ["The data does not establish the cause of the change."],
+            }
+        ],
+        "withheld_count": 0,
+        "limitations": [],
+    }
+
+
+def analysis_payload(recommendations: dict | None = None) -> dict:
+    return {
+        "envelope_version": 1,
+        "answer": {
+            "status": "succeeded",
+            "summary": "Revenue is available from the stored result.",
+            "observations": [
+                {
+                    "text": "Revenue was 865.50.",
+                    "result_ids": [str(RESULT_A)],
+                    "metric": "revenue",
+                }
+            ],
+            "clarifying_question": None,
+            "missing_data": [],
+            "limitations": [],
+            "recommendations": recommendations or recommendation_set(),
+        },
+        "tools": [
+            {
+                "tool": "calculate_kpi",
+                "status": "ok",
+                "summary": "Calculated revenue.",
+                "result_ids": [str(RESULT_A)],
+                "error_code": None,
+            }
+        ],
+        "tool_calls_used": 1,
+        "total_tokens": 10,
+        "elapsed_seconds": 0.1,
+        "error_message": None,
     }
 
 
@@ -252,6 +324,22 @@ def add_profile(session: Session, payload: dict | None = None) -> None:
     session.commit()
 
 
+def add_analysis(session: Session, recommendations: dict | None = None) -> None:
+    session.add(
+        Run(
+            id=ANALYSIS_RUN,
+            project_id=PROJECT_A,
+            dataset_id=DATASET_A,
+            run_type=RunType.ANALYSIS.value,
+            status="succeeded",
+            request_text="What was total revenue?",
+            summary_json=analysis_payload(recommendations),
+            finished_at=datetime.now(UTC),
+        )
+    )
+    session.commit()
+
+
 def test_report_requires_a_valid_token(
     dashboard_client: tuple[TestClient, Session],
 ) -> None:
@@ -309,8 +397,11 @@ def test_report_marks_missing_profile_and_empty_findings(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["findings"]["status"] == "pending_phase_8"
-    assert body["findings"]["findings"] == []
+    assert body["findings"]["status"] == "unavailable"
+    assert body["findings"]["analysis_id"] is None
+    assert body["findings"]["recommendations"]["status"] == "unavailable"
+    assert body["findings"]["recommendations"]["items"] == []
+    assert body["findings"]["recommendations"]["limitations"]
     assert body["quality_notes"]["status"] == "unavailable"
     assert body["limitations"]
     assert body["kpis"][0]["value"] == 865.5
@@ -364,6 +455,58 @@ def test_report_maps_stored_profile_quality_notes(
     assert notes["warnings"] == []
 
 
+def test_report_includes_latest_verified_recommendations_with_provenance(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    client, session = dashboard_client
+    add_analysis(session)
+    created = create_dashboard(client, dashboard_payload(widget()))
+    dashboard_id = created.json()["id"]
+
+    response = client.get(
+        f"/api/v1/dashboards/{dashboard_id}/report",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    findings = response.json()["findings"]
+    assert findings["status"] == "available"
+    assert findings["analysis_id"] == str(ANALYSIS_RUN)
+    assert findings["analysis_request"] == "What was total revenue?"
+    assert findings["analysis_finished_at"]
+    recommendations = findings["recommendations"]
+    assert recommendations["status"] == "available"
+    item = recommendations["items"][0]
+    assert item["finding"]["evidence"][0]["result_id"] == str(RESULT_A)
+    assert item["action"] == {
+        "text": "Review pricing and availability with the team.",
+        "execution": "advisory_only",
+        "requires_human_approval": True,
+    }
+    assert item["limitations"] == ["The data does not establish the cause of the change."]
+
+
+def test_report_shows_unavailable_when_analysis_has_no_verified_recommendations(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    client, session = dashboard_client
+    add_analysis(session, recommendation_set("unavailable"))
+    created = create_dashboard(client, dashboard_payload(widget()))
+    dashboard_id = created.json()["id"]
+
+    response = client.get(
+        f"/api/v1/dashboards/{dashboard_id}/report",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    findings = response.json()["findings"]
+    assert findings["status"] == "unavailable"
+    assert findings["analysis_id"] == str(ANALYSIS_RUN)
+    assert findings["recommendations"]["status"] == "unavailable"
+    assert findings["recommendations"]["items"] == []
+
+
 def test_report_treats_unreadable_profile_as_unavailable(
     dashboard_client: tuple[TestClient, Session],
 ) -> None:
@@ -399,11 +542,11 @@ def test_report_contains_no_fabricated_findings_text(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["findings"] == {"status": "pending_phase_8", "findings": []}
+    assert body["findings"]["status"] == "unavailable"
+    assert body["findings"]["recommendations"]["items"] == []
     serialized = response.text.lower()
     for forbidden in (
         "tier-1",
-        "confidence",
         "suggested action",
         "observed fact",
         "possible reason",

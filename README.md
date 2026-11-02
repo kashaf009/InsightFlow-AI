@@ -189,12 +189,14 @@ chart has an accessible identical-value table alternative.
 The dashboard report route composes a document-style report from the same
 persisted results plus the stored dataset profile. It returns KPI summaries,
 profile quality notes (rows, columns, missing values, duplicates, anomalies),
-stored metric warnings and assumptions, and report limitations. Findings are an
-explicit empty placeholder with `pending_phase_8` status; the report never
-recomputes a KPI, generates causal text, or copies sample insights. The
-protected `/projects/{project_id}/reports` page selects a saved dashboard,
-renders the report in the calm document layout, and opens an export dialog for
-a standalone HTML report or a CSV of an immutable dataset version.
+stored metric warnings and assumptions, report limitations, and verified
+recommendations from the latest succeeded analysis with their provenance (or an
+explicit unavailable state). The report never recomputes a KPI, generates causal
+text, or copies sample insights. Recommendations are advisory only and require
+human approval. The protected `/projects/{project_id}/reports` page selects a
+saved dashboard, renders the report in the calm document layout, and opens an
+export dialog for a standalone HTML report or a CSV of an immutable dataset
+version.
 
 Exports are written to the private exports bucket (`exports` by default) and are
 never served from a public object path. `POST /api/v1/projects/{project_id}/exports`
@@ -206,9 +208,11 @@ is returned as not found. CSV exports use stable column order, UTF-8, RFC 4180
 quoting, deterministic null handling, and apostrophe-prefixing for headers and
 cells that begin with `=`, `+`, `-`, or `@` to prevent spreadsheet formula
 injection. HTML reports contain inline CSS only, escaped text, persisted values,
-dataset/metric versions, timestamps, limitations, and the labeled Phase 8
-findings placeholder; they load no scripts or external assets. PDF and XLSX
-exports are not implemented.
+dataset/metric versions, timestamps, limitations, verified recommendations from
+the latest succeeded analysis with their provenance, or an explicit unavailable
+findings state. Recommendations are advisory only and require human approval.
+Reports load no scripts or external assets. PDF and XLSX exports are not
+implemented.
 
 `GET /api/v1/exports/{export_id}` returns a fresh short-lived download URL for an
 owned export and refreshes its stored expiry. The default TTL is 300 seconds

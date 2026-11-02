@@ -36,6 +36,7 @@ def _safe_envelope(run: AgentRun) -> AnalysisEnvelope:
             clarifying_question=answer.clarifying_question,
             missing_data=answer.missing_data,
             limitations=answer.limitations,
+            recommendations=answer.recommendations,
         ),
         tools=[
             AnalysisToolSummary(

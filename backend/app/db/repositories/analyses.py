@@ -49,6 +49,29 @@ class AnalysesRepository:
         return session.scalar(statement)
 
     @staticmethod
+    def get_latest_succeeded_for_dataset(
+        session: Session,
+        *,
+        dataset_id: UUID,
+        owner_id: UUID,
+    ) -> Run | None:
+        """Return the newest completed analysis for one owned dataset."""
+
+        statement = (
+            select(Run)
+            .join(Project, Project.id == Run.project_id)
+            .where(
+                Run.dataset_id == dataset_id,
+                Run.run_type == RunType.ANALYSIS.value,
+                Run.status == RunStatus.SUCCEEDED.value,
+                Project.owner_id == owner_id,
+            )
+            .order_by(Run.created_at.desc())
+            .limit(1)
+        )
+        return session.scalar(statement)
+
+    @staticmethod
     def record_outcome(
         session: Session,
         *,

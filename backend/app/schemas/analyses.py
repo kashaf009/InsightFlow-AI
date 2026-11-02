@@ -18,6 +18,7 @@ from .agent import (
     ToolStatus,
 )
 from .dashboards import DashboardSpec
+from .recommendations import RecommendationSet, unavailable_recommendations
 from .runs import RunStatusValue
 
 MAX_ANALYSIS_ERROR_MESSAGE_CHARS = 300
@@ -64,6 +65,7 @@ class AnalysisAnswerSummary(BaseModel):
     clarifying_question: str | None = Field(default=None, min_length=1, max_length=500)
     missing_data: list[str] = Field(default_factory=list, max_length=20)
     limitations: list[str] = Field(default_factory=list, max_length=10)
+    recommendations: RecommendationSet = Field(default_factory=unavailable_recommendations)
 
 
 class AnalysisEnvelope(BaseModel):
