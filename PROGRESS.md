@@ -2077,21 +2077,17 @@ route.
 
 ## Log
 
-- 2026-11-02 — Completed Phase 8.2 locally (unpushed). The orchestrator now
-  generates recommendations in a separate bounded LLM call after a succeeded
-  answer and enforces evidence, limitations, and neutral language per item.
-  Each finding must cite a result produced by the same run and resolve to an
-  owned `AnalysisResult` row for the dataset; finding and interpretation numbers
-  must appear in the cited payload; titles and actions may not introduce
-  numbers; causal, forecast, and impact wording is rejected. Invalid items are
-  dropped independently, valid siblings survive with a visible withheld
-  limitation, all-invalid sets become `withheld`, and a failed recommendation
-  step leaves the grounded answer intact with an `unavailable` set. The set is
-  persisted in `runs.summary_json`, returned on the analysis response, and used
-  by dashboard reports and HTML exports from the latest succeeded analysis, with
-  an explicit unavailable state when none exists. Tests: 9 new orchestrator and
-  report cases; `make test` passes with 359 backend and 123 frontend tests; Ruff
-  lint/format passes. No migration. Awaiting push approval.
+- 2026-11-02 — Completed Phase 8.2 locally and pushed it to `origin/feature/dev`
+  (`d855b36`) after the user approved the push; GitHub Actions CI run
+  `41416587848` completed green on the "Backend and frontend quality" job. Work:
+  the third bounded recommendation LLM call after a succeeded answer, per-item
+  grounding against executed and owner-scoped persisted results, number checks,
+  causal/forecast/impact rejection, per-item withholding with a visible
+  limitation, persistence in `runs.summary_json`, dashboard report and HTML
+  export integration from the latest succeeded analysis, and an explicit
+  unavailable state. Tests: 9 new orchestrator/report cases; `make test` passes
+  with 359 backend and 123 frontend tests; Ruff clean; no migration. Awaiting
+  Phase 8.3 planning.
 
 - 2026-11-02 — Pushed 8.1 (`2687964`) after user approval; GitHub Actions CI
   run `41412235942` completed green on the "Backend and frontend quality" job.
