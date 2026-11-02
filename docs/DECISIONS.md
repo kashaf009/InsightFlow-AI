@@ -244,3 +244,28 @@ backend services.
   composer, run progress, tool-step list, grounded answer with evidence, the
   `needs_input` clarification state, a safe failure state, and the third-party
   LLM notice.
+
+## Evaluation gate
+
+- The Phase 7.5 evaluation set is fixed in
+  `backend/tests/fixtures/agent/evaluation_cases.json`. It covers a supported
+  KPI question, a period comparison, a grouping question, a missing column, an
+  ambiguous metric definition, a flat dataset, a tool failure, and
+  prompt-injection text inside a cell.
+- Every case runs offline against a scripted LLM. The gate asserts the selected
+  tools, numeric agreement with the persisted deterministic result,
+  `needs_input` correctness, safe tool failure, and the absence of unsupported
+  causal language in the fixed answers. It never calls a live provider or the
+  network.
+- The injection case keeps cell text out of the plan prompt, proves the same
+  tool is selected, and then rejects a malicious answer that reports an
+  unpersisted `999999.00`. This is the fabricated-value check: the grounding
+  guard, not the model, decides whether a number may appear.
+- Causal-language checking is an evaluation assertion, not a runtime classifier.
+  Phase 8 will own recommendation-level evidence and limitation enforcement.
+  The flat-dataset case must answer "unchanged" rather than invent a cause.
+- Mocked responses can drift from real provider behaviour. A live provider check
+  remains an on-demand manual step; the offline gate is reported as offline-only
+  and is not a substitute for that check.
+- The UI outcome tests cover the answer, `needs_input`, and failure states and
+  confirm the persisted-result evidence links and the third-party-LLM notice.

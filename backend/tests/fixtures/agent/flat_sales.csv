@@ -1,0 +1,5 @@
+order_id,order_date,revenue,quantity,unit_price,product,category,region
+F-1,2026-01-05,100.00,1,100.00,Widget,Hardware,North
+F-2,2026-01-20,100.00,1,100.00,Gadget,Software,South
+F-3,2026-02-05,100.00,1,100.00,Widget,Hardware,North
+F-4,2026-02-20,100.00,1,100.00,Gadget,Software,South

@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.4 complete and pushed; CI green)
-- **Next sub-phase:** Phase 7.5 — Deterministic evaluation gate and Phase 7 close.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 8 — Recommendations and evaluation (Phase 7 complete; Phase 8 not started)
+- **Next sub-phase:** Phase 8.1 — Recommendation schema.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. Phase 7 is complete locally: 7.1–7.5 delivered the closed tool registry, bounded orchestrator, analysis API/workspace, and the fixed offline evaluation gate. The evaluation gate is offline-only; a live-provider check remains an on-demand manual gap and is not claimed as a pass. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this). The GitHub CLI is now installed and authenticated, but the default branch has not been changed from this workspace. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
 
@@ -19,8 +19,8 @@
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
 | 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1                                                            |
-| 7     | Agent orchestration and natural-language analysis | [~] 7.4 complete and pushed; CI green                                        | Build 7.5                                                                  |
-| 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
+| 7     | Agent orchestration and natural-language analysis | [x] 7.1–7.5 complete locally; Phase 7 gate passes                         | Start Phase 8.1                                                            |
+| 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Plan Phase 8.1                                                             |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
 ## Phase 0 — Foundation and tooling
@@ -1844,18 +1844,18 @@ analysis client/workspace tests). Ruff lint/format, ESLint, TypeScript,
 Prettier, the Next.js production build, and the migration static check are
 clean.
 
-### 7.5 — Deterministic evaluation gate and Phase 7 close [ ]
+### 7.5 — Deterministic evaluation gate and Phase 7 close [x]
 
 **Goal:** Prove the Phase 7 gate offline with fixed questions and mocked LLM responses, then record the phase result honestly.
 
 **Steps:**
 
-- [ ] Build a fixed evaluation set: a supported KPI question, a period comparison, a grouping question, a missing-column question, an ambiguous metric definition, a flat/empty dataset, a tool failure, and prompt-injection text inside a cell.
-- [ ] Run the evaluation with mocked/recorded LLM responses and assert tool-selection accuracy, numeric agreement with persisted results, `needs_input` correctness, zero fabricated values, and zero unsupported causal claims.
-- [ ] Add a UI-state test for each evaluation outcome (answer, needs input, failure) and confirm the third-party notice and evidence links render.
-- [ ] Document the evaluation method, results, and any live-provider gap in `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `PROGRESS.md`.
-- [ ] Run `make test`, frontend lint/type-check/format/tests/build, migration static checks, and `make docker-build` when the Docker daemon is available; record environment gaps as gaps.
-- [ ] Report each gate condition with real output, mark Phase 7 complete only if all pass, and ask before pushing.
+- [x] Build a fixed evaluation set: a supported KPI question, a period comparison, a grouping question, a missing-column question, an ambiguous metric definition, a flat/empty dataset, a tool failure, and prompt-injection text inside a cell.
+- [x] Run the evaluation with mocked/recorded LLM responses and assert tool-selection accuracy, numeric agreement with persisted results, `needs_input` correctness, zero fabricated values, and zero unsupported causal claims.
+- [x] Add a UI-state test for each evaluation outcome (answer, needs input, failure) and confirm the third-party notice and evidence links render.
+- [x] Document the evaluation method, results, and any live-provider gap in `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `PROGRESS.md`.
+- [x] Run `make test`, frontend lint/type-check/format/tests/build, migration static checks, and `make docker-build` when the Docker daemon is available; record environment gaps as gaps.
+- [x] Report each gate condition with real output, mark Phase 7 complete only if all pass, and ask before pushing.
 
 **Files involved:** `backend/tests/test_agent_evaluation.py`, `backend/tests/fixtures/agent/`, `frontend/src/features/analyses/*.test.ts`, `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `PROGRESS.md`.
 
@@ -1872,6 +1872,40 @@ clean.
 **Risks:** Mocked responses can drift from real provider behavior. The evaluation must be honest about that limit, and a manual live check is needed before release.
 
 **Needed from the user:** A live provider check with a small prompt if they want live evaluation evidence; otherwise the mocked gate is reported as offline-only.
+
+**Latest verification:** `uv run --locked --offline pytest
+tests/test_agent_evaluation.py -q` passes with 10 tests: the eight fixed cases,
+a manifest-completeness check, and the malicious-injection rejection. The
+focused agent set (`test_agent_evaluation.py`, `test_agent_orchestrator.py`,
+`test_agent_tools.py`, `test_agent_schemas.py`, `test_analyses_api.py`) passes
+with 89 tests. The frontend `AnalysisWorkspace.test.ts` passes with 15 tests,
+including three new outcome tests for answer, `needs_input`, and failure with
+the third-party notice. The gate asserts: expected tool selection from the
+emitted plan event; numeric agreement with the persisted
+`MetricsQueryResponse` for every cited result; `needs_input` with no
+observations or numbers for missing/ambiguous input; `AGENT_TOOL_FAILED` with a
+safe message for the unprofiled dataset; unchanged `group_metric` selection
+with cell text absent from the plan prompt; and rejection of a malicious answer
+reporting the unpersisted `999999.00`. Fixed answers contain no unsupported
+causal markers.
+
+**Gate conditions:** supported KPI, period comparison, grouping, flat dataset,
+and injection cases select the expected tools and match persisted values;
+missing-column and ambiguous-metric cases return `needs_input`; the injection
+case never changes the plan and the fabricated value is rejected; every case
+uses a scripted LLM with no network access. `make test` passes with 334 backend
+tests (324 plus 10 evaluation tests) and 123 frontend tests (120 plus 3 outcome
+tests); Ruff, ESLint, TypeScript, Prettier, the Next.js production build, and
+the migration static check are clean. `make docker-build` was not run because
+the Docker daemon is unavailable in this workspace, recorded as an environment
+gap. A live-provider check was not run; the mocked gate is reported as
+offline-only, not as live-provider evidence. The authenticated screenshot
+comparison remains an environment gap.
+
+**Full verification:** `make test` passes with 334 backend tests and 123
+frontend tests. `python3 scripts/check_migration.py` passes and no migration was
+added. The production build completes with the analyses route as a dynamic
+route.
 
 
 ## Phase 8 — Recommendations and evaluation
@@ -1891,6 +1925,24 @@ clean.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-02 — Completed Phase 7.5 locally (push pending approval). Work: the
+  fixed evaluation set in `backend/tests/fixtures/agent/evaluation_cases.json`
+  and the offline gate in `backend/tests/test_agent_evaluation.py`. The eight
+  cases cover a supported KPI, a period comparison, grouping, a missing column,
+  an ambiguous metric, a flat dataset, a tool failure, and prompt-injection text
+  inside a cell. The gate asserts expected tool selection from the plan event,
+  numeric agreement with persisted `MetricsQueryResponse` values,
+  `needs_input` with no numbers, a safe `AGENT_TOOL_FAILED`, and rejection of a
+  malicious answer reporting the unpersisted `999999.00`. The frontend adds
+  answer, `needs_input`, and failure outcome tests that also assert the
+  persisted-result evidence links and third-party notice. `README.md`,
+  `docs/DECISIONS.md`, and `docs/AGENT_TOOLS.md` document the method, results,
+  and the live-provider gap. `make test` passes with 334 backend tests and 123
+  frontend tests; the production build, lint, type-check, format, and migration
+  static checks are clean. `make docker-build` was not run because Docker is
+  unavailable. The gate is offline-only and is not claimed as live-provider
+  evidence.
 
 - 2026-11-02 — Completed Phase 7.4 and pushed it to `origin/feature/dev`
   (`61d434e`) after the user approved the push; GitHub Actions CI run

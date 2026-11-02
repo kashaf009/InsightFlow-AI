@@ -268,6 +268,52 @@ describe("AnalysisRunPanel", () => {
   });
 });
 
+function renderEvaluationOutcome(analysis: Analysis) {
+  return renderToStaticMarkup(
+    React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(AnalysisRunPanel, {
+        analysis,
+        onAskAnother: () => undefined,
+        onSaveDashboard: () => undefined,
+        saveFailure: null,
+        savingResultId: null,
+      }),
+      React.createElement(AnalysisNotice),
+    ),
+  );
+}
+
+describe("Phase 7.5 evaluation outcomes", () => {
+  it("renders the supported KPI answer with evidence and the third-party notice", () => {
+    const markup = renderEvaluationOutcome(succeeded);
+
+    expect(markup).toContain("Revenue totalled 865.50.");
+    expect(markup).toContain("Evidence · f1111111-1111-4111-8111-111111111111");
+    expect(markup).toContain("third-party LLM provider");
+    expect(markup).toContain("persisted result");
+  });
+
+  it("renders the needs_input outcome without numbers and keeps the notice", () => {
+    const markup = renderEvaluationOutcome(needsInput);
+
+    expect(markup).toContain("Which column holds the order date?");
+    expect(markup).toContain("No numbers are shown");
+    expect(markup).toContain("third-party LLM provider");
+    expect(markup).not.toContain("865.50");
+  });
+
+  it("renders the tool-failure outcome safely and keeps the notice", () => {
+    const markup = renderEvaluationOutcome(failed);
+
+    expect(markup).toContain("The analysis service could not be reached.");
+    expect(markup).toContain("AGENT_TOOL_FAILED");
+    expect(markup).toContain("Try again");
+    expect(markup).toContain("third-party LLM provider");
+  });
+});
+
 describe("AnalysisAnswerPanel", () => {
   it("renders nothing when the run has no answer", () => {
     expect(
