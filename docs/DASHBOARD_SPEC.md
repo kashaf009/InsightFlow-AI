@@ -141,12 +141,14 @@ profile. The response contains:
 | `dataset_versions`, `metric_versions` | Unique stored versions across widgets |
 | `kpis` | Persisted KPI widget values, units, availability, and stored reasons |
 | `quality_notes` | Stored profile row/column/missing/duplicate counts, anomalies, merged metric warnings, and stored assumptions |
-| `findings` | Always `{"status": "pending_phase_8", "findings": []}` in this phase |
+| `findings` | Verified recommendations from the latest succeeded analysis with provenance, or an explicit `unavailable` state |
 | `limitations` | Static report limitations |
 
 The endpoint never recomputes a KPI, never substitutes a value for an
-unavailable metric, and never generates causal or recommendation text. A missing
-stored profile sets `quality_notes.status` to `unavailable` with a safe reason.
+unavailable metric, and never generates causal or recommendation text. It only
+reuses the recommendation set already validated and persisted by the analysis
+run. A missing stored profile sets `quality_notes.status` to `unavailable` with
+a safe reason.
 Missing or foreign dashboards return `DASHBOARD_NOT_FOUND`; an unreadable stored
 spec returns `DASHBOARD_SPEC_INVALID`. Another user learns nothing about the
 dashboard or its data.

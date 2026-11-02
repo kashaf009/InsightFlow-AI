@@ -31,6 +31,7 @@ from ..core.errors import (
     AgentToolInvalidInputError,
     AgentToolUnknownError,
 )
+from ..db.models import AnalysisResult
 from ..schemas.agent import (
     AGENT_TIMEOUT_SECONDS,
     MAX_TOOL_CALLS,
@@ -40,6 +41,16 @@ from ..schemas.agent import (
     AnalysisAnswerDraft,
     AnalysisPlan,
     AnalysisRequest,
+)
+from ..schemas.recommendations import (
+    MAX_RECOMMENDATION_WITHHELD,
+    MAX_RECOMMENDATIONS,
+    NO_RECOMMENDATION_LIMITATION,
+    RECOMMENDATION_STEP_FAILED_LIMITATION,
+    WITHHELD_LIMITATION,
+    Recommendation,
+    RecommendationSet,
+    unavailable_recommendations,
 )
 from .agent_context import AnalysisContext, build_analysis_context
 from .agent_tools import (
@@ -125,6 +136,62 @@ Rules:
   observations."""
 
 _ANSWER_STATUSES = ("succeeded", "needs_input", "failed")
+
+_RECOMMENDATION_RULES = """Return recommendations as one JSON object:
+{
+  "recommendations": [
+    {
+      "title": "short action-oriented title",
+      "finding": {
+        "text": "one measured statement copied from a result",
+        "evidence": [{"result_id": "...", "metric": "revenue", "label": "optional"}]
+      },
+      "interpretation": {"text": "one hypothesis, explicitly uncertain"},
+      "action": {"text": "one advisory next step"},
+      "confidence": "low" or "medium" or "high",
+      "limitations": ["one material limitation"]
+    }
+  ]
+}
+Rules:
+- Return at most 5 recommendations. Return an empty list when nothing is supported.
+- Cite at least one result_id from <tool_results> for every finding. Never cite an
+  ID that is not in <tool_results>.
+- Copy measured values exactly from the cited result. Do not calculate, round
+  differently, estimate, forecast, or project any number.
+- Keep the finding as a measured fact, the interpretation as a hypothesis, and
+  the action as a suggested next step. Never blur the three.
+- Do not use causal language such as because, caused, due to, drove, led to,
+  resulted in, attributable, explains why, contributed to, or responsible for.
+  Do not claim or estimate impact, uplift, savings, ROI, or future results.
+- Do not put numbers, dates, currencies, or percentages in the title or action.
+  Do not put unsupported numbers in the interpretation.
+- Every recommendation needs at least one limitation. Say plainly when the data
+  does not establish cause.
+- Actions are advisory only. Never claim an action was or will be executed."""
+
+# Causal and impact wording is rejected in every model-authored recommendation
+# field except limitations, where "the data does not establish the cause" is
+# exactly the required disclosure.
+_CAUSAL_PATTERN = re.compile(
+    r"\b(?:because|caus(?:e|es|ed|ing)|due\s+to|driv(?:e|es|en|ing)|drove|"
+    r"led\s+to|leads?\s+to|leading\s+to|result(?:ed|s)?\s+in|attributable|"
+    r"explains?\s+why|explanation\s+for|owing\s+to|as\s+a\s+result|"
+    r"therefore|thus|consequently|stems?\s+from|rooted\s+in|reason\s+for|"
+    r"account(?:ed|s)?\s+for|responsible\s+for|contribut(?:ed|es|ing)\s+to)\b",
+    re.IGNORECASE,
+)
+_FORECAST_PATTERN = re.compile(
+    r"\b(?:will|expected\s+to|projected|forecast(?:ed)?|likely\s+to|"
+    r"anticipate|predict(?:ed)?)\b",
+    re.IGNORECASE,
+)
+_IMPACT_PATTERN = re.compile(
+    r"\b(?:impact(?:ing|s)?|uplift|boost|lift|savings?|ROI|"
+    r"return\s+on\s+investment|profit\s+increase|revenue\s+increase|"
+    r"cost\s+reduction)\b",
+    re.IGNORECASE,
+)
 
 _NUMBER_PATTERN = re.compile(
     r"(?P<currency>[$€£])?\s*(?P<number>-?\d[\d,]*(?:\.\d+)?)\s*(?P<percent>%)?"
@@ -285,7 +352,18 @@ def run_agent(
     )
     if draft.status == "succeeded":
         _ground_answer(draft, executed)
-    answer = _compose_answer(draft, executed)
+        recommendations = _recommendations_for(
+            context=context,
+            analysis_context=analysis_context,
+            request_text=request.request_text,
+            executed=executed,
+            ask=ask,
+        )
+    else:
+        recommendations = unavailable_recommendations(
+            "No recommendations are generated for this answer."
+        )
+    answer = _compose_answer(draft, executed, recommendations)
     _emit(
         on_event,
         "answer",
@@ -298,6 +376,16 @@ def run_agent(
                 for observation in answer.observations
                 for result_id in observation.result_ids
             ][:20],
+        },
+    )
+    _emit(
+        on_event,
+        "recommendations",
+        recommendations.status,
+        {
+            "status": recommendations.status,
+            "available_count": len(recommendations.items),
+            "withheld_count": recommendations.withheld_count,
         },
     )
     return AgentRun(
@@ -374,6 +462,144 @@ def _answer_prompt(
     )
 
 
+def _recommendation_prompt(
+    analysis_context: AnalysisContext, request_text: str, executed: list[Any]
+) -> str:
+    results = [result.model_dump(mode="json") for result in executed]
+    return (
+        "<recommendation_request>\n"
+        "<dataset_context>\n"
+        f"{analysis_context.as_json()}\n"
+        "</dataset_context>\n"
+        "<user_request>\n"
+        f"{request_text}\n"
+        "</user_request>\n"
+        "<tool_results>\n"
+        f"{json.dumps(results, separators=(',', ':'))}\n"
+        "</tool_results>\n"
+        f"{_RECOMMENDATION_RULES}\n"
+        "</recommendation_request>"
+    )
+
+
+def _recommendations_for(
+    *,
+    context: ToolContext,
+    analysis_context: AnalysisContext,
+    request_text: str,
+    executed: list[Any],
+    ask: Callable[[str, str], dict[str, Any]],
+) -> RecommendationSet:
+    """Generate recommendations without letting an auxiliary failure fail the answer."""
+
+    try:
+        raw = ask(
+            _SYSTEM_PROMPT,
+            _recommendation_prompt(analysis_context, request_text, executed),
+        )
+    except (
+        AgentInvalidOutputError,
+        AgentToolFailedError,
+        AgentBudgetExceededError,
+        AgentTimeoutError,
+    ):
+        return unavailable_recommendations(RECOMMENDATION_STEP_FAILED_LIMITATION)
+
+    raw_items = raw.get("recommendations")
+    if not isinstance(raw_items, list):
+        return unavailable_recommendations(RECOMMENDATION_STEP_FAILED_LIMITATION)
+    return _recommendation_set(raw_items, context=context, executed=executed)
+
+
+def _recommendation_set(
+    raw_items: list[Any],
+    *,
+    context: ToolContext,
+    executed: list[Any],
+) -> RecommendationSet:
+    """Keep only items whose evidence, numbers and language are supportable."""
+
+    allowed_ids: set[UUID] = set()
+    for result in executed:
+        allowed_ids.update(result.result_ids)
+
+    valid: list[Recommendation] = []
+    withheld = 0
+    for raw in raw_items:
+        if not isinstance(raw, dict):
+            withheld += 1
+            continue
+        try:
+            item = Recommendation.model_validate(raw)
+        except ValidationError:
+            withheld += 1
+            continue
+        if not _recommendation_is_grounded(item, context=context, allowed_ids=allowed_ids):
+            withheld += 1
+            continue
+        if len(valid) >= MAX_RECOMMENDATIONS:
+            withheld += 1
+            continue
+        valid.append(item)
+
+    withheld = min(withheld, MAX_RECOMMENDATION_WITHHELD)
+    if valid:
+        return RecommendationSet(
+            status="available",
+            items=valid,
+            withheld_count=withheld,
+            limitations=[WITHHELD_LIMITATION] if withheld else [],
+        )
+    if withheld:
+        return RecommendationSet(
+            status="withheld",
+            withheld_count=withheld,
+            limitations=[WITHHELD_LIMITATION],
+        )
+    return unavailable_recommendations(NO_RECOMMENDATION_LIMITATION)
+
+
+def _recommendation_is_grounded(
+    item: Recommendation,
+    *,
+    context: ToolContext,
+    allowed_ids: set[UUID],
+) -> bool:
+    texts = [item.title, item.finding.text, item.interpretation.text, item.action.text]
+    if any(
+        _CAUSAL_PATTERN.search(text)
+        or _FORECAST_PATTERN.search(text)
+        or _IMPACT_PATTERN.search(text)
+        for text in texts
+    ):
+        return False
+    if _all_numbers(item.title) or _all_numbers(item.action.text):
+        return False
+
+    allowed_numbers: set[Decimal] = set()
+    for reference in item.finding.evidence:
+        if reference.result_id not in allowed_ids:
+            return False
+        row = context.session.get(AnalysisResult, reference.result_id)
+        if row is None or row.dataset_id != context.dataset_id:
+            return False
+        _collect_numbers(row.payload_json, allowed_numbers)
+
+    claimed = _all_numbers(item.finding.text) | _all_numbers(item.interpretation.text)
+    return all(number in allowed_numbers for number in claimed)
+
+
+def _all_numbers(text: str) -> set[Decimal]:
+    """Return every numeric token, including plain integers and percentages."""
+
+    numbers: set[Decimal] = set()
+    for match in _NUMBER_PATTERN.finditer(text):
+        normalized = _normalize_number(match.group("number").replace(",", ""))
+        if normalized is not None:
+            numbers.add(normalized)
+    return numbers
+
+
 def _parse_plan(raw: dict[str, Any]) -> AnalysisPlan:
     """Reject forbidden or unknown tools before schema validation."""
 
@@ -406,7 +632,11 @@ def _parse_answer_draft(raw: dict[str, Any]) -> AnalysisAnswerDraft:
         raise AgentInvalidOutputError() from None
 
 
-def _compose_answer(draft: AnalysisAnswerDraft, executed: list[Any]) -> AnalysisAnswer:
+def _compose_answer(
+    draft: AnalysisAnswerDraft,
+    executed: list[Any],
+    recommendations: RecommendationSet,
+) -> AnalysisAnswer:
     try:
         return AnalysisAnswer(
             status=draft.status,
@@ -416,6 +646,7 @@ def _compose_answer(draft: AnalysisAnswerDraft, executed: list[Any]) -> Analysis
             clarifying_question=draft.clarifying_question,
             missing_data=draft.missing_data,
             limitations=draft.limitations,
+            recommendations=recommendations,
         )
     except ValidationError:
         raise AgentInvalidOutputError() from None

@@ -13,18 +13,21 @@ from ..core.errors import (
     DashboardNotFoundError,
     DashboardSpecInvalidError,
 )
-from ..db.models import Dashboard, Dataset
+from ..db.models import Dashboard, Dataset, Run
+from ..db.repositories.analyses import AnalysesRepository
 from ..db.repositories.dashboards import DashboardRepository
 from ..db.repositories.profiles import ProfileRepository
+from ..schemas.analyses import AnalysisEnvelope
 from ..schemas.analytics import MetricWarning
 from ..schemas.dashboards import DashboardSpec, DashboardWidgetView
 from ..schemas.profiles import DatasetProfile
+from ..schemas.recommendations import unavailable_recommendations
 from ..schemas.reports import Report, ReportFindings, ReportKpi, ReportQualityNotes
 from .dashboards import resolve_dashboard_widgets, unavailable_dashboard_widgets
 
 _LIMITATIONS = (
     "This report renders persisted analytics results only.",
-    "Findings and recommendations arrive in a later phase.",
+    "Recommendations are advisory and require human approval before any action.",
 )
 
 
@@ -107,12 +110,40 @@ def _quality_notes(
     )
 
 
+def _findings(run: Run | None) -> ReportFindings:
+    """Use only the latest completed analysis's already-validated recommendations."""
+
+    if run is None or not isinstance(run.summary_json, dict):
+        return ReportFindings(
+            status="unavailable",
+            recommendations=unavailable_recommendations(),
+        )
+    try:
+        envelope = AnalysisEnvelope.model_validate(run.summary_json)
+    except ValidationError:
+        envelope = None
+    answer = envelope.answer if envelope is not None else None
+    if answer is None:
+        return ReportFindings(
+            status="unavailable",
+            recommendations=unavailable_recommendations(),
+        )
+    return ReportFindings(
+        status="available" if answer.recommendations.status == "available" else "unavailable",
+        analysis_id=run.id,
+        analysis_request=run.request_text,
+        analysis_finished_at=run.finished_at or run.created_at,
+        recommendations=answer.recommendations,
+    )
+
+
 def build_report(
     *,
     dashboard: Dashboard,
     dataset: Dataset,
     widgets: list[DashboardWidgetView],
     profile: DatasetProfile | None,
+    findings: ReportFindings,
     generated_at: datetime,
 ) -> Report:
     """Compose one report from persisted widgets and stored quality signals."""
@@ -134,10 +165,7 @@ def build_report(
             widgets=widgets,
             profile=profile,
         ),
-        findings=ReportFindings(
-            findings=[],
-            status="pending_phase_8",
-        ),
+        findings=findings,
         limitations=list(_LIMITATIONS),
     )
 
@@ -195,10 +223,17 @@ def build_owned_report(
         except ValidationError:
             profile = None
 
+    analysis_run = AnalysesRepository.get_latest_succeeded_for_dataset(
+        session,
+        dataset_id=dashboard.dataset_id,
+        owner_id=owner_id,
+    )
+
     return build_report(
         dashboard=dashboard,
         dataset=dataset,
         widgets=widgets,
         profile=profile,
+        findings=_findings(analysis_run),
         generated_at=generated_at,
     )

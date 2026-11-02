@@ -260,7 +260,7 @@ def test_create_polls_and_persists_a_grounded_answer(
     assert step_names[0] == "run"
     assert "plan" in step_names
     assert "tool" in step_names
-    assert step_names[-2:] == ["answer", "run"]
+    assert step_names[-3:] == ["answer", "recommendations", "run"]
     assert any(item["result_ids"] == observation["result_ids"] for item in body["steps"])
 
     result_id = UUID(observation["result_ids"][0])
@@ -275,6 +275,7 @@ def test_create_polls_and_persists_a_grounded_answer(
     assert run.summary_json is not None
     assert run.summary_json["envelope_version"] == 1
     assert run.summary_json["answer"]["status"] == "succeeded"
+    assert run.summary_json["answer"]["recommendations"]["status"] == "unavailable"
     assert "payload_json" not in str(run.summary_json)
     assert run.summary_json["tools"][0]["tool"] == "calculate_kpi"
     assert run.summary_json["tools"][0]["result_ids"] == observation["result_ids"]

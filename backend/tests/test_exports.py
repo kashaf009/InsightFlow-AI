@@ -435,8 +435,9 @@ def test_report_export_escapes_html_and_contains_only_persisted_values(
     assert "Executive revenue" in text
     assert "865.5" in text
     assert "Returns are net-included." in text
-    assert "Pending Phase 8" in text
-    assert "Findings and recommendations are not generated" in text
+    assert "Status:</strong> Unavailable" in text
+    assert "No completed analysis with verified recommendations" in text
+    assert "advisory only" in text
     assert "v1" in text
     assert "1.0" in text
     assert "Sales &lt;img src=x onerror=alert(1)&gt;" in text

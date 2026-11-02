@@ -168,8 +168,11 @@ with `AGENT_BUDGET_EXCEEDED` or `AGENT_TIMEOUT`; a tool failure stops it with
 ## Recommendations
 
 Phase 8.1 adds the strict recommendation contract in
-`backend/app/schemas/recommendations.py`. It is not yet generated or rendered;
-later slices add enforcement and UI surfaces.
+`backend/app/schemas/recommendations.py`, and 8.2 wires it into the orchestrator
+and dashboard reports. Recommendations are generated in a separate bounded LLM
+call after a succeeded answer, using only the user objective, dataset context,
+and executed tool results. A failure in that call leaves the grounded answer
+intact and returns an `unavailable` recommendation set.
 
 One recommendation separates three things that must never be blurred:
 
@@ -194,6 +197,24 @@ A `RecommendationSet` is bounded to five items and has one of three states:
 | `available` | Verified recommendations | At least one item; a withheld count requires a limitation |
 | `withheld` | Every generated item was rejected | No items, a positive `withheld_count`, and explanatory limitations |
 | `unavailable` | Generation was not attempted | No items, no withheld count, and an explanatory limitation |
+
+Runtime enforcement is per item. For each recommendation the orchestrator
+requires:
+
+- Every cited `result_id` was produced by a tool in the same run.
+- Every cited ID resolves to an owned `AnalysisResult` row for the same dataset.
+- Numbers in the finding appear in the cited payload. Numbers in the
+  interpretation must also be grounded; titles and actions may not introduce
+  any number.
+- Titles, findings, interpretations, and actions contain no causal, forecast,
+  or impact language. Limitations are exempt so they can state plainly that the
+  cause is not established.
+
+An invalid item is dropped, valid siblings are kept, and the set records a
+visible withheld limitation. If every item is invalid the set is `withheld`; if
+generation is empty or fails it is `unavailable`. The analysis persists the
+resulting set in `runs.summary_json`, and a dashboard report shows the latest
+succeeded analysis's set with its provenance, or an explicit unavailable state.
 
 The contract has no impact-estimate field. FR-064 permits impact estimates only
 with an explicit model and assumptions, and Phase 8 does not introduce such a
@@ -230,7 +251,8 @@ The assertions check:
   A malicious answer that reports the unpersisted `999999.00` is rejected with
   `AGENT_LLM_INVALID_OUTPUT`.
 - Fixed answers contain no unsupported causal markers. This is an evaluation
-  assertion; runtime recommendation enforcement belongs to Phase 8.
+  assertion; 8.2 also enforces causal, forecast, and impact wording at runtime
+  on model-authored recommendation text.
 
 Run the gate with:
 

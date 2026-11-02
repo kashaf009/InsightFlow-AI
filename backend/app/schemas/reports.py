@@ -10,9 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .analytics import MetricName, MetricUnit, MetricWarning
 from .profiles import ProfileAnomaly
+from .recommendations import RecommendationSet
 
 REPORT_VERSION = "1.0"
-FINDINGS_STATUS = Literal["pending_phase_8"]
+FINDINGS_STATUS = Literal["available", "unavailable"]
 
 
 class ReportKpi(BaseModel):
@@ -47,12 +48,15 @@ class ReportQualityNotes(BaseModel):
 
 
 class ReportFindings(BaseModel):
-    """The explicit, empty findings placeholder used until Phase 8."""
+    """Verified recommendations from the latest succeeded analysis, with provenance."""
 
     model_config = ConfigDict(extra="forbid")
 
-    status: FINDINGS_STATUS = "pending_phase_8"
-    findings: list[dict] = Field(default_factory=list)
+    status: FINDINGS_STATUS
+    analysis_id: UUID | None = None
+    analysis_request: str | None = None
+    analysis_finished_at: datetime | None = None
+    recommendations: RecommendationSet
 
 
 class Report(BaseModel):

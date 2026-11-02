@@ -167,8 +167,9 @@ backend services.
 ## Reports and exports
 
 - Reports are composed from persisted widgets plus the latest stored profile.
-  `findings` is always `{"status": "pending_phase_8", "findings": []}` until the
-  Phase 8 recommendation workflow exists.
+  `findings` carries the verified recommendation set from the latest succeeded
+  analysis for the dataset, with provenance, or an explicit `unavailable` state
+  when none exists. Reports never generate or recompute recommendations.
 - Exports are limited to CSV and standalone HTML. CSV is serialized from one
   immutable Parquet version with stable column order, RFC 4180 quoting, and
   apostrophe-prefixing for headers and cells beginning with `=`, `+`, `-`, or `@`.
@@ -263,6 +264,14 @@ backend services.
   ungrounded number, causal language, or an unsupported impact claim is dropped,
   valid siblings are kept, and a visible limitation records the withholding.
   Nothing unsupported is persisted or displayed.
+- Recommendations are a separate bounded LLM call after a succeeded answer.
+  Failure of that call leaves the grounded answer `succeeded` and returns an
+  `unavailable` set. Findings and interpretations may only contain numbers taken
+  from the cited payload; titles and actions may not introduce numbers.
+- Dashboard reports show the latest succeeded analysis's verified set with its
+  analysis ID, request, and finish time, or an explicit `unavailable` state when
+  no succeeded analysis exists. HTML exports render the same verified set or the
+  unavailable reason and never render an execution control.
 - Impact estimates are out of scope until an explicit model and assumptions
   exist, as required by FR-064.
 
@@ -282,8 +291,9 @@ backend services.
   tool is selected, and then rejects a malicious answer that reports an
   unpersisted `999999.00`. This is the fabricated-value check: the grounding
   guard, not the model, decides whether a number may appear.
-- Causal-language checking is an evaluation assertion, not a runtime classifier.
-  Phase 8 will own recommendation-level evidence and limitation enforcement.
+- Causal-language checking is an evaluation assertion and, from 8.2, a runtime
+  guard on recommendation title, finding, interpretation, and action text.
+  Limitations are exempt so they can disclose that cause is not established.
   The flat-dataset case must answer "unchanged" rather than invent a cause.
 - Mocked responses can drift from real provider behaviour. A live provider check
   remains an on-demand manual step; the offline gate is reported as offline-only

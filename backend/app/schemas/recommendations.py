@@ -34,6 +34,19 @@ Confidence = Literal["low", "medium", "high"]
 RecommendationStatus = Literal["available", "withheld", "unavailable"]
 ExecutionBoundary = Literal["advisory_only"]
 
+WITHHELD_LIMITATION = (
+    "Some recommendations were withheld because they could not be tied to persisted evidence."
+)
+NO_RECOMMENDATION_LIMITATION = (
+    "No evidence-backed recommendation could be generated from the results."
+)
+NO_ANALYSIS_LIMITATION = (
+    "No completed analysis with verified recommendations is available for this dataset."
+)
+RECOMMENDATION_STEP_FAILED_LIMITATION = (
+    "Recommendations were not generated because the recommendation step did not complete."
+)
+
 RecommendationText = Annotated[
     str, Field(min_length=1, max_length=MAX_RECOMMENDATION_FINDING_CHARS)
 ]
@@ -187,9 +200,21 @@ class RecommendationSet(BaseModel):
         return self
 
 
+def unavailable_recommendations(
+    reason: str = NO_ANALYSIS_LIMITATION,
+) -> RecommendationSet:
+    """Build the safe empty set used when generation did not happen."""
+
+    return RecommendationSet(status="unavailable", limitations=[reason])
+
+
 __all__ = [
     "Confidence",
     "ExecutionBoundary",
+    "NO_ANALYSIS_LIMITATION",
+    "NO_RECOMMENDATION_LIMITATION",
+    "RECOMMENDATION_STEP_FAILED_LIMITATION",
+    "WITHHELD_LIMITATION",
     "MAX_RECOMMENDATIONS",
     "MAX_RECOMMENDATION_ACTION_CHARS",
     "MAX_RECOMMENDATION_EVIDENCE",
@@ -208,4 +233,5 @@ __all__ = [
     "RecommendationInterpretation",
     "RecommendationSet",
     "RecommendationStatus",
+    "unavailable_recommendations",
 ]

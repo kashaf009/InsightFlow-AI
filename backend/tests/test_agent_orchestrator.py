@@ -58,6 +58,8 @@ VERSION_A = UUID("e1111111-1111-4111-8111-111111111111")
 VERSION_B = UUID("e3333333-3333-4333-8333-333333333333")
 PROFILE_RUN_A = UUID("f1111111-1111-4111-8111-111111111111")
 PROFILE_RESULT_A = UUID("f2222222-2222-4222-8222-222222222222")
+FOREIGN_RUN = UUID("b2222222-2222-4222-8222-222222222222")
+FOREIGN_RESULT = UUID("b3333333-3333-4333-8333-333333333333")
 PARQUET_A = "projects/a/datasets/data/derived/v1/data.parquet"
 PARQUET_B = "projects/b/datasets/data/derived/v1/data.parquet"
 CONFIRMED_AT = "2026-10-30T10:00:00+00:00"
@@ -104,6 +106,12 @@ class ScriptedLLM:
         del system, max_output_tokens, timeout_seconds
         self.prompts.append(user)
         if not self._responses:
+            if "<recommendation_request>" in user:
+                return LLMCompletion(
+                    content={"recommendations": []},
+                    prompt_tokens=self.prompt_tokens,
+                    completion_tokens=self.completion_tokens,
+                )
             raise AssertionError("ScriptedLLM received an unexpected call")
         item = self._responses.pop(0)
         content = item(user) if callable(item) else item
@@ -214,6 +222,26 @@ def agent_env() -> Iterator[tuple[Session, MemoryStorage]]:
                     "anomalies": [],
                 },
             ),
+            Run(
+                id=FOREIGN_RUN,
+                project_id=PROJECT_B,
+                dataset_id=DATASET_B,
+                dataset_version_id=VERSION_B,
+                run_type="profiling",
+                status="succeeded",
+            ),
+            AnalysisResult(
+                id=FOREIGN_RESULT,
+                run_id=FOREIGN_RUN,
+                dataset_id=DATASET_B,
+                result_type="metrics_query",
+                payload_json={
+                    "metric": "revenue",
+                    "value": 865.5,
+                    "unit": "currency",
+                    "available": True,
+                },
+            ),
         ]
     )
     session.commit()
@@ -301,6 +329,36 @@ def grounded_answer(metric_value: str = "865.50") -> Callable[[str], dict[str, A
     return build
 
 
+def valid_recommendation(
+    prompt: str,
+    *,
+    finding_text: str = "Revenue was 865.50.",
+    action_text: str = "Review pricing and availability with the team.",
+) -> dict[str, Any]:
+    match = RESULT_ID_PATTERN.search(prompt)
+    assert match is not None, "tool results were not sent to the recommendation prompt"
+    return {
+        "title": "Review revenue performance",
+        "finding": {
+            "text": finding_text,
+            "evidence": [{"result_id": match.group(1), "metric": "revenue"}],
+        },
+        "interpretation": {"text": "The result may reflect normal period variation."},
+        "action": {"text": action_text},
+        "confidence": "medium",
+        "limitations": ["The data does not establish the cause of the change."],
+    }
+
+
+def recommendation_response(
+    *items: Callable[[str], dict[str, Any]],
+) -> Callable[[str], dict[str, Any]]:
+    def build(prompt: str) -> dict[str, Any]:
+        return {"recommendations": [item(prompt) for item in items]}
+
+    return build
+
+
 def test_supported_question_plans_executes_and_grounds_the_answer(
     agent_env: tuple[Session, MemoryStorage],
 ) -> None:
@@ -326,9 +384,248 @@ def test_supported_question_plans_executes_and_grounds_the_answer(
     assert run.answer.observations[0].result_ids == [run.answer.tool_results[1].result_ids[0]]
     assert run.answer.tool_results[1].tool == "calculate_kpi"
     assert run.total_tokens > 0
-    assert len(llm.prompts) == 2
+    assert len(llm.prompts) == 3
     assert "<user_request>" in llm.prompts[0]
     assert "<tool_results>" in llm.prompts[1]
+    assert "<recommendation_request>" in llm.prompts[2]
+    assert run.answer.recommendations.status == "unavailable"
+
+
+def test_grounded_recommendation_is_kept_with_evidence_and_limitations(
+    agent_env: tuple[Session, MemoryStorage],
+) -> None:
+    session, storage = agent_env
+    llm = ScriptedLLM(
+        [
+            plan(step(1, "calculate_kpi", metric="revenue")),
+            grounded_answer(),
+            recommendation_response(valid_recommendation),
+        ]
+    )
+
+    run = run_agent(
+        context=context(session, storage),
+        request_text="What was total revenue?",
+        llm=llm,
+        budgets=AgentBudgets(),
+    )
+
+    recommendations = run.answer.recommendations
+    assert recommendations.status == "available"
+    assert recommendations.withheld_count == 0
+    assert len(recommendations.items) == 1
+    item = recommendations.items[0]
+    assert item.finding.evidence[0].result_id == run.answer.tool_results[0].result_ids[0]
+    assert item.action.execution == "advisory_only"
+    assert item.action.requires_human_approval is True
+    assert item.limitations == ["The data does not establish the cause of the change."]
+    assert len(llm.prompts) == 3
+    assert "<recommendation_request>" in llm.prompts[2]
+
+
+def test_causal_or_impact_recommendations_are_dropped_and_valid_ones_kept(
+    agent_env: tuple[Session, MemoryStorage],
+) -> None:
+    session, storage = agent_env
+    llm = ScriptedLLM(
+        [
+            plan(step(1, "calculate_kpi", metric="revenue")),
+            grounded_answer(),
+            recommendation_response(
+                valid_recommendation,
+                lambda prompt: valid_recommendation(
+                    prompt,
+                    finding_text="Revenue fell because pricing changed.",
+                ),
+                lambda prompt: valid_recommendation(
+                    prompt,
+                    action_text="Increase revenue by 10%.",
+                ),
+            ),
+        ]
+    )
+
+    run = run_agent(
+        context=context(session, storage),
+        request_text="What was total revenue?",
+        llm=llm,
+        budgets=AgentBudgets(),
+    )
+
+    recommendations = run.answer.recommendations
+    assert recommendations.status == "available"
+    assert len(recommendations.items) == 1
+    assert recommendations.withheld_count == 2
+    assert recommendations.limitations
+    assert "because" not in recommendations.items[0].finding.text
+
+
+def test_all_unsupported_recommendations_are_withheld(
+    agent_env: tuple[Session, MemoryStorage],
+) -> None:
+    session, storage = agent_env
+    llm = ScriptedLLM(
+        [
+            plan(step(1, "calculate_kpi", metric="revenue")),
+            grounded_answer(),
+            recommendation_response(
+                lambda prompt: valid_recommendation(
+                    prompt,
+                    finding_text="Revenue was 999.99.",
+                )
+            ),
+        ]
+    )
+
+    run = run_agent(
+        context=context(session, storage),
+        request_text="What was total revenue?",
+        llm=llm,
+        budgets=AgentBudgets(),
+    )
+
+    recommendations = run.answer.recommendations
+    assert recommendations.status == "withheld"
+    assert recommendations.items == []
+    assert recommendations.withheld_count == 1
+    assert recommendations.limitations
+
+
+def test_unknown_result_id_is_dropped_from_recommendations(
+    agent_env: tuple[Session, MemoryStorage],
+) -> None:
+    session, storage = agent_env
+    llm = ScriptedLLM(
+        [
+            plan(step(1, "calculate_kpi", metric="revenue")),
+            grounded_answer(),
+            {
+                "recommendations": [
+                    {
+                        "title": "Review revenue performance",
+                        "finding": {
+                            "text": "Revenue was 865.50.",
+                            "evidence": [
+                                {
+                                    "result_id": "f9999999-9999-4999-8999-999999999999",
+                                    "metric": "revenue",
+                                }
+                            ],
+                        },
+                        "interpretation": {
+                            "text": "The result may reflect normal period variation."
+                        },
+                        "action": {"text": "Review pricing with the team."},
+                        "confidence": "medium",
+                        "limitations": ["The data does not establish the cause."],
+                    }
+                ]
+            },
+        ]
+    )
+
+    run = run_agent(
+        context=context(session, storage),
+        request_text="What was total revenue?",
+        llm=llm,
+        budgets=AgentBudgets(),
+    )
+
+    recommendations = run.answer.recommendations
+    assert recommendations.status == "withheld"
+    assert recommendations.withheld_count == 1
+
+
+def test_recommendation_citing_another_owners_result_is_dropped(
+    agent_env: tuple[Session, MemoryStorage],
+) -> None:
+    session, storage = agent_env
+    llm = ScriptedLLM(
+        [
+            plan(step(1, "calculate_kpi", metric="revenue")),
+            grounded_answer(),
+            {
+                "recommendations": [
+                    {
+                        "title": "Review revenue performance",
+                        "finding": {
+                            "text": "Revenue was 865.50.",
+                            "evidence": [
+                                {
+                                    "result_id": str(FOREIGN_RESULT),
+                                    "metric": "revenue",
+                                }
+                            ],
+                        },
+                        "interpretation": {
+                            "text": "The result may reflect normal period variation."
+                        },
+                        "action": {"text": "Review pricing with the team."},
+                        "confidence": "medium",
+                        "limitations": ["The data does not establish the cause."],
+                    }
+                ]
+            },
+        ]
+    )
+
+    run = run_agent(
+        context=context(session, storage),
+        request_text="What was total revenue?",
+        llm=llm,
+        budgets=AgentBudgets(),
+    )
+
+    recommendations = run.answer.recommendations
+    assert recommendations.status == "withheld"
+    assert recommendations.withheld_count == 1
+
+
+def test_recommendation_step_failure_keeps_the_grounded_answer(
+    agent_env: tuple[Session, MemoryStorage],
+) -> None:
+    session, storage = agent_env
+    llm = ScriptedLLM(
+        [
+            plan(step(1, "calculate_kpi", metric="revenue")),
+            grounded_answer(),
+            {"recommendations": "not-a-list"},
+        ]
+    )
+
+    run = run_agent(
+        context=context(session, storage),
+        request_text="What was total revenue?",
+        llm=llm,
+        budgets=AgentBudgets(),
+    )
+
+    assert run.answer.status == "succeeded"
+    assert run.answer.recommendations.status == "unavailable"
+    assert run.answer.recommendations.limitations
+
+
+def test_recommendation_limitations_may_name_the_missing_cause(
+    agent_env: tuple[Session, MemoryStorage],
+) -> None:
+    session, storage = agent_env
+    llm = ScriptedLLM(
+        [
+            plan(step(1, "calculate_kpi", metric="revenue")),
+            grounded_answer(),
+            recommendation_response(valid_recommendation),
+        ]
+    )
+
+    run = run_agent(
+        context=context(session, storage),
+        request_text="What was total revenue?",
+        llm=llm,
+        budgets=AgentBudgets(),
+    )
+
+    limitation = run.answer.recommendations.items[0].limitations[0].lower()
+    assert "cause" in limitation
 
 
 def test_missing_column_returns_needs_input_without_tool_calls(

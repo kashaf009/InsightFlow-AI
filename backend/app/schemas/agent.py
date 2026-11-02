@@ -26,6 +26,7 @@ from .cleaning import CleaningChangeSample, CleaningPlan
 from .dashboards import DashboardSpec, DashboardSpecValidation, WidgetType
 from .mapping import CanonicalField, ConfirmedMapping
 from .profiles import DatasetProfile
+from .recommendations import RecommendationSet, unavailable_recommendations
 from .reports import Report
 from .validation import DatasetValidationResponse
 
@@ -777,6 +778,7 @@ class AnalysisAnswer(AnalysisAnswerDraft):
 
     answer_version: Literal[1] = 1
     tool_results: list[ToolResult] = Field(default_factory=list, max_length=MAX_TOOL_CALLS)
+    recommendations: RecommendationSet = Field(default_factory=unavailable_recommendations)
 
 
 __all__ = [
