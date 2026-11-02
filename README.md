@@ -266,6 +266,23 @@ run; a number that does not appear in those results is rejected. The default
 provider profile is local Ollama (`llama3.1:latest`, no key). No route,
 migration, or frontend change was added in this slice.
 
+Phase 7.4 adds the analysis API and workspace. `POST
+/api/v1/datasets/{dataset_id}/analyses` queues one analysis run,
+`GET /api/v1/analyses/{analysis_id}` returns the run, its ordered steps, and the
+grounded answer, and `POST /api/v1/analyses/{analysis_id}/dashboard` turns one
+cited observation into a saved dashboard. Every route requires a Supabase JWT and
+project ownership; another user's analysis returns 404. The prompt context
+contains the dataset schema plus persisted profile aggregates only — no raw rows
+in the base context — and tools that need samples return bounded, capped values in
+their own results. The run reuses the existing `runs` (`run_type = "analysis"`,
+`analysis_id` is the run ID) and `agent_events` tables, so no migration was added;
+events are sanitized before persistence and the API never returns tool payloads or
+raw rows. `needs_input` is a terminal run status that carries a clarifying
+question and no error code. The `/projects/[projectId]/analyses` workspace shows
+the question composer, honest progress, the recorded tool-step list, an answer
+with persisted-result evidence, the `needs_input` clarification state, a safe
+failure state, and the third-party-LLM notice.
+
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value

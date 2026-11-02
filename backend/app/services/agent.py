@@ -40,13 +40,12 @@ from ..schemas.agent import (
     AnalysisAnswerDraft,
     AnalysisPlan,
     AnalysisRequest,
-    SchemaToolPayload,
 )
+from .agent_context import AnalysisContext, build_analysis_context
 from .agent_tools import (
     ToolContext,
     execute_tool_call,
     safe_validation_fields,
-    schema_snapshot,
 )
 from .llm import LLMClient, LLMOutputError, LLMTransportError
 
@@ -171,6 +170,7 @@ def run_agent(
     llm: LLMClient,
     budgets: AgentBudgets | None = None,
     clock: Callable[[], float] = time.monotonic,
+    on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
 ) -> AgentRun:
     """Plan, execute, and explain one bounded analysis."""
 
@@ -184,7 +184,7 @@ def run_agent(
             raise AgentTimeoutError()
         return max(0.5, limits.timeout_seconds - elapsed)
 
-    snapshot = schema_snapshot(context)
+    analysis_context = build_analysis_context(context)
     remaining_calls = min(context.remaining_tool_calls, limits.max_tool_calls)
     if remaining_calls < 1:
         raise AgentBudgetExceededError("The analysis reached its tool-call budget.")
@@ -220,7 +220,18 @@ def run_agent(
         raise AgentToolFailedError("The analysis service could not be reached.") from last_error
 
     plan = _parse_plan(
-        ask(_SYSTEM_PROMPT, _plan_prompt(snapshot, request.request_text)),
+        ask(_SYSTEM_PROMPT, _plan_prompt(analysis_context, request.request_text)),
+    )
+    _emit(
+        on_event,
+        "plan",
+        "ok",
+        {
+            "objective": plan.objective,
+            "step_count": len(plan.steps),
+            "tools": [step.call.tool for step in plan.steps],
+            "status": plan.status,
+        },
     )
     if plan.status == "needs_input":
         return AgentRun(
@@ -244,6 +255,7 @@ def run_agent(
                 step.call,
                 limits=limits,
                 remaining_seconds=remaining_seconds,
+                on_retry=on_event,
             )
         except AgentNeedsInputError as exc:
             return AgentRun(
@@ -254,15 +266,40 @@ def run_agent(
                 elapsed_seconds=clock() - started,
             )
         executed.append(result)
+        _emit(
+            on_event,
+            "tool",
+            result.status,
+            {
+                "tool": result.tool,
+                "summary": result.summary,
+                "result_ids": [str(result_id) for result_id in result.result_ids],
+                "error_code": result.error.code if result.error is not None else None,
+            },
+        )
         remaining_calls -= 1
 
     remaining_seconds()
     draft = _parse_answer_draft(
-        ask(_SYSTEM_PROMPT, _answer_prompt(snapshot, request.request_text, executed)),
+        ask(_SYSTEM_PROMPT, _answer_prompt(analysis_context, request.request_text, executed)),
     )
     if draft.status == "succeeded":
         _ground_answer(draft, executed)
     answer = _compose_answer(draft, executed)
+    _emit(
+        on_event,
+        "answer",
+        answer.status,
+        {
+            "status": answer.status,
+            "observation_count": len(answer.observations),
+            "result_ids": [
+                str(result_id)
+                for observation in answer.observations
+                for result_id in observation.result_ids
+            ][:20],
+        },
+    )
     return AgentRun(
         plan=plan,
         answer=answer,
@@ -289,6 +326,7 @@ def _execute_with_retry(
     *,
     limits: AgentBudgets,
     remaining_seconds: Callable[[], float],
+    on_retry: Callable[[str, str, dict[str, Any]], None] | None = None,
 ):
     """Retry only idempotent reads; a persisted write is never replayed blindly."""
 
@@ -302,13 +340,14 @@ def _execute_with_retry(
             last_error = exc
             if attempt + 1 >= attempts:
                 raise
+            _emit(on_retry, "retry", "retrying", {"tool": call.tool, "attempt": attempt + 1})
     raise last_error or AgentToolFailedError()
 
 
-def _plan_prompt(snapshot: SchemaToolPayload, request_text: str) -> str:
+def _plan_prompt(analysis_context: AnalysisContext, request_text: str) -> str:
     return (
         "<dataset_context>\n"
-        f"{json.dumps(snapshot.model_dump(mode='json'), separators=(',', ':'))}\n"
+        f"{analysis_context.as_json()}\n"
         "</dataset_context>\n"
         "<user_request>\n"
         f"{request_text}\n"
@@ -317,11 +356,13 @@ def _plan_prompt(snapshot: SchemaToolPayload, request_text: str) -> str:
     )
 
 
-def _answer_prompt(snapshot: SchemaToolPayload, request_text: str, executed: list[Any]) -> str:
+def _answer_prompt(
+    analysis_context: AnalysisContext, request_text: str, executed: list[Any]
+) -> str:
     results = [result.model_dump(mode="json") for result in executed]
     return (
         "<dataset_context>\n"
-        f"{json.dumps(snapshot.model_dump(mode='json'), separators=(',', ':'))}\n"
+        f"{analysis_context.as_json()}\n"
         "</dataset_context>\n"
         "<user_request>\n"
         f"{request_text}\n"
@@ -457,6 +498,16 @@ def _normalize_number(value: Any) -> Decimal | None:
     if not number.is_finite():
         return None
     return number.normalize()
+
+
+def _emit(
+    callback: Callable[[str, str, dict[str, Any]], None] | None,
+    step_name: str,
+    status: str,
+    event_json: dict[str, Any],
+) -> None:
+    if callback is not None:
+        callback(step_name, status, event_json)
 
 
 def _estimate_tokens(system: str, user: str, content: dict[str, Any]) -> int:

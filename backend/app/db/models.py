@@ -150,6 +150,24 @@ class Run(Base):
     )
 
 
+class AgentEvent(Base):
+    """One bounded, redacted step recorded for an analysis run."""
+
+    __tablename__ = "agent_events"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    run_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    request_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    step_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False)
+    event_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class CleaningOperation(Base):
     """An auditable operation recorded for an applied cleaning run."""
 
