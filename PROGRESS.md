@@ -1926,8 +1926,10 @@ route.
 
 ## Log
 
-- 2026-11-02 — Completed Phase 7.5 locally (push pending approval). Work: the
-  fixed evaluation set in `backend/tests/fixtures/agent/evaluation_cases.json`
+- 2026-11-02 — Completed Phase 7.5 and pushed it to `origin/feature/dev`
+  (`2440681`) after the user approved the push; GitHub Actions CI run
+  `41410017696` completed green on the "Backend and frontend quality" job. Work:
+  the fixed evaluation set in `backend/tests/fixtures/agent/evaluation_cases.json`
   and the offline gate in `backend/tests/test_agent_evaluation.py`. The eight
   cases cover a supported KPI, a period comparison, grouping, a missing column,
   an ambiguous metric, a flat dataset, a tool failure, and prompt-injection text
