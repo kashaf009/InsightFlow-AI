@@ -2,9 +2,9 @@
 
 ## Current focus
 
-- **Active phase:** Phase 7 — Agent orchestration and natural-language analysis (7.4 complete and pushed; CI green)
-- **Next sub-phase:** Phase 7.5 — Deterministic evaluation gate and Phase 7 close.
-- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. `main` is the release branch and `feature/dev` is the development branch for future commits.
+- **Active phase:** Phase 8 — Recommendations and evaluation (8.1 complete)
+- **Next sub-phase:** Phase 8.2 — Evidence, limitation and causal enforcement in the orchestrator.
+- **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. Phase 7 is complete locally: 7.1–7.5 delivered the closed tool registry, bounded orchestrator, analysis API/workspace, and the fixed offline evaluation gate. The evaluation gate is offline-only; a live-provider check remains an on-demand manual gap and is not claimed as a pass. Phase 8 is planned as five slices: a strict recommendation contract, per-item evidence/limitation/causal enforcement, fixed recommendation datasets, mocked-LLM CI metrics, and workspace/report surfaces with a manual review. Recommendations stay advisory: they are persisted on the analysis run, surfaced in the workspace and dashboard reports, and can never execute an external action. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this). The GitHub CLI is now installed and authenticated, but the default branch has not been changed from this workspace. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
 
@@ -19,8 +19,8 @@
 | 4     | Column mapping, cleaning and validation           | [~] 4.1–4.5 complete locally; authenticated screenshot comparison pending | Complete 4.5 reference comparison when browser/session access is available |
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
 | 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1                                                            |
-| 7     | Agent orchestration and natural-language analysis | [~] 7.4 complete and pushed; CI green                                        | Build 7.5                                                                  |
-| 8     | Recommendations and evaluation                    | [ ] Not started                                                           | Start after Phase 7 gate passes                                            |
+| 7     | Agent orchestration and natural-language analysis | [x] 7.1–7.5 complete locally; Phase 7 gate passes                         | Start Phase 8.1                                                            |
+| 8     | Recommendations and evaluation                    | [~] Planned; 8.1 in progress                                              | Build 8.1 recommendation schema                                            |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
 ## Phase 0 — Foundation and tooling
@@ -1844,18 +1844,18 @@ analysis client/workspace tests). Ruff lint/format, ESLint, TypeScript,
 Prettier, the Next.js production build, and the migration static check are
 clean.
 
-### 7.5 — Deterministic evaluation gate and Phase 7 close [ ]
+### 7.5 — Deterministic evaluation gate and Phase 7 close [x]
 
 **Goal:** Prove the Phase 7 gate offline with fixed questions and mocked LLM responses, then record the phase result honestly.
 
 **Steps:**
 
-- [ ] Build a fixed evaluation set: a supported KPI question, a period comparison, a grouping question, a missing-column question, an ambiguous metric definition, a flat/empty dataset, a tool failure, and prompt-injection text inside a cell.
-- [ ] Run the evaluation with mocked/recorded LLM responses and assert tool-selection accuracy, numeric agreement with persisted results, `needs_input` correctness, zero fabricated values, and zero unsupported causal claims.
-- [ ] Add a UI-state test for each evaluation outcome (answer, needs input, failure) and confirm the third-party notice and evidence links render.
-- [ ] Document the evaluation method, results, and any live-provider gap in `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `PROGRESS.md`.
-- [ ] Run `make test`, frontend lint/type-check/format/tests/build, migration static checks, and `make docker-build` when the Docker daemon is available; record environment gaps as gaps.
-- [ ] Report each gate condition with real output, mark Phase 7 complete only if all pass, and ask before pushing.
+- [x] Build a fixed evaluation set: a supported KPI question, a period comparison, a grouping question, a missing-column question, an ambiguous metric definition, a flat/empty dataset, a tool failure, and prompt-injection text inside a cell.
+- [x] Run the evaluation with mocked/recorded LLM responses and assert tool-selection accuracy, numeric agreement with persisted results, `needs_input` correctness, zero fabricated values, and zero unsupported causal claims.
+- [x] Add a UI-state test for each evaluation outcome (answer, needs input, failure) and confirm the third-party notice and evidence links render.
+- [x] Document the evaluation method, results, and any live-provider gap in `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `PROGRESS.md`.
+- [x] Run `make test`, frontend lint/type-check/format/tests/build, migration static checks, and `make docker-build` when the Docker daemon is available; record environment gaps as gaps.
+- [x] Report each gate condition with real output, mark Phase 7 complete only if all pass, and ask before pushing.
 
 **Files involved:** `backend/tests/test_agent_evaluation.py`, `backend/tests/fixtures/agent/`, `frontend/src/features/analyses/*.test.ts`, `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `PROGRESS.md`.
 
@@ -1873,6 +1873,40 @@ clean.
 
 **Needed from the user:** A live provider check with a small prompt if they want live evaluation evidence; otherwise the mocked gate is reported as offline-only.
 
+**Latest verification:** `uv run --locked --offline pytest
+tests/test_agent_evaluation.py -q` passes with 10 tests: the eight fixed cases,
+a manifest-completeness check, and the malicious-injection rejection. The
+focused agent set (`test_agent_evaluation.py`, `test_agent_orchestrator.py`,
+`test_agent_tools.py`, `test_agent_schemas.py`, `test_analyses_api.py`) passes
+with 89 tests. The frontend `AnalysisWorkspace.test.ts` passes with 15 tests,
+including three new outcome tests for answer, `needs_input`, and failure with
+the third-party notice. The gate asserts: expected tool selection from the
+emitted plan event; numeric agreement with the persisted
+`MetricsQueryResponse` for every cited result; `needs_input` with no
+observations or numbers for missing/ambiguous input; `AGENT_TOOL_FAILED` with a
+safe message for the unprofiled dataset; unchanged `group_metric` selection
+with cell text absent from the plan prompt; and rejection of a malicious answer
+reporting the unpersisted `999999.00`. Fixed answers contain no unsupported
+causal markers.
+
+**Gate conditions:** supported KPI, period comparison, grouping, flat dataset,
+and injection cases select the expected tools and match persisted values;
+missing-column and ambiguous-metric cases return `needs_input`; the injection
+case never changes the plan and the fabricated value is rejected; every case
+uses a scripted LLM with no network access. `make test` passes with 334 backend
+tests (324 plus 10 evaluation tests) and 123 frontend tests (120 plus 3 outcome
+tests); Ruff, ESLint, TypeScript, Prettier, the Next.js production build, and
+the migration static check are clean. `make docker-build` was not run because
+the Docker daemon is unavailable in this workspace, recorded as an environment
+gap. A live-provider check was not run; the mocked gate is reported as
+offline-only, not as live-provider evidence. The authenticated screenshot
+comparison remains an environment gap.
+
+**Full verification:** `make test` passes with 334 backend tests and 123
+frontend tests. `python3 scripts/check_migration.py` passes and no migration was
+added. The production build completes with the analyses route as a dynamic
+route.
+
 
 ## Phase 8 — Recommendations and evaluation
 
@@ -1880,7 +1914,156 @@ clean.
 
 **Gate:** Every recommendation traces to results, states limitations, and invents no causes or impacts.
 
-**Planned sub-phases:** 8.1 recommendation schema; 8.2 evidence/limitation enforcement; 8.3 fixed evaluation datasets; 8.4 mocked-LLM CI evaluations; 8.5 manual review and refinement.
+**Product decisions (agreed before implementation):**
+
+- Recommendations are persisted on the analysis run and rendered in the analysis workspace. Dashboard reports also include the latest verified recommendations for that dataset from a succeeded analysis run, replacing the `pending_phase_8` placeholder. This reuses `runs.summary_json` and adds no migration.
+- Runtime enforcement is per recommendation. A recommendation that cites an unknown result, carries an ungrounded number, uses causal language, or claims an impact without a model is dropped; valid recommendations are still returned and a safe limitation records that items were withheld. Nothing unsupported is ever displayed.
+- Recommendations are advisory only. No recommendation can execute an action or change an external system. Every recommendation carries an explicit approval boundary, and any future execution path must require human approval.
+- Impact estimates are not generated in Phase 8 because no explicit impact model exists (FR-064). The schema has no impact field yet; adding one is a later decision.
+
+**Planned sub-phases:** 8.1 recommendation schema; 8.2 evidence/limitation enforcement; 8.3 fixed evaluation datasets; 8.4 mocked-LLM CI evaluations; 8.5 manual review, report integration and refinement.
+
+### 8.1 — Recommendation schema and contracts [x]
+
+**Goal:** Define the strict, versioned recommendation contract that separates measured facts, hypotheses, and suggested actions and is reusable by the analysis agent and reports.
+
+**Steps:**
+
+- [x] Add `backend/app/schemas/recommendations.py` with `extra="forbid"` models: `RecommendationEvidence` (persisted `result_id`, metric, and optional label), `RecommendationFinding` (measured fact text plus at least one evidence reference), `RecommendationInterpretation` (interpretation text explicitly labelled as not a measured fact), and `Recommendation` (title, finding, interpretation, action, confidence, limitations, and the advisory approval boundary).
+- [x] Bound every field: titles, finding/interpretation/action text, at most 12 evidence references, at most 5 limitations, a `confidence` literal (`low`, `medium`, `high`), and a `RecommendationSet` with at most 5 items and an explicit `status` (`available`, `unavailable`, or `withheld`).
+- [x] Require at least one `result_id` per finding and at least one limitation per recommendation; reject empty or whitespace-only text with a local normalization helper.
+- [x] Add the advisory boundary fields explicitly (`execution: "advisory_only"`, `requires_human_approval: true`) so no code path can treat an action as executable.
+- [x] Document the contract in `docs/AGENT_TOOLS.md` and `docs/DECISIONS.md`; later slices import the models directly, so no re-export was needed.
+- [x] Add schema tests for valid sets, missing evidence, missing limitations, duplicate result IDs, extra fields, unknown confidence, oversized sets, status invariants, and the advisory-only invariant.
+
+**Files involved:** `backend/app/schemas/recommendations.py`, `backend/app/schemas/agent.py` (types only), `backend/tests/test_recommendation_schemas.py`, `docs/AGENT_TOOLS.md`, `docs/DECISIONS.md`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- The contract cannot represent a finding without persisted evidence or a recommendation without a stated limitation.
+- Facts, hypotheses, and actions are separate fields; no free-form blob blurs them.
+- The model cannot request or imply execution; every recommendation is advisory and approval-gated.
+- No LLM call, route, persistence, or migration is added in this slice.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_recommendation_schemas.py`, backend Ruff lint/format, and root `make test`.
+
+**Risks:** A schema that is too permissive would push enforcement into prompt text only. Every gate must be expressible as a Pydantic invariant so the same contract is used at generation, persistence, and report time.
+
+**Needed from the user:** Nothing for this offline schema slice.
+
+**Latest verification:** `uv run --locked --offline pytest tests/test_recommendation_schemas.py -q` passes with 16 tests. Cases cover the valid fact/hypothesis/action split, missing evidence, missing limitations, duplicate evidence IDs, extra fields, unknown confidence, oversized sets, text normalization, the advisory-only invariant, and the `available`/`withheld`/`unavailable` status invariants. Backend Ruff lint/format passes. Root `make test` passes with 350 backend tests (334 existing plus 16 new) and 123 frontend tests; no LLM call, route, persistence, or migration was added.
+
+### 8.2 — Evidence, limitation and causal enforcement in the orchestrator [ ]
+
+**Goal:** Generate recommendations from persisted tool results only, validate each item against the executed result IDs, and drop unsupported items without blocking the rest of the analysis.
+
+**Steps:**
+
+- [ ] Extend the answer draft/answer contract with an optional `recommendations` block, generated in a separate bounded LLM call that receives only the user objective, the dataset schema context, and the executed tool results.
+- [ ] Add a recommendation prompt that requires an evidence `result_id` per finding, a limitation per recommendation, separation of fact/hypothesis/action, and neutral association language; state that causes, drivers, and impact estimates are not available.
+- [ ] Add a deterministic validator that resolves each cited `result_id` against the current run's executed results and the owner-scoped `analysis_results` rows, checks that numbers in the finding appear in the cited payload, and rejects causal markers (`because`, `caused`, `due to`, `drives`, `led to`, `resulted in`, `attributable`, `explains why`, and equivalents).
+- [ ] Drop each invalid recommendation independently, keep valid ones, and append a safe limitation such as "Some recommendations were withheld because they could not be tied to persisted evidence." Emit a redacted event with counts only; never log the rejected text or raw payload.
+- [ ] Persist the bounded recommendation set inside the existing `runs.summary_json` envelope, expose it through `AnalysisResponse`, and include it in report composition from the latest succeeded analysis for the dataset.
+- [ ] Replace the `pending_phase_8` report findings placeholder with the verified recommendation set plus the analysis run reference; keep an explicit `unavailable` state when no analysis exists.
+- [ ] Add tests for valid recommendations, unknown result IDs, ungrounded numbers, causal phrasing, missing limitations, mixed valid/invalid sets, the withheld limitation, cross-dataset IDs, and another owner's result IDs.
+
+**Files involved:** `backend/app/schemas/recommendations.py`, `backend/app/schemas/agent.py`, `backend/app/schemas/analyses.py`, `backend/app/schemas/reports.py`, `backend/app/services/agent.py`, `backend/app/services/analysis_tasks.py`, `backend/app/services/agent_context.py`, `backend/app/services/reports.py`, `backend/app/db/repositories/analyses.py`, `backend/tests/test_agent_orchestrator.py`, `backend/tests/test_analyses_api.py`, `backend/tests/test_reports.py`, and `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- No recommendation is persisted or displayed unless every finding cites a result ID produced in the same run and owned by the same project.
+- Numbers in a finding match the cited persisted payload exactly.
+- Causal and unsupported-impact claims are never persisted; dropped items produce a visible limitation and a counted event.
+- Reports show verified recommendations with their analysis provenance, or an explicit unavailable state.
+- No new migration is required; the envelope remains bounded and payload-free beyond typed evidence references.
+
+**Tests/checks:** focused orchestrator, analysis API, and report tests; `uv run --locked --offline pytest`; backend Ruff lint/format; root `make test`.
+
+**Risks:** A strict grounding check can reject legitimate paraphrases of persisted values. The validator should compare normalized decimal values and permit neutral connective language while rejecting only causal/impact claims.
+
+**Needed from the user:** Confirm that dropping individual recommendations with a visible limitation is the desired behaviour (already selected).
+
+### 8.3 — Fixed evaluation datasets for recommendations [ ]
+
+**Goal:** Extend the fixed evaluation corpus so recommendation behaviour is tested against missing data, contradictory data, flat trends, outliers, tool failures, and prompt-injection text inside cells.
+
+**Steps:**
+
+- [ ] Add fixed CSV fixtures for contradictory rows (for example a duplicate order with conflicting revenue) and extreme outliers alongside the existing sales, flat, injection, and unprofiled datasets.
+- [ ] Extend `backend/tests/fixtures/agent/evaluation_cases.json` with recommendation cases: a supported decline/association, a flat trend, an outlier-driven comparison, a contradictory dataset, a missing-column request, a tool failure, and an injection case. Each case declares expected status, evidence expectations, and forbidden causal text.
+- [ ] Ensure every case is stable, offline, and independent of wall-clock time; use absolute date ranges.
+- [ ] Add dataset notes explaining the hand-computed values so expected numbers are independently checkable.
+- [ ] Add a manifest test that fails when a case lacks an expected outcome, evidence assertion, or forbidden-text assertion.
+
+**Files involved:** `backend/tests/fixtures/agent/*.csv`, `backend/tests/fixtures/agent/evaluation_cases.json`, `backend/tests/test_agent_evaluation.py`, `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- Each Phase 8 risk category has at least one fixed case with explicit expected values.
+- Expected numbers are documented and independently derivable from the fixture rows.
+- The corpus is deterministic and contains no live-provider dependency.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_agent_evaluation.py -q`, backend Ruff lint/format.
+
+**Risks:** Fixtures that accidentally encode a causal story would make the evaluation assert the wrong behaviour. The fixture notes must state only measured values and known limitations.
+
+**Needed from the user:** Nothing unless they want a specific business scenario represented.
+
+### 8.4 — Mocked-LLM CI evaluations and quality metrics [ ]
+
+**Goal:** Make recommendation quality measurable in CI with deterministic mocked responses and an explicit metric summary.
+
+**Steps:**
+
+- [ ] Extend the scripted-LLM harness so each recommendation case provides a plan, tool result set, generated recommendations, and any deliberately invalid recommendation variants.
+- [ ] Compute and assert the four Phase 8 metrics per run: numeric agreement with the persisted result, tool-selection accuracy, unsupported-claim rate (target zero), and evidence traceability (target 100%).
+- [ ] Assert that invalid recommendation variants are dropped, valid siblings survive, and the withheld limitation is surfaced; assert zero causal markers in every displayed recommendation.
+- [ ] Add a deterministic test that the same mocked run produces the same recommendation set and metric summary on repeat, so the gate is not order- or time-dependent.
+- [ ] Keep live evaluation on demand only: document an optional manual command and never call a provider from `make test` or CI.
+- [ ] Record the metric results in `PROGRESS.md` and `docs/AGENT_TOOLS.md`.
+
+**Files involved:** `backend/tests/test_agent_evaluation.py`, `backend/tests/fixtures/agent/evaluation_cases.json`, `backend/tests/test_recommendation_schemas.py`, `docs/AGENT_TOOLS.md`, `README.md`, `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- CI asserts all four metrics against fixed expected values and fails on any regression.
+- Unsupported-claim rate is zero and evidence traceability is 100% for the fixed corpus.
+- No test performs network I/O or depends on a live key, model, or clock.
+
+**Tests/checks:** `uv run --locked --offline pytest tests/test_agent_evaluation.py -q`; root `make test`; CI run recorded after push.
+
+**Risks:** Mocked LLM responses can drift from real provider behaviour. The gate must be reported as offline-only, and a live check remains an explicit manual gap.
+
+**Needed from the user:** A live provider check later if they want live evidence; otherwise the gate stays offline-only.
+
+### 8.5 — Workspace/report surfaces, manual review and Phase 8 close [ ]
+
+**Goal:** Show recommendations with inspectable evidence and limitations in the workspace and report, review the wording by hand, and close the phase only when the gate is demonstrated.
+
+**Steps:**
+
+- [ ] Extend the analysis workspace to render recommendation cards with fact, hypothesis, action, confidence, limitations, evidence links, and an "advisory only — requires human approval" badge; never render an execution control.
+- [ ] Extend the report view to render the verified recommendation set or an explicit unavailable state, with the analysis provenance and evidence references.
+- [ ] Add frontend model tests and component tests for available, withheld, and unavailable recommendation states, including that no action button exists.
+- [ ] Perform the manual review pass: read every fixed-case recommendation, refine prompts/schemas, and record what changed and why.
+- [ ] Update `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `docs/PRD.md` traceability notes; document the human-approval boundary.
+- [ ] Run the full gate (`make test`, lint, type-check, format, production build, migration static check), record real output, and report environment gaps honestly.
+- [ ] Commit each slice separately, ask for push approval, and record the CI result.
+
+**Files involved:** `frontend/src/features/analyses/AnalysisWorkspace.tsx`, `frontend/src/features/analyses/AnalysisWorkspace.test.ts`, `frontend/src/features/reports/ReportView.tsx`, `frontend/src/features/reports/report-model.ts`, `frontend/src/features/reports/report-model.test.ts`, `frontend/src/lib/api/analyses.ts`, `frontend/src/lib/api/reports.ts`, `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, `PROGRESS.md`.
+
+**Acceptance criteria:**
+
+- Every displayed recommendation shows its evidence, limitations, and advisory boundary.
+- The report either shows verified recommendations with provenance or states clearly that none are available.
+- The manual review is recorded with concrete refinements, not just a pass claim.
+- All gate conditions pass with real output; unavailable environment checks are recorded as gaps.
+
+**Tests/checks:** frontend Vitest and production build; backend pytest; root `make test`; migration static check; CI after push.
+
+**Risks:** A recommendation UI can accidentally imply actionability. The advisory-only badge and absence of execution controls must be asserted in tests.
+
+**Needed from the user:** Push approval after the local gate passes, and any wording/style preference for the recommendation cards.
 
 ## Phase 9 — Security, resilience, deployment and launch
 
@@ -1891,6 +2074,39 @@ clean.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-02 — Pushed 8.1 (`2687964`) after user approval; GitHub Actions CI
+  run `41412235942` completed green on the "Backend and frontend quality" job.
+
+- 2026-11-02 — Planned Phase 8 as five slices and completed 8.1. Phase 8
+  recommendations will be persisted on the analysis run, shown in the workspace,
+  and included in dashboard reports from the latest succeeded analysis. The
+  contract in `backend/app/schemas/recommendations.py` separates a measured
+  finding (with persisted `result_id` evidence), an interpretation that is
+  explicitly a hypothesis, and an advisory action that requires human approval.
+  Every recommendation requires a limitation, and the set has bounded
+  `available`/`withheld`/`unavailable` states. Tests: 16 schema tests; `make test`
+  passes with 350 backend and 123 frontend tests. No migration.
+
+- 2026-11-02 — Completed Phase 7.5 and pushed it to `origin/feature/dev`
+  (`2440681`) after the user approved the push; GitHub Actions CI run
+  `41410017696` completed green on the "Backend and frontend quality" job. Work:
+  the fixed evaluation set in `backend/tests/fixtures/agent/evaluation_cases.json`
+  and the offline gate in `backend/tests/test_agent_evaluation.py`. The eight
+  cases cover a supported KPI, a period comparison, grouping, a missing column,
+  an ambiguous metric, a flat dataset, a tool failure, and prompt-injection text
+  inside a cell. The gate asserts expected tool selection from the plan event,
+  numeric agreement with persisted `MetricsQueryResponse` values,
+  `needs_input` with no numbers, a safe `AGENT_TOOL_FAILED`, and rejection of a
+  malicious answer reporting the unpersisted `999999.00`. The frontend adds
+  answer, `needs_input`, and failure outcome tests that also assert the
+  persisted-result evidence links and third-party notice. `README.md`,
+  `docs/DECISIONS.md`, and `docs/AGENT_TOOLS.md` document the method, results,
+  and the live-provider gap. `make test` passes with 334 backend tests and 123
+  frontend tests; the production build, lint, type-check, format, and migration
+  static checks are clean. `make docker-build` was not run because Docker is
+  unavailable. The gate is offline-only and is not claimed as live-provider
+  evidence.
 
 - 2026-11-02 — Completed Phase 7.4 and pushed it to `origin/feature/dev`
   (`61d434e`) after the user approved the push; GitHub Actions CI run

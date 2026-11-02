@@ -283,6 +283,22 @@ the question composer, honest progress, the recorded tool-step list, an answer
 with persisted-result evidence, the `needs_input` clarification state, a safe
 failure state, and the third-party-LLM notice.
 
+Phase 7.5 adds the deterministic evaluation gate in
+`backend/tests/test_agent_evaluation.py`, driven by the fixed cases in
+`backend/tests/fixtures/agent/evaluation_cases.json`. The eight cases cover a
+supported KPI question, a period comparison, a grouping question, a missing
+column, an ambiguous metric definition, a flat dataset, a tool failure, and
+prompt-injection text inside a cell. Each case runs offline against a scripted
+LLM and asserts the selected tools, numeric agreement with the persisted
+deterministic result, `needs_input` correctness, safe failure, and the absence
+of unsupported causal language. The injection case proves the plan prompt
+contains no cell text, while a malicious answer that follows the cell text and
+reports an unpersisted `999999.00` is rejected by the grounding guard. The
+workspace outcome tests cover the answer, `needs_input`, and failure states and
+confirm the evidence links and third-party-LLM notice. The gate is offline-only;
+a live provider check remains an on-demand manual step and is not claimed as a
+pass.
+
 
 Cleaning preview operation summaries also include up to five bounded
 before/after samples per operation, with the source row number when a value

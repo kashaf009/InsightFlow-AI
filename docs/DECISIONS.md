@@ -244,3 +244,49 @@ backend services.
   composer, run progress, tool-step list, grounded answer with evidence, the
   `needs_input` clarification state, a safe failure state, and the third-party
   LLM notice.
+
+## Recommendations
+
+- Recommendations are persisted on the analysis run in `runs.summary_json` and
+  surfaced in the analysis workspace. Dashboard reports include the latest
+  verified recommendation set for the dataset from a succeeded analysis run.
+  This adds no migration and builds no new recommendation table.
+- The contract in `backend/app/schemas/recommendations.py` separates a measured
+  `finding`, an `interpretation` that is explicitly a hypothesis, and an
+  `action`. A finding requires at least one persisted `result_id`; every
+  recommendation requires at least one limitation. The schema cannot represent
+  an executable action or an impact estimate.
+- Every action is `advisory_only` and carries `requires_human_approval: true`.
+  No Phase 8 path executes an external action; any future execution path must
+  add an explicit human-approval boundary before it can run.
+- Enforcement is per recommendation. An item with an unknown result ID, an
+  ungrounded number, causal language, or an unsupported impact claim is dropped,
+  valid siblings are kept, and a visible limitation records the withholding.
+  Nothing unsupported is persisted or displayed.
+- Impact estimates are out of scope until an explicit model and assumptions
+  exist, as required by FR-064.
+
+## Evaluation gate
+
+- The Phase 7.5 evaluation set is fixed in
+  `backend/tests/fixtures/agent/evaluation_cases.json`. It covers a supported
+  KPI question, a period comparison, a grouping question, a missing column, an
+  ambiguous metric definition, a flat dataset, a tool failure, and
+  prompt-injection text inside a cell.
+- Every case runs offline against a scripted LLM. The gate asserts the selected
+  tools, numeric agreement with the persisted deterministic result,
+  `needs_input` correctness, safe tool failure, and the absence of unsupported
+  causal language in the fixed answers. It never calls a live provider or the
+  network.
+- The injection case keeps cell text out of the plan prompt, proves the same
+  tool is selected, and then rejects a malicious answer that reports an
+  unpersisted `999999.00`. This is the fabricated-value check: the grounding
+  guard, not the model, decides whether a number may appear.
+- Causal-language checking is an evaluation assertion, not a runtime classifier.
+  Phase 8 will own recommendation-level evidence and limitation enforcement.
+  The flat-dataset case must answer "unchanged" rather than invent a cause.
+- Mocked responses can drift from real provider behaviour. A live provider check
+  remains an on-demand manual step; the offline gate is reported as offline-only
+  and is not a substitute for that check.
+- The UI outcome tests cover the answer, `needs_input`, and failure states and
+  confirm the persisted-result evidence links and the third-party-LLM notice.
