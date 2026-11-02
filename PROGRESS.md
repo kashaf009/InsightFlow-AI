@@ -2075,6 +2075,9 @@ route.
 
 ## Log
 
+- 2026-11-02 — Pushed 8.1 (`2687964`) after user approval; GitHub Actions CI
+  run `41412235942` completed green on the "Backend and frontend quality" job.
+
 - 2026-11-02 — Planned Phase 8 as five slices and completed 8.1. Phase 8
   recommendations will be persisted on the analysis run, shown in the workspace,
   and included in dashboard reports from the latest succeeded analysis. The
