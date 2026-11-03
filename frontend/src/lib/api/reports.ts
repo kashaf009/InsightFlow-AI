@@ -1,4 +1,5 @@
 import { apiRequest } from "./client";
+import type { RecommendationSet } from "./analyses";
 import type { MetricUnit, MetricWarning } from "./metrics";
 
 export type ReportKpi = {
@@ -30,8 +31,11 @@ export type ReportQualityNotes = {
 };
 
 export type ReportFindings = {
-  status: "pending_phase_8";
-  findings: Array<Record<string, unknown>>;
+  status: "available" | "unavailable";
+  analysis_id: string | null;
+  analysis_request: string | null;
+  analysis_finished_at: string | null;
+  recommendations: RecommendationSet;
 };
 
 export type Report = {

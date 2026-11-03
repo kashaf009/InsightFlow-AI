@@ -47,6 +47,29 @@ const analysis: Analysis = {
     clarifying_question: null,
     missing_data: [],
     limitations: [],
+    recommendations: {
+      recommendation_version: 1,
+      status: "available",
+      items: [
+        {
+          title: "Review revenue",
+          finding: {
+            text: "Revenue was 865.50.",
+            evidence: [{ result_id: "result-1", metric: "revenue", label: "Revenue" }],
+          },
+          interpretation: { text: "The result may reflect period variation." },
+          action: {
+            text: "Review the measured pattern.",
+            execution: "advisory_only",
+            requires_human_approval: true,
+          },
+          confidence: "medium",
+          limitations: ["The data does not establish a cause."],
+        },
+      ],
+      withheld_count: 0,
+      limitations: [],
+    },
   },
   steps: [
     {

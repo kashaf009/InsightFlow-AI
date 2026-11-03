@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { RecommendationSet } from "@/lib/api/analyses";
 import type { DashboardSummary } from "@/lib/api/dashboards";
 import type { Report, ReportKpi } from "@/lib/api/reports";
 
@@ -9,7 +10,32 @@ import {
   kpiCard,
   selectDashboardId,
   summarizeReport,
+  summarizeRecommendations,
 } from "./report-model";
+
+const availableRecommendations: RecommendationSet = {
+  recommendation_version: 1,
+  status: "available",
+  items: [
+    {
+      title: "Review revenue",
+      finding: {
+        text: "Revenue was 865.50.",
+        evidence: [{ result_id: "result-1", metric: "revenue", label: "Revenue" }],
+      },
+      interpretation: { text: "The result may reflect period variation." },
+      action: {
+        text: "Review the measured pattern.",
+        execution: "advisory_only",
+        requires_human_approval: true,
+      },
+      confidence: "medium",
+      limitations: ["The data does not establish a cause."],
+    },
+  ],
+  withheld_count: 0,
+  limitations: [],
+};
 
 function dashboard(id: string, title: string): DashboardSummary {
   return {
@@ -61,7 +87,13 @@ function report(overrides: Partial<Report> = {}): Report {
       warnings: [],
       assumptions: ["Returns are net-included."],
     },
-    findings: { status: "pending_phase_8", findings: [] },
+    findings: {
+      status: "available",
+      analysis_id: "analysis-1",
+      analysis_request: "What was total revenue?",
+      analysis_finished_at: "2026-03-31T14:44:00Z",
+      recommendations: availableRecommendations,
+    },
     limitations: ["This report renders persisted analytics results only."],
     ...overrides,
   };
@@ -175,6 +207,42 @@ describe("summarizeReport", () => {
     expect(summary.availableKpiCount).toBe(0);
     expect(summary.unavailableKpiCount).toBe(1);
     expect(summary.hasStoredNotes).toBe(false);
+  });
+});
+
+describe("summarizeRecommendations", () => {
+  it("summarizes verified recommendations with analysis provenance", () => {
+    const summary = summarizeRecommendations(report());
+
+    expect(summary.statusText).toBe("Verified recommendations");
+    expect(summary.analysisId).toBe("analysis-1");
+    expect(summary.analysisRequest).toBe("What was total revenue?");
+    expect(summary.items).toHaveLength(1);
+    expect(summary.finishedAtText).toContain("2026");
+  });
+
+  it("preserves an unavailable recommendation explanation", () => {
+    const summary = summarizeRecommendations(
+      report({
+        findings: {
+          status: "unavailable",
+          analysis_id: null,
+          analysis_request: null,
+          analysis_finished_at: null,
+          recommendations: {
+            recommendation_version: 1,
+            status: "unavailable",
+            items: [],
+            withheld_count: 0,
+            limitations: ["No completed analysis is available."],
+          },
+        },
+      }),
+    );
+
+    expect(summary.statusText).toBe("Recommendations unavailable");
+    expect(summary.limitations).toEqual(["No completed analysis is available."]);
+    expect(summary.items).toEqual([]);
   });
 });
 

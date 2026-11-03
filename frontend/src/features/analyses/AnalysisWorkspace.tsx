@@ -24,6 +24,8 @@ import {
   saveAnalysisDashboard,
   type Analysis,
   type AnalysisObservation,
+  type Recommendation,
+  type RecommendationSet,
 } from "@/lib/api/analyses";
 import {
   listProjectDatasets,
@@ -686,6 +688,8 @@ export function AnalysisAnswerPanel({
         </ul>
       ) : null}
 
+      <RecommendationSetPanel recommendations={answer.recommendations} />
+
       {saveFailure ? (
         <div
           className="rounded-lg border border-[#ffdad6] bg-[#fdf0ee] p-3 text-[13px] leading-6 text-[#932a22]"
@@ -735,6 +739,152 @@ export function AnalysisNotice() {
     <p className="rounded-xl border border-[#e3e3dd] bg-white/60 p-4 text-[12px] leading-5 text-[#717973]">
       {ANALYSIS_NOTICE}
     </p>
+  );
+}
+
+export function RecommendationSetPanel({
+  recommendations,
+}: {
+  recommendations: RecommendationSet;
+}) {
+  const isAvailable = recommendations.status === "available";
+
+  return (
+    <section
+      aria-label="Recommendations"
+      className="flex flex-col gap-4 border-t border-[#e3e3dd] pt-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-display text-[20px] leading-7 text-[#1b1c19]">
+          {isAvailable ? "Recommendations" : "Recommendation status"}
+        </h3>
+        <span
+          className={`rounded px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] ${
+            isAvailable ? "bg-[#d2e8d8] text-[#2f5844]" : "bg-[#fdf0ee] text-[#932a22]"
+          }`}
+        >
+          {recommendationStatusLabel(recommendations.status)}
+        </span>
+      </div>
+
+      {isAvailable ? (
+        <div className="flex flex-col gap-3">
+          {recommendations.items.map((recommendation, index) => (
+            <RecommendationCard
+              key={`${recommendation.title}-${index}`}
+              recommendation={recommendation}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="rounded-lg border border-[#fadcd9] bg-[#fdf0ee] p-4 text-[13px] leading-6 text-[#414943]">
+          {recommendationUnavailableMessage(recommendations)}
+        </p>
+      )}
+
+      {isAvailable && recommendations.withheld_count > 0 ? (
+        <p className="rounded-lg border border-[#e3e3dd] bg-[#f5f4ee] p-3 text-[12px] leading-5 text-[#414943]">
+          {recommendations.withheld_count} recommendation
+          {recommendations.withheld_count === 1 ? " was" : "s were"} withheld.
+          {recommendations.limitations[0]
+            ? ` ${recommendations.limitations[0]}`
+            : " Unsupported variants are not displayed."}
+        </p>
+      ) : null}
+
+      {isAvailable &&
+      recommendations.withheld_count === 0 &&
+      recommendations.limitations.length > 0 ? (
+        <p className="text-[12px] leading-5 text-[#717973]">
+          {recommendations.limitations.join(" ")}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function RecommendationCard({ recommendation }: { recommendation: Recommendation }) {
+  return (
+    <article className="rounded-lg border border-[#e3e3dd] bg-[#faf9f3] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h4 className="font-semibold text-[15px] leading-6 text-[#1b1c19]">
+          {recommendation.title}
+        </h4>
+        <span className="rounded bg-white px-2 py-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[#4f6356]">
+          {recommendation.confidence} confidence
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <RecommendationDetail label="Measured fact" text={recommendation.finding.text} />
+        <RecommendationDetail
+          label="Hypothesis"
+          text={recommendation.interpretation.text}
+        />
+        <RecommendationDetail
+          label="Suggested next step"
+          text={recommendation.action.text}
+        />
+      </div>
+
+      <div className="mt-4 flex flex-col gap-3 border-t border-[#e3e3dd] pt-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#717973]">
+            Evidence
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {recommendation.finding.evidence.map((evidence) => (
+              <span
+                className="inline-flex max-w-full items-center truncate rounded bg-white px-2 py-1 font-mono text-[11px] text-[#414943]"
+                key={evidence.result_id}
+                title={`Persisted result ${evidence.result_id}`}
+              >
+                {evidence.label ?? "Result"} · {evidence.result_id}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#717973]">
+            Limitations
+          </p>
+          <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-[12px] leading-5 text-[#414943]">
+            {recommendation.limitations.map((limitation) => (
+              <li key={limitation}>{limitation}</li>
+            ))}
+          </ul>
+        </div>
+        <p className="inline-flex w-fit rounded bg-[#efeee8] px-2 py-1 text-[11px] font-semibold text-[#4f6356]">
+          Advisory only — requires human approval
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function RecommendationDetail({ label, text }: { label: string; text: string }) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#717973]">
+        {label}
+      </p>
+      <p className="mt-1 text-[13px] leading-5 text-[#414943]">{text}</p>
+    </div>
+  );
+}
+
+function recommendationStatusLabel(status: RecommendationSet["status"]): string {
+  if (status === "available") return "Verified";
+  if (status === "withheld") return "Withheld";
+  return "Unavailable";
+}
+
+function recommendationUnavailableMessage(recommendations: RecommendationSet): string {
+  return (
+    recommendations.limitations[0] ??
+    (recommendations.status === "withheld"
+      ? "No recommendation passed the evidence checks."
+      : "No verified recommendations are available for this analysis.")
   );
 }
 
