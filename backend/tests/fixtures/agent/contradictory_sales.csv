@@ -1,0 +1,3 @@
+order_id,order_date,revenue,quantity,unit_price,product,category,region
+C-1,2026-08-05,150.00,1,150.00,Widget,Hardware,North
+C-1,2026-08-12,90.00,1,90.00,Gadget,Software,South

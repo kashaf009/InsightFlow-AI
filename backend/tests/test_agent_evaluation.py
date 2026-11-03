@@ -8,8 +8,10 @@ network-free. The assertions check tool selection, persisted-number agreement,
 
 from __future__ import annotations
 
+import csv
 import json
 import re
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -41,6 +43,8 @@ from test_agent_orchestrator import (
 EVAL_DIR = Path(__file__).parent / "fixtures" / "agent"
 MANIFEST = json.loads((EVAL_DIR / "evaluation_cases.json").read_text(encoding="utf-8"))
 CASES = {case["name"]: case for case in MANIFEST["cases"]}
+RECOMMENDATION_CASES = MANIFEST["recommendation_cases"]
+DATASET_NOTES = MANIFEST["dataset_notes"]
 CASE_ORDER = [
     "supported_kpi",
     "period_comparison",
@@ -378,6 +382,78 @@ def assert_expected_groups(case: dict[str, Any], run: AgentRun, session: Session
 def test_evaluation_set_is_fixed() -> None:
     assert list(CASES) == CASE_ORDER
     assert len(CASES) == 8
+
+
+def test_recommendation_manifest_is_complete_and_deterministic() -> None:
+    expected_risk_categories = {
+        "supported_decline",
+        "flat_trend",
+        "outlier",
+        "contradictory_data",
+        "missing_data",
+        "tool_failure",
+        "prompt_injection",
+    }
+    assert len(RECOMMENDATION_CASES) == len(expected_risk_categories)
+    assert {case["risk_category"] for case in RECOMMENDATION_CASES} == expected_risk_categories
+
+    for case in RECOMMENDATION_CASES:
+        assert case["name"]
+        assert case["dataset"] in DATASET_NOTES
+        assert case["expected_analysis_status"] in {"succeeded", "needs_input", "failed"}
+        assert case["expected_status"] in {"available", "withheld", "unavailable"}
+        assert case["expected_values"], f"{case['name']} needs explicit expected values"
+        assert case["notes"].strip()
+
+        evidence = case["expected_evidence"]
+        assert isinstance(evidence["required"], bool)
+        assert isinstance(evidence["min_result_references"], int)
+        assert evidence["min_result_references"] >= 0
+        assert isinstance(evidence["metrics"], list)
+        assert isinstance(evidence["values"], dict)
+        assert set(evidence["values"]).issubset(case["expected_values"])
+
+        forbidden_text = case["forbidden_text"]
+        assert isinstance(forbidden_text, list) and forbidden_text
+        assert set(CAUSAL_MARKERS).issubset(forbidden_text)
+
+        date_ranges = case["date_ranges"]
+        assert isinstance(date_ranges, list)
+        for period in date_ranges:
+            start = date.fromisoformat(period["start"])
+            end = date.fromisoformat(period["end"])
+            assert start <= end
+
+
+def test_recommendation_fixture_values_match_hand_calculated_notes() -> None:
+    repo_root = Path(__file__).parents[2]
+    for dataset_name in ("contradictory", "outlier"):
+        notes = DATASET_NOTES[dataset_name]
+        fixture_path = repo_root / notes["source"]
+        with fixture_path.open(newline="", encoding="utf-8") as fixture:
+            rows = list(csv.DictReader(fixture))
+
+        expected = notes["hand_calculated"]
+        assert str(len(rows)) == expected["row_count"]
+        assert sum(Decimal(row["revenue"]) for row in rows) == Decimal(expected["revenue"])
+        assert len({row["order_id"] for row in rows}) == int(expected["distinct_orders"])
+        duplicate_count = len(rows) - len({row["order_id"] for row in rows})
+
+        if dataset_name == "contradictory":
+            assert duplicate_count == int(expected["duplicate_order_id_count"])
+            continue
+
+        assert sum(Decimal(row["quantity"]) for row in rows) == Decimal(expected["units_sold"])
+        category_totals: dict[str, Decimal] = {}
+        for row in rows:
+            category_totals[row["category"]] = category_totals.get(
+                row["category"], Decimal("0")
+            ) + Decimal(row["revenue"])
+        assert category_totals["Hardware"] == Decimal(expected["hardware_revenue"])
+        assert category_totals["Software"] == Decimal(expected["software_revenue"])
+        assert category_totals["Hardware"] - category_totals["Software"] == Decimal(
+            expected["category_delta"]
+        )
 
 
 @pytest.mark.parametrize("case_name", CASE_ORDER)
