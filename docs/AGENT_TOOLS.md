@@ -265,6 +265,36 @@ Result at Phase 7 close: **10 passed** (eight fixed cases, a manifest-completene
 check, and the malicious-injection rejection). The gate is offline-only. A live
 provider check remains an on-demand manual step and is not claimed as a pass.
 
+### Phase 8.4 recommendation metrics
+
+The seven `recommendation_cases` in the same manifest run through the real
+orchestrator with scripted plan, tool, answer, valid-recommendation, and invalid-
+variant responses. The harness validates each result against the persisted
+`AnalysisResult` payload and asserts this fixed CI summary:
+
+| Metric | Fixed result | Meaning |
+|---|---:|---|
+| Numeric agreement | `100%` | Every asserted value matches the persisted deterministic result |
+| Tool-selection accuracy | `100%` | Every scripted plan selects the manifest's expected tool sequence |
+| Unsupported-claim rate | `0%` | No displayed recommendation contains a forbidden causal, impact, or injection claim |
+| Evidence traceability | `100%` | Every displayed evidence reference is an executed, owner-scoped result |
+
+The cases also assert that valid siblings survive, invalid variants are withheld,
+withheld limitations are visible, and repeated runs produce the same canonical
+recommendation set and metric summary. Run the offline gate with:
+
+```bash
+cd backend
+uv run --locked --offline pytest tests/test_agent_evaluation.py -q
+```
+
+This gate never calls a provider, needs no key, and does not depend on the clock.
+An optional live smoke check is manual only: start the configured provider with
+`LLM_PROVIDER=ollama make run`, then submit an authenticated request to
+`POST /api/v1/datasets/$DATASET_ID/analyses` with
+`{"request_text":"What recommendation follows from the measured revenue change?"}`.
+Live-provider output is not part of CI evidence.
+
 ## Provider
 
 The orchestrator targets OpenAI-compatible chat-completions APIs so the same
