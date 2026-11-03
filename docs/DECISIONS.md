@@ -272,6 +272,15 @@ backend services.
   analysis ID, request, and finish time, or an explicit `unavailable` state when
   no succeeded analysis exists. HTML exports render the same verified set or the
   unavailable reason and never render an execution control.
+- The workspace and report use the same presentation boundary: every displayed
+  item labels its measured fact, hypothesis, suggested next step, confidence,
+  evidence result IDs, and limitations. Both surfaces show the advisory-only /
+  human-approval badge, and neither surface renders an execute or approve control.
+- Manual review refined the wording from generic “findings” to “findings and
+  recommendations,” changed the former Phase 8 placeholder to verified or
+  unavailable state copy, and made provenance visible as analysis ID, request,
+  and completion time. These changes preserve the backend contract rather than
+  adding client-side inference.
 - Impact estimates are out of scope until an explicit model and assumptions
   exist, as required by FR-064.
 
