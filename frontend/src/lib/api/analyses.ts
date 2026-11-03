@@ -6,6 +6,39 @@ import type { MetricName } from "./metrics";
 export type AnalysisAnswerStatus = "succeeded" | "needs_input" | "failed";
 export type AnalysisToolStatus = "ok" | "needs_input" | "error";
 export type AnalysisPlanStatus = "planned" | "needs_input";
+export type RecommendationStatus = "available" | "withheld" | "unavailable";
+
+export type RecommendationEvidence = {
+  result_id: string;
+  metric: MetricName | null;
+  label: string | null;
+};
+
+export type Recommendation = {
+  title: string;
+  finding: {
+    text: string;
+    evidence: RecommendationEvidence[];
+  };
+  interpretation: {
+    text: string;
+  };
+  action: {
+    text: string;
+    execution: "advisory_only";
+    requires_human_approval: true;
+  };
+  confidence: "low" | "medium" | "high";
+  limitations: string[];
+};
+
+export type RecommendationSet = {
+  recommendation_version: 1;
+  status: RecommendationStatus;
+  items: Recommendation[];
+  withheld_count: number;
+  limitations: string[];
+};
 
 export type AnalysisPlanCall = {
   tool: string;
@@ -43,6 +76,7 @@ export type AnalysisAnswer = {
   clarifying_question: string | null;
   missing_data: string[];
   limitations: string[];
+  recommendations: RecommendationSet;
 };
 
 export type AnalysisToolSummary = {

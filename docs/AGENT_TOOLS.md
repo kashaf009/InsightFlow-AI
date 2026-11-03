@@ -295,6 +295,16 @@ An optional live smoke check is manual only: start the configured provider with
 `{"request_text":"What recommendation follows from the measured revenue change?"}`.
 Live-provider output is not part of CI evidence.
 
+### Recommendation surface contract
+
+The analysis workspace and dashboard report render the same validated
+`RecommendationSet`. Available items show the measured fact, explicitly labelled
+hypothesis, suggested next step, confidence, limitations, and persisted evidence
+IDs. They also show `Advisory only — requires human approval`. Withheld and
+unavailable sets render their stored limitation instead of an empty or invented
+card. The frontend has no execute or approve control; recommendation actions stay
+with the human operator.
+
 ## Provider
 
 The orchestrator targets OpenAI-compatible chat-completions APIs so the same

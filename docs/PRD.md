@@ -208,6 +208,11 @@ Priority: **P0** = required for MVP; **P1** = next stage; **P2** = later.
 - **FR-063 (P0):** Recommendations are practical and aligned with the user's objective.
 - **FR-064 (P1):** Estimate impact only when an explicit model and assumptions support it.
 
+The analysis workspace and report satisfy this boundary with evidence-linked
+recommendation cards that label fact, hypothesis, suggested next step, confidence,
+limitations, and advisory-only human approval. Withheld or unavailable states are
+shown explicitly, and the frontend exposes no action execution or approval control.
+
 ### 7.10 Reports, exports, history
 - **FR-065 (P0):** Save run status, timestamps, dataset version, and output references.
 - **FR-066 (P0):** Generate reports with KPIs, findings, quality notes, and recommendations.

@@ -2,8 +2,8 @@
 
 ## Current focus
 
-- **Active phase:** Phase 8 — Recommendations and evaluation (8.1–8.4 complete)
-- **Next sub-phase:** Phase 8.5 — Workspace/report surfaces, manual review and Phase 8 close.
+- **Active phase:** Phase 8 — Recommendations and evaluation (8.1–8.5 complete)
+- **Next sub-phase:** Phase 9.1 — Secret, route, and storage audit.
 - **Status:** Deployment sub-phase 0.5 is deferred at the user's request. Phase 1 and the local Phase 2 gate are complete on `feature/dev`; the user reported the live two-user Supabase authorization gate passed. Phase 2.1–2.6 are complete locally. Phase 3 offline verification passes; authenticated desktop/mobile screenshot comparison remains an environment gap, and 3.4 remains an open verification slice. Phase 4.1–4.5 are complete locally; 4.5's only open item is authenticated screenshot comparison. Phase 5 is complete locally with documented KPI formulas, hand-calculated fixtures, a deterministic service, period/group/series/contribution analytics, a persisted metrics API and edge-case verification. Phase 6 is planned as seven slices; 6.1 added the versioned spec and validator, 6.2 added owner-scoped persistence plus read-time resolution of stored widget data, 6.3 added the authenticated dashboard workspace and metric-backed builder, 6.4 added the saved dashboard view with Recharts charts and accessible tables, and 6.5 added the persisted-data report endpoint and the protected reports page with an explicit findings placeholder. 6.6 added formula-safe CSV and standalone HTML exports, private export persistence, and short-lived signed downloads with a local HMAC capability route. 6.7 closed the phase with an accessibility pass, a protected-route security sweep, a deterministic two-reload value gate, export formula/expiry checks, and the full test/build/migration run. Phase 6 is complete and pushed to `origin/feature/dev`. The additive create/update routes were approved by the user. 6.3 also adds the bounded owner-scoped project dataset list required for dataset selection. Phase 6 uses only persisted analytics results; no LLM or fabricated values are introduced. Phase 7 is complete locally: 7.1–7.5 delivered the closed tool registry, bounded orchestrator, analysis API/workspace, and the fixed offline evaluation gate. The evaluation gate is offline-only; a live-provider check remains an on-demand manual gap and is not claimed as a pass. Phase 8 is planned as five slices: a strict recommendation contract, per-item evidence/limitation/causal enforcement, fixed recommendation datasets, mocked-LLM CI metrics, and workspace/report surfaces with a manual review. 8.1 and 8.2 are complete locally: recommendations are generated in a separate bounded LLM call, every item is validated against the run's persisted results, unsupported items are withheld with a visible limitation, and the verified set is persisted in the analysis envelope and included in dashboard reports from the latest succeeded analysis. Recommendations stay advisory: they are surfaced in the workspace and dashboard reports and can never execute an external action. `main` is the release branch and `feature/dev` is the development branch for future commits.
 - **Blockers:** GitHub's remote default branch is still `dev` (`origin/HEAD` confirms this). The GitHub CLI is now installed and authenticated, but the default branch has not been changed from this workspace. The legacy remote `dev` branch should be deleted after `main` is set as default. Hosted deployment will require a user-selected provider and credentials, so it is deferred to sub-phase 0.5. Live authenticated browser verification (including the Phase 3.3, 4.5 and Phase 6 screenshot comparisons) remains pending because no user session/token is configured in this workspace. The Docker daemon is unavailable in this workspace, so `make docker-build` cannot be exercised here. Phase 3.4's fixture/integration gate slice remains open; it does not block the deterministic Phase 6 backend work and will not be reported as a pass until completed.
 - **Deviation:** This file is named `PROGRESS.md` because `docs/AGENT.md` makes it the only progress record. `docs/AGENT.md` references `docs/PHASE.md`, but the repository file is `docs/PHASES.md`; that is the source used for this plan. Phase 0 is the first lifecycle phase because the plan is numbered 0–9. The user requested the public home UI before Phase 2.2 (recorded as 0.6) and Phase 2.6 before 2.2; neither changed the storage dependency order. The user requested Phase 4 before authenticated Phase 3 screenshot comparison; offline Phase 3 verification is complete while the browser evidence gap stays explicit. Phase 6 adds two additive dashboard routes (`POST /projects/{project_id}/dashboards` and `PUT /dashboards/{dashboard_id}`) that the PRD API outline omits but FR-051/FR-057 require for a user-built, saved dashboard; no existing route or contract changes. 6.3 also adds an additive `GET /projects/{project_id}/datasets` list because the builder needs an owner-scoped dataset selector; it does not change the upload or read contracts. The local export adapter needs an app-level signed download route because a filesystem cannot issue provider-signed URLs; the capability URL is HMAC-signed and expiring, and it never exposes a storage path. 6.5 adds the additive `GET /dashboards/{dashboard_id}/report` read route without changing existing dashboard contracts.
@@ -20,7 +20,7 @@
 | 5     | Deterministic analytics and KPI library           | [x] Complete locally (5.1–5.5) and pushed                                 | Start Phase 6                                                              |
 | 6     | Dashboards, reports and exports                   | [x] 6.1–6.7 complete and pushed; Phase 6 gate passes                        | Start Phase 7.1                                                            |
 | 7     | Agent orchestration and natural-language analysis | [x] 7.1–7.5 complete locally; Phase 7 gate passes                         | Start Phase 8.1                                                            |
-| 8     | Recommendations and evaluation                    | [~] 8.1–8.4 complete locally                                             | Build 8.5 workspace/report surfaces and close the phase                   |
+| 8     | Recommendations and evaluation                    | [x] 8.1–8.5 complete locally                                             | Begin Phase 9 security, resilience, deployment, and launch work          |
 | 9     | Security, resilience, deployment and launch       | [ ] Not started                                                           | Start after Phase 8 gate passes                                            |
 
 ## Phase 0 — Foundation and tooling
@@ -2042,21 +2042,21 @@ route.
 
 **Needed from the user:** A live provider check later if they want live evidence; otherwise the gate stays offline-only.
 
-### 8.5 — Workspace/report surfaces, manual review and Phase 8 close [ ]
+### 8.5 — Workspace/report surfaces, manual review and Phase 8 close [x]
 
 **Goal:** Show recommendations with inspectable evidence and limitations in the workspace and report, review the wording by hand, and close the phase only when the gate is demonstrated.
 
 **Steps:**
 
-- [ ] Extend the analysis workspace to render recommendation cards with fact, hypothesis, action, confidence, limitations, evidence links, and an "advisory only — requires human approval" badge; never render an execution control.
-- [ ] Extend the report view to render the verified recommendation set or an explicit unavailable state, with the analysis provenance and evidence references.
-- [ ] Add frontend model tests and component tests for available, withheld, and unavailable recommendation states, including that no action button exists.
-- [ ] Perform the manual review pass: read every fixed-case recommendation, refine prompts/schemas, and record what changed and why.
-- [ ] Update `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `docs/PRD.md` traceability notes; document the human-approval boundary.
-- [ ] Run the full gate (`make test`, lint, type-check, format, production build, migration static check), record real output, and report environment gaps honestly.
-- [ ] Commit each slice separately, ask for push approval, and record the CI result.
+- [x] Extend the analysis workspace to render recommendation cards with fact, hypothesis, action, confidence, limitations, evidence links, and an "advisory only — requires human approval" badge; never render an execution control.
+- [x] Extend the report view to render the verified recommendation set or an explicit unavailable state, with the analysis provenance and evidence references.
+- [x] Add frontend model tests and component tests for available, withheld, and unavailable recommendation states, including that no action button exists.
+- [x] Perform the manual review pass: read every fixed-case recommendation, refine prompts/schemas, and record what changed and why.
+- [x] Update `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, and `docs/PRD.md` traceability notes; document the human-approval boundary.
+- [x] Run the full gate (`make test`, lint, type-check, format, production build, migration static check), record real output, and report environment gaps honestly.
+- [x] Commit each slice separately, ask for push approval, and record the CI result.
 
-**Files involved:** `frontend/src/features/analyses/AnalysisWorkspace.tsx`, `frontend/src/features/analyses/AnalysisWorkspace.test.ts`, `frontend/src/features/reports/ReportView.tsx`, `frontend/src/features/reports/report-model.ts`, `frontend/src/features/reports/report-model.test.ts`, `frontend/src/lib/api/analyses.ts`, `frontend/src/lib/api/reports.ts`, `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, `PROGRESS.md`.
+**Files involved:** `frontend/src/features/analyses/AnalysisWorkspace.tsx`, `frontend/src/features/analyses/AnalysisWorkspace.test.ts`, `frontend/src/features/reports/ReportView.tsx`, `frontend/src/features/reports/ReportView.test.ts`, `frontend/src/features/reports/report-model.ts`, `frontend/src/features/reports/report-model.test.ts`, `frontend/src/lib/api/analyses.ts`, `frontend/src/lib/api/reports.ts`, `README.md`, `docs/DECISIONS.md`, `docs/AGENT_TOOLS.md`, `docs/PRD.md`, `PROGRESS.md`.
 
 **Acceptance criteria:**
 
@@ -2071,6 +2071,17 @@ route.
 
 **Needed from the user:** Push approval after the local gate passes, and any wording/style preference for the recommendation cards.
 
+**Latest verification:** Frontend focused tests pass with 34 tests, including
+available, withheld, and unavailable recommendation states and absence of
+execution/approval controls. The production build passes. The full `make test`
+gate passes with 375 backend tests and 129 frontend tests, backend/frontend
+lint and format checks, frontend type-check, and migration checks. The existing
+Starlette/httpx deprecation warning remains the only test warning. Manual review
+refined the placeholder findings copy, surfaced analysis ID/request/completion
+provenance, and made fact/hypothesis/action labels and the advisory boundary
+explicit. No environment gap blocked local verification; live-provider evidence
+remains the documented manual-only gap from Phase 8.4.
+
 ## Phase 9 — Security, resilience, deployment and launch
 
 **Goal:** Harden secrets, authorization, storage, limits, retention, observability, deployment, backups, and end-to-end workflow.
@@ -2080,6 +2091,17 @@ route.
 **Planned sub-phases:** 9.1 secret/route/storage audit; 9.2 limits and resilience; 9.3 retention/delete cascade; 9.4 production deployment/runbook; 9.5 full E2E and launch checklist.
 
 ## Log
+
+- 2026-11-03 — Completed Phase 8.5 locally in commit `7fa4209`. The analysis
+  workspace and report now render verified recommendation cards with measured
+  facts, hypotheses, suggested next steps, confidence, limitations, persisted
+  evidence references, provenance, and an advisory-only human-approval badge.
+  Withheld and unavailable states are explicit, and tests assert that no execute
+  or approve control exists. Manual review replaced the Phase 8 placeholder
+  wording and recorded the presentation refinements in `docs/DECISIONS.md`.
+  Focused frontend tests: 34 passed; production build passed. Full `make test`:
+  375 backend and 129 frontend tests passed, with lint, format, type-check, and
+  migration checks green. Push remains pending user approval.
 
 - 2026-11-03 — Completed Phase 8.4 locally. Extended the fixed evaluation
   harness with scripted plan/tool/answer/recommendation responses for all seven

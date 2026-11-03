@@ -198,6 +198,13 @@ saved dashboard, renders the report in the calm document layout, and opens an
 export dialog for a standalone HTML report or a CSV of an immutable dataset
 version.
 
+The analysis workspace renders each verified recommendation as separate measured
+fact, hypothesis, and suggested-next-step content, followed by evidence result
+IDs, limitations, confidence, and an `Advisory only — requires human approval`
+boundary. Withheld and unavailable sets explain their state. The UI provides no
+recommendation execution or approval control; review and action remain with the
+human operator.
+
 Exports are written to the private exports bucket (`exports` by default) and are
 never served from a public object path. `POST /api/v1/projects/{project_id}/exports`
 accepts `kind = "report"` with `dashboard_id`, or `kind = "csv"` with

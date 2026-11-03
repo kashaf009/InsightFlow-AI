@@ -3,10 +3,15 @@
 import Link from "next/link";
 import React, { useRef, useState } from "react";
 
+import type { Recommendation } from "@/lib/api/analyses";
 import type { Report } from "@/lib/api/reports";
 
 import { ExportDialog } from "./ExportDialog";
-import { summarizeReport, type ReportKpiCard } from "./report-model";
+import {
+  summarizeRecommendations,
+  summarizeReport,
+  type ReportKpiCard,
+} from "./report-model";
 
 export function ReportView({
   accessToken,
@@ -184,29 +189,13 @@ export function ReportView({
       <section aria-label="Findings" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-[22px] leading-7 text-[#1b1c19]">
-            Findings and synthesis
+            Findings and recommendations
           </h2>
           <span className="rounded border border-[#e3e3dd] bg-[#f5f4ee] px-2 py-0.5 text-[12px] font-medium text-[#414943]">
-            Pending Phase 8
+            {summarizeRecommendations(report).statusText}
           </span>
         </div>
-
-        <div className="rounded-xl border border-[#e3e3dd] bg-white p-8 text-center shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-12">
-          <span
-            aria-hidden="true"
-            className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#efeee8] text-[#717973]"
-          >
-            <span className="home-icon text-[24px]">troubleshoot</span>
-          </span>
-          <h3 className="mt-4 font-display text-[22px] leading-7 text-[#1b1c19]">
-            No findings yet
-          </h3>
-          <p className="mx-auto mt-2 max-w-lg text-[14px] leading-6 text-[#414943]">
-            Automated findings and recommendations are not generated in this phase. This
-            report shows persisted metrics and stored quality notes only. The findings
-            workflow arrives in Phase 8.
-          </p>
-        </div>
+        <ReportFindingsSection report={report} />
       </section>
 
       <section
@@ -230,9 +219,9 @@ export function ReportView({
         <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="flex flex-col gap-3 text-[14px] leading-6 text-[#414943] lg:col-span-7">
             <p>
-              This report is assembled by FastAPI from persisted dashboard results and the
-              stored dataset profile. It does not recompute metrics, infer causes, or
-              generate recommendations.
+              This report is assembled by FastAPI from persisted dashboard results, the
+              stored dataset profile, and the latest verified recommendation set. It does
+              not recompute metrics or infer causes.
             </p>
             <p className="text-[#717973]">
               Dashboard widgets resolve to stored analysis result IDs. If a result is no
@@ -318,6 +307,119 @@ function ReportKpiSummaryCard({ card }: { card: ReportKpiCard }) {
           : (card.reason ?? "The stored result is unavailable.")}
       </p>
     </article>
+  );
+}
+
+function ReportFindingsSection({ report }: { report: Report }) {
+  const summary = summarizeRecommendations(report);
+  if (summary.status !== "available") {
+    return (
+      <div className="rounded-xl border border-[#fadcd9] bg-[#fdf0ee] p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-6">
+        <p className="text-[14px] leading-6 text-[#414943]">
+          {summary.limitations[0] ??
+            "No verified recommendations are available for this report."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="rounded-lg border border-[#e3e3dd] bg-[#f5f4ee] p-4 text-[12px] leading-5 text-[#414943]">
+        <p>
+          Verified from analysis {summary.analysisId ?? "—"}
+          {summary.analysisRequest ? ` · “${summary.analysisRequest}”` : ""}
+        </p>
+        <p className="text-[#717973]">Analysis completed {summary.finishedAtText}.</p>
+      </div>
+      {summary.items.map((recommendation, index) => (
+        <ReportRecommendationCard
+          key={`${recommendation.title}-${index}`}
+          recommendation={recommendation}
+        />
+      ))}
+      {summary.withheldCount > 0 ? (
+        <p className="rounded-lg border border-[#e3e3dd] bg-[#f5f4ee] p-3 text-[12px] leading-5 text-[#414943]">
+          {summary.withheldCount} recommendation
+          {summary.withheldCount === 1 ? " was" : "s were"} withheld.
+          {summary.limitations[0] ? ` ${summary.limitations[0]}` : ""}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ReportRecommendationCard({
+  recommendation,
+}: {
+  recommendation: Recommendation;
+}) {
+  return (
+    <article className="rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h3 className="font-display text-[20px] leading-7 text-[#1b1c19]">
+          {recommendation.title}
+        </h3>
+        <span className="rounded bg-[#d2e8d8] px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#2f5844]">
+          {recommendation.confidence} confidence
+        </span>
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <ReportRecommendationDetail
+          label="Measured fact"
+          text={recommendation.finding.text}
+        />
+        <ReportRecommendationDetail
+          label="Hypothesis"
+          text={recommendation.interpretation.text}
+        />
+        <ReportRecommendationDetail
+          label="Suggested next step"
+          text={recommendation.action.text}
+        />
+      </div>
+      <div className="mt-4 flex flex-col gap-3 border-t border-[#e3e3dd] pt-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#717973]">
+            Evidence references
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {recommendation.finding.evidence.map((evidence) => (
+              <span
+                className="rounded bg-[#f5f4ee] px-2 py-1 font-mono text-[11px] text-[#414943]"
+                key={evidence.result_id}
+              >
+                {evidence.label ?? "Result"} · {evidence.result_id}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#717973]">
+            Limitations
+          </p>
+          <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-[12px] leading-5 text-[#414943]">
+            {recommendation.limitations.map((limitation) => (
+              <li key={limitation}>{limitation}</li>
+            ))}
+          </ul>
+        </div>
+        <p className="inline-flex w-fit rounded bg-[#efeee8] px-2 py-1 text-[11px] font-semibold text-[#4f6356]">
+          Advisory only — requires human approval
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function ReportRecommendationDetail({ label, text }: { label: string; text: string }) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#717973]">
+        {label}
+      </p>
+      <p className="mt-1 text-[13px] leading-5 text-[#414943]">{text}</p>
+    </div>
   );
 }
 

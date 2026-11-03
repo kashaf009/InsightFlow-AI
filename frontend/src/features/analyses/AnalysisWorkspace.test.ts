@@ -10,6 +10,7 @@ import {
   AnalysisComposer,
   AnalysisEmptyHint,
   AnalysisNotice,
+  RecommendationSetPanel,
   AnalysisRunPanel,
 } from "./AnalysisWorkspace";
 
@@ -50,6 +51,36 @@ const datasets: DatasetSummary[] = [
   },
 ];
 
+const availableRecommendations = {
+  recommendation_version: 1 as const,
+  status: "available" as const,
+  items: [
+    {
+      title: "Review the measured revenue pattern",
+      finding: {
+        text: "Revenue was 865.50.",
+        evidence: [
+          {
+            result_id: "f1111111-1111-4111-8111-111111111111",
+            metric: "revenue" as const,
+            label: "Revenue result",
+          },
+        ],
+      },
+      interpretation: { text: "The result may reflect normal period variation." },
+      action: {
+        text: "Review the measured pattern with the team.",
+        execution: "advisory_only" as const,
+        requires_human_approval: true as const,
+      },
+      confidence: "medium" as const,
+      limitations: ["The data does not establish the cause of the change."],
+    },
+  ],
+  withheld_count: 0,
+  limitations: [],
+};
+
 const succeeded: Analysis = {
   id: "analysis-1",
   project_id: "project-1",
@@ -86,6 +117,7 @@ const succeeded: Analysis = {
     clarifying_question: null,
     missing_data: [],
     limitations: ["Returns were excluded."],
+    recommendations: availableRecommendations,
   },
   steps: [
     {
@@ -133,6 +165,13 @@ const needsInput: Analysis = {
     clarifying_question: "Which column holds the order date?",
     missing_data: ["order date column"],
     limitations: [],
+    recommendations: {
+      recommendation_version: 1,
+      status: "unavailable",
+      items: [],
+      withheld_count: 0,
+      limitations: ["No completed analysis is available."],
+    },
   },
 };
 
@@ -326,6 +365,57 @@ describe("AnalysisAnswerPanel", () => {
         }),
       ),
     ).toBe("");
+  });
+});
+
+describe("RecommendationSetPanel", () => {
+  it("renders fact, hypothesis, action, evidence, limitations, and advisory boundary", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(RecommendationSetPanel, {
+        recommendations: availableRecommendations,
+      }),
+    );
+
+    expect(markup).toContain("Measured fact");
+    expect(markup).toContain("Hypothesis");
+    expect(markup).toContain("Suggested next step");
+    expect(markup).toContain("f1111111-1111-4111-8111-111111111111");
+    expect(markup).toContain("The data does not establish the cause");
+    expect(markup).toContain("Advisory only — requires human approval");
+    expect(markup).not.toContain("Execute recommendation");
+    expect(markup).not.toContain("Approve recommendation");
+  });
+
+  it("renders withheld and unavailable states without recommendation cards", () => {
+    const withheld = renderToStaticMarkup(
+      React.createElement(RecommendationSetPanel, {
+        recommendations: {
+          recommendation_version: 1,
+          status: "withheld",
+          items: [],
+          withheld_count: 2,
+          limitations: ["Unsupported recommendations were withheld."],
+        },
+      }),
+    );
+    const unavailable = renderToStaticMarkup(
+      React.createElement(RecommendationSetPanel, {
+        recommendations: {
+          recommendation_version: 1,
+          status: "unavailable",
+          items: [],
+          withheld_count: 0,
+          limitations: ["No completed analysis is available."],
+        },
+      }),
+    );
+
+    expect(withheld).toContain("Withheld");
+    expect(withheld).toContain("Unsupported recommendations were withheld.");
+    expect(unavailable).toContain("Unavailable");
+    expect(unavailable).toContain("No completed analysis is available.");
+    expect(withheld).not.toContain("Measured fact");
+    expect(unavailable).not.toContain("Measured fact");
   });
 });
 
