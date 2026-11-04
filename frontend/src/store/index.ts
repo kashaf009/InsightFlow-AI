@@ -1,6 +1,6 @@
-import { configureStore } from '@reduxjs/toolkit';
-import chatReducer from './slices/chatSlice';
-import agentReducer from './slices/agentSlice';
+import { configureStore } from "@reduxjs/toolkit";
+import chatReducer from "./slices/chatSlice";
+import agentReducer from "./slices/agentSlice";
 
 export const store = configureStore({
   reducer: {

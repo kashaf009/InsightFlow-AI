@@ -1,9 +1,9 @@
-import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
 export interface AgentThought {
   id: string;
   taskId: string;
-  thoughtType: 'thought' | 'action' | 'tool_call' | 'observation' | 'summary';
+  thoughtType: "thought" | "action" | "tool_call" | "observation" | "summary";
   content: string;
   createdAt: string;
 }
@@ -11,8 +11,13 @@ export interface AgentThought {
 export interface AgentTask {
   id: string;
   conversationId: string;
-  taskType: 'upload_process' | 'clean_validate' | 'analyze' | 'create_dashboard' | 'create_report';
-  status: 'pending' | 'running' | 'waiting_human' | 'completed' | 'failed' | 'cancelled';
+  taskType:
+    | "upload_process"
+    | "clean_validate"
+    | "analyze"
+    | "create_dashboard"
+    | "create_report";
+  status: "pending" | "running" | "waiting_human" | "completed" | "failed" | "cancelled";
   progressPercent: number;
   currentStep: string | null;
   result?: unknown;
@@ -36,7 +41,7 @@ const initialState: AgentState = {
 };
 
 const agentSlice = createSlice({
-  name: 'agent',
+  name: "agent",
   initialState,
   reducers: {
     setCurrentTask: (state, action: PayloadAction<AgentTask | null>) => {
@@ -44,13 +49,17 @@ const agentSlice = createSlice({
     },
     updateTaskProgress: (
       state,
-      action: PayloadAction<{ progressPercent: number; currentStep: string | null; status?: string }>
+      action: PayloadAction<{
+        progressPercent: number;
+        currentStep: string | null;
+        status?: string;
+      }>,
     ) => {
       if (state.currentTask) {
         state.currentTask.progressPercent = action.payload.progressPercent;
         state.currentTask.currentStep = action.payload.currentStep;
         if (action.payload.status) {
-          state.currentTask.status = action.payload.status as AgentTask['status'];
+          state.currentTask.status = action.payload.status as AgentTask["status"];
         }
       }
     },
@@ -63,7 +72,10 @@ const agentSlice = createSlice({
     setStreaming: (state, action: PayloadAction<boolean>) => {
       state.isStreaming = action.payload;
     },
-    setNeedsHumanInput: (state, action: PayloadAction<{ needs: boolean; prompt?: string | null }>) => {
+    setNeedsHumanInput: (
+      state,
+      action: PayloadAction<{ needs: boolean; prompt?: string | null }>,
+    ) => {
       state.needsHumanInput = action.payload.needs;
       state.humanPrompt = action.payload.prompt || null;
     },

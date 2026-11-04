@@ -1,4 +1,4 @@
-import { apiRequest } from './client';
+import { apiRequest } from "./client";
 
 export interface Conversation {
   id: string;
@@ -42,14 +42,18 @@ export interface ChatState {
 }
 
 function getAccessToken(): string {
-  if (typeof window === 'undefined') return '';
-  return localStorage.getItem('supabase.access_token') || localStorage.getItem('access_token') || '';
+  if (typeof window === "undefined") return "";
+  return (
+    localStorage.getItem("supabase.access_token") ||
+    localStorage.getItem("access_token") ||
+    ""
+  );
 }
 
 export async function createConversation(projectId: string, title?: string) {
   const token = getAccessToken();
   return apiRequest<Conversation>(`/projects/${projectId}/chat/sessions`, token, {
-    method: 'POST',
+    method: "POST",
     body: JSON.stringify({ title }),
   });
 }
@@ -59,33 +63,41 @@ export async function listConversations(projectId: string) {
   return apiRequest<Conversation[]>(`/projects/${projectId}/chat/sessions`, token);
 }
 
-export async function sendMessage(projectId: string, sessionId: string, content: string, file?: File) {
+export async function sendMessage(
+  projectId: string,
+  sessionId: string,
+  content: string,
+  file?: File,
+) {
   const formData = new FormData();
-  formData.append('content', content);
+  formData.append("content", content);
   if (file) {
-    formData.append('file', file);
+    formData.append("file", file);
   }
   const token = getAccessToken();
   const response = await fetch(
-    `${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api/v1'}/projects/${projectId}/chat/sessions/${sessionId}/messages`,
+    `${process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1"}/projects/${projectId}/chat/sessions/${sessionId}/messages`,
     {
-      method: 'POST',
+      method: "POST",
       body: formData,
       headers: {
         Authorization: `Bearer ${token}`,
       },
-    }
+    },
   );
-  if (!response.ok) throw new Error('Failed to send message');
+  if (!response.ok) throw new Error("Failed to send message");
   return response.json();
 }
 
 export async function getChatState(projectId: string, sessionId: string) {
   const token = getAccessToken();
-  return apiRequest<ChatState>(`/projects/${projectId}/chat/sessions/${sessionId}/state`, token);
+  return apiRequest<ChatState>(
+    `/projects/${projectId}/chat/sessions/${sessionId}/state`,
+    token,
+  );
 }
 
 export function createChatStream(projectId: string, sessionId: string) {
-  const url = `${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api/v1'}/projects/${projectId}/chat/sessions/${sessionId}/stream`;
+  const url = `${process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1"}/projects/${projectId}/chat/sessions/${sessionId}/stream`;
   return new EventSource(url);
 }

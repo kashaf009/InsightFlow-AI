@@ -1,11 +1,11 @@
-import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
 export interface Message {
   id: string;
   conversationId: string;
-  role: 'user' | 'assistant' | 'system';
+  role: "user" | "assistant" | "system";
   content: string;
-  contentType: 'text' | 'thought' | 'tool_call' | 'tool_result' | 'file';
+  contentType: "text" | "thought" | "tool_call" | "tool_result" | "file";
   metadata?: Record<string, unknown>;
   createdAt: string;
 }
@@ -14,7 +14,7 @@ export interface Conversation {
   id: string;
   projectId: string;
   title: string | null;
-  status: 'active' | 'completed' | 'archived';
+  status: "active" | "completed" | "archived";
   createdAt: string;
   updatedAt: string;
 }
@@ -36,7 +36,7 @@ const initialState: ChatState = {
 };
 
 const chatSlice = createSlice({
-  name: 'chat',
+  name: "chat",
   initialState,
   reducers: {
     setCurrentConversation: (state, action: PayloadAction<string | null>) => {
@@ -54,7 +54,10 @@ const chatSlice = createSlice({
     addMessage: (state, action: PayloadAction<Message>) => {
       state.messages.push(action.payload);
     },
-    updateMessage: (state, action: PayloadAction<{ id: string; updates: Partial<Message> }>) => {
+    updateMessage: (
+      state,
+      action: PayloadAction<{ id: string; updates: Partial<Message> }>,
+    ) => {
       const index = state.messages.findIndex((m) => m.id === action.payload.id);
       if (index !== -1) {
         state.messages[index] = { ...state.messages[index], ...action.payload.updates };
