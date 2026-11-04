@@ -15,7 +15,7 @@ export interface Message {
   role: string;
   content: string;
   contentType: string;
-  metadataJson: Record<string, any>;
+  metadataJson: Record<string, unknown>;
   createdAt: string;
 }
 
@@ -26,8 +26,8 @@ export interface AgentTask {
   status: string;
   progressPercent: number;
   currentStep: string | null;
-  resultJson: any;
-  errorJson: any;
+  resultJson: unknown;
+  errorJson: unknown;
   createdAt: string;
   updatedAt: string;
 }
@@ -36,7 +36,7 @@ export interface ChatState {
   conversation: Conversation;
   messages: Message[];
   activeTask: AgentTask | null;
-  thoughts: any[];
+  thoughts: unknown[];
   needsHumanInput: boolean;
   humanPrompt: string | null;
 }

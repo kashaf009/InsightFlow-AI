@@ -15,8 +15,8 @@ export interface AgentTask {
   status: 'pending' | 'running' | 'waiting_human' | 'completed' | 'failed' | 'cancelled';
   progressPercent: number;
   currentStep: string | null;
-  result?: any;
-  error?: any;
+  result?: unknown;
+  error?: unknown;
 }
 
 interface AgentState {
@@ -42,12 +42,15 @@ const agentSlice = createSlice({
     setCurrentTask: (state, action: PayloadAction<AgentTask | null>) => {
       state.currentTask = action.payload;
     },
-    updateTaskProgress: (state, action: PayloadAction<{ progressPercent: number; currentStep: string | null; status?: string }>) => {
+    updateTaskProgress: (
+      state,
+      action: PayloadAction<{ progressPercent: number; currentStep: string | null; status?: string }>
+    ) => {
       if (state.currentTask) {
         state.currentTask.progressPercent = action.payload.progressPercent;
         state.currentTask.currentStep = action.payload.currentStep;
         if (action.payload.status) {
-          state.currentTask.status = action.payload.status as any;
+          state.currentTask.status = action.payload.status as AgentTask['status'];
         }
       }
     },

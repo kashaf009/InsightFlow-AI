@@ -1,15 +1,14 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState, useRef, useCallback } from 'react';
+import { useParams } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { setCurrentConversation, addMessage, setMessages, setLoading } from '@/store/slices/chatSlice';
+import { setCurrentConversation, addMessage, setMessages } from '@/store/slices/chatSlice';
 import { setCurrentTask, addThought, setNeedsHumanInput, setStreaming } from '@/store/slices/agentSlice';
 import { createConversation, listConversations, sendMessage, getChatState, createChatStream } from '@/lib/api/chat';
 
 export default function ChatPage() {
   const params = useParams();
-  const router = useRouter();
   const projectId = params.projectId as string;
   const dispatch = useAppDispatch();
   
@@ -41,47 +40,47 @@ export default function ChatPage() {
       }
     };
     init();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
   
-  useEffect(() => {
-    if (currentConversationId) {
-      loadChatState();
-      startStreaming();
-    }
-  }, [currentConversationId]);
-  
-  const loadChatState = async () => {
+  const loadChatState = useCallback(async () => {
     if (!currentConversationId) return;
     try {
       const state = await getChatState(projectId, currentConversationId);
-      dispatch(setMessages(state.messages.map(m => ({
-        id: m.id,
-        conversationId: m.conversationId,
-        role: m.role as any,
-        content: m.content,
-        contentType: m.contentType as any,
-        metadata: m.metadataJson,
-        createdAt: m.createdAt,
-      }))));
+      dispatch(
+        setMessages(
+          state.messages.map((m) => ({
+            id: m.id,
+            conversationId: m.conversationId,
+            role: m.role as 'user' | 'assistant' | 'system',
+            content: m.content,
+            contentType: m.contentType as 'text' | 'thought' | 'tool_call' | 'tool_result' | 'file',
+            metadata: m.metadataJson,
+            createdAt: m.createdAt,
+          }))
+        )
+      );
       if (state.activeTask) {
-        dispatch(setCurrentTask({
-          id: state.activeTask.id,
-          conversationId: state.activeTask.conversationId,
-          taskType: state.activeTask.taskType as any,
-          status: state.activeTask.status as any,
-          progressPercent: state.activeTask.progressPercent,
-          currentStep: state.activeTask.currentStep,
-          result: state.activeTask.resultJson,
-          error: state.activeTask.errorJson,
-        }));
+        dispatch(
+          setCurrentTask({
+            id: state.activeTask.id,
+            conversationId: state.activeTask.conversationId,
+            taskType: state.activeTask.taskType as 'upload_process' | 'clean_validate' | 'analyze' | 'create_dashboard' | 'create_report',
+            status: state.activeTask.status as 'pending' | 'running' | 'waiting_human' | 'completed' | 'failed' | 'cancelled',
+            progressPercent: state.activeTask.progressPercent,
+            currentStep: state.activeTask.currentStep,
+            result: state.activeTask.resultJson,
+            error: state.activeTask.errorJson,
+          })
+        );
         dispatch(setNeedsHumanInput({ needs: state.needsHumanInput, prompt: state.humanPrompt }));
       }
     } catch (e) {
       console.error(e);
     }
-  };
+  }, [currentConversationId, dispatch, projectId]);
   
-  const startStreaming = () => {
+  const startStreaming = useCallback(() => {
     if (!currentConversationId) return;
     dispatch(setStreaming(true));
     const eventSource = createChatStream(projectId, currentConversationId);
@@ -89,13 +88,15 @@ export default function ChatPage() {
       try {
         const data = JSON.parse(event.data);
         if (data.type === 'thought') {
-          dispatch(addThought({
-            id: Date.now().toString(),
-            taskId: currentTask?.id || '',
-            thoughtType: data.thought_type,
-            content: data.content,
-            createdAt: data.created_at || new Date().toISOString(),
-          }));
+          dispatch(
+            addThought({
+              id: Date.now().toString(),
+              taskId: currentTask?.id || '',
+              thoughtType: data.thought_type,
+              content: data.content,
+              createdAt: data.created_at || new Date().toISOString(),
+            })
+          );
         } else if (data.type === 'done') {
           eventSource.close();
           dispatch(setStreaming(false));
@@ -109,7 +110,15 @@ export default function ChatPage() {
       eventSource.close();
       dispatch(setStreaming(false));
     };
-  };
+  }, [currentConversationId, currentTask?.id, dispatch, loadChatState, projectId]);
+  
+  useEffect(() => {
+    if (currentConversationId) {
+      loadChatState();
+      startStreaming();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentConversationId]);
   
   const handleSend = async () => {
     if ((!input.trim() && !file) || !currentConversationId || isSending) return;

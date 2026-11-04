@@ -6,7 +6,7 @@ export interface Message {
   role: 'user' | 'assistant' | 'system';
   content: string;
   contentType: 'text' | 'thought' | 'tool_call' | 'tool_result' | 'file';
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
   createdAt: string;
 }
 
