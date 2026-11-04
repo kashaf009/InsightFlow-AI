@@ -1,0 +1,102 @@
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+
+export interface AgentThought {
+  id: string;
+  taskId: string;
+  thoughtType: "thought" | "action" | "tool_call" | "observation" | "summary";
+  content: string;
+  createdAt: string;
+}
+
+export interface AgentTask {
+  id: string;
+  conversationId: string;
+  taskType:
+    | "upload_process"
+    | "clean_validate"
+    | "analyze"
+    | "create_dashboard"
+    | "create_report";
+  status: "pending" | "running" | "waiting_human" | "completed" | "failed" | "cancelled";
+  progressPercent: number;
+  currentStep: string | null;
+  result?: unknown;
+  error?: unknown;
+}
+
+interface AgentState {
+  currentTask: AgentTask | null;
+  thoughts: AgentThought[];
+  isStreaming: boolean;
+  needsHumanInput: boolean;
+  humanPrompt: string | null;
+}
+
+const initialState: AgentState = {
+  currentTask: null,
+  thoughts: [],
+  isStreaming: false,
+  needsHumanInput: false,
+  humanPrompt: null,
+};
+
+const agentSlice = createSlice({
+  name: "agent",
+  initialState,
+  reducers: {
+    setCurrentTask: (state, action: PayloadAction<AgentTask | null>) => {
+      state.currentTask = action.payload;
+    },
+    updateTaskProgress: (
+      state,
+      action: PayloadAction<{
+        progressPercent: number;
+        currentStep: string | null;
+        status?: string;
+      }>,
+    ) => {
+      if (state.currentTask) {
+        state.currentTask.progressPercent = action.payload.progressPercent;
+        state.currentTask.currentStep = action.payload.currentStep;
+        if (action.payload.status) {
+          state.currentTask.status = action.payload.status as AgentTask["status"];
+        }
+      }
+    },
+    setThoughts: (state, action: PayloadAction<AgentThought[]>) => {
+      state.thoughts = action.payload;
+    },
+    addThought: (state, action: PayloadAction<AgentThought>) => {
+      state.thoughts.push(action.payload);
+    },
+    setStreaming: (state, action: PayloadAction<boolean>) => {
+      state.isStreaming = action.payload;
+    },
+    setNeedsHumanInput: (
+      state,
+      action: PayloadAction<{ needs: boolean; prompt?: string | null }>,
+    ) => {
+      state.needsHumanInput = action.payload.needs;
+      state.humanPrompt = action.payload.prompt || null;
+    },
+    clearAgent: (state) => {
+      state.currentTask = null;
+      state.thoughts = [];
+      state.isStreaming = false;
+      state.needsHumanInput = false;
+      state.humanPrompt = null;
+    },
+  },
+});
+
+export const {
+  setCurrentTask,
+  updateTaskProgress,
+  setThoughts,
+  addThought,
+  setStreaming,
+  setNeedsHumanInput,
+  clearAgent,
+} = agentSlice.actions;
+
+export default agentSlice.reducer;
