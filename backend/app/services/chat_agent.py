@@ -89,7 +89,8 @@ async def _run_agent_task(session, task, conversation, user_message, file, setti
             task.id,
             conversation.id,
             "thought",
-            "Analysis complete. I should summarize findings and ask if you want dashboards/reports.",
+            "Analysis complete. I should summarize findings and ask if you want "
+            "dashboards/reports.",
         )
 
         # After analysis, go to human-in-the-loop
