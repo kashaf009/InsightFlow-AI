@@ -34,7 +34,7 @@ async def process_chat_message(
         task_type="upload_process" if file else "analyze",
         state_json={"file_uploaded": file is not None, "user_query": user_message.content},
     )
-    
+
     # Start background processing
     asyncio.create_task(
         _run_agent_task(session, task, conversation, user_message, file, settings, owner_id)
@@ -81,14 +81,17 @@ async def _run_agent_task(session, task, conversation, user_message, file, setti
             "observation",
             "Data looks good. Performing validation and analysis...",
         )
-        
+
         await asyncio.sleep(0.5)
         AgentTaskRepository.update_progress(session, task, "running", 90, "Preparing summary...")
         AgentThoughtRepository.create(
-            session, task.id, conversation.id, "thought",
-            "Analysis complete. I should summarize findings and ask if you want dashboards/reports."
+            session,
+            task.id,
+            conversation.id,
+            "thought",
+            "Analysis complete. I should summarize findings and ask if you want dashboards/reports.",
         )
-        
+
         # After analysis, go to human-in-the-loop
         task = AgentTaskRepository.update_progress(
             session, task, "waiting_human", 100, "Waiting for your confirmation"
