@@ -3,7 +3,7 @@
 from pathlib import PurePath
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from ...core.errors import (
     DatasetPersistenceError,
     ProjectNotFoundError,
 )
+from ...core.limiter import limiter
 from ...core.ownership import owner_id_for
 from ...db.readiness import assert_upload_schema
 from ...db.repositories.datasets import DatasetRepository
@@ -76,7 +77,9 @@ def _schema_for(result) -> dict:
     response_model=DatasetResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("10/hour")
 async def upload_dataset(
+    request: Request,
     project_id: UUID,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
