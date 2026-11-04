@@ -3,7 +3,6 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from .api.endpoints.analyses import router as analyses_router
@@ -29,6 +28,7 @@ from .core.errors import (
     handle_validation_error,
 )
 from .core.limiter import limiter
+from .core.rate_limit_handler import rate_limit_exceeded_handler
 from .middlewares.request_id import RequestIDMiddleware
 from .middlewares.size_limit import RequestSizeLimitMiddleware
 from .middlewares.timeout import TimeoutMiddleware
@@ -44,7 +44,7 @@ def create_app() -> FastAPI:
         version=settings.app_version,
     )
     application.state.limiter = limiter
-    application.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    application.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_cors_origins,

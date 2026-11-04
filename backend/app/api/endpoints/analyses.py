@@ -22,6 +22,7 @@ from ...core.errors import (
     DatasetVersionNotFoundError,
     request_id_for,
 )
+from ...core.limiter import limiter
 from ...core.ownership import owner_id_for
 from ...db.models import Run
 from ...db.repositories.agent_events import AgentEventRepository
@@ -53,6 +54,7 @@ _STORED_RESULT_UNAVAILABLE = "The stored analysis result is unavailable."
     response_model=AnalysisResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
+@limiter.limit("5/hour")
 def create_analysis(
     dataset_id: UUID,
     payload: AnalysisCreateRequest,
