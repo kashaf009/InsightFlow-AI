@@ -12,7 +12,9 @@ class ConversationRepository:
     """Conversation persistence scoped to owners."""
 
     @staticmethod
-    def create(session: Session, project_id: UUID, owner_id: UUID, title: str | None = None) -> Conversation:
+    def create(
+        session: Session, project_id: UUID, owner_id: UUID, title: str | None = None
+    ) -> Conversation:
         conversation = Conversation(project_id=project_id, owner_id=owner_id, title=title)
         session.add(conversation)
         session.commit()
@@ -29,7 +31,9 @@ class ConversationRepository:
         return list(session.scalars(statement))
 
     @staticmethod
-    def get_for_owner(session: Session, conversation_id: UUID, owner_id: UUID) -> Conversation | None:
+    def get_for_owner(
+        session: Session, conversation_id: UUID, owner_id: UUID
+    ) -> Conversation | None:
         statement = select(Conversation).where(
             Conversation.id == conversation_id,
             Conversation.owner_id == owner_id,

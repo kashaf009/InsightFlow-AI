@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 from uuid import UUID
 
 from fastapi import UploadFile
@@ -37,33 +36,50 @@ async def process_chat_message(
     )
     
     # Start background processing
-    asyncio.create_task(_run_agent_task(session, task, conversation, user_message, file, settings, owner_id))
-    
+    asyncio.create_task(
+        _run_agent_task(session, task, conversation, user_message, file, settings, owner_id)
+    )
+
     return task
 
 
 async def _run_agent_task(session, task, conversation, user_message, file, settings, owner_id):
     """Run agent task with streaming thoughts."""
     try:
-        AgentTaskRepository.update_progress(session, task, "running", 10, "Analyzing your request...")
-        AgentThoughtRepository.create(
-            session, task.id, conversation.id, "thought", 
-            "Let me understand what you need. I'll start by processing your request autonomously."
+        AgentTaskRepository.update_progress(
+            session, task, "running", 10, "Analyzing your request..."
         )
-        
+        AgentThoughtRepository.create(
+            session,
+            task.id,
+            conversation.id,
+            "thought",
+            "Let me understand what you need. I'll start by processing your request autonomously.",
+        )
+
         # Simulate agent thinking and doing work
         await asyncio.sleep(0.5)
-        AgentTaskRepository.update_progress(session, task, "running", 30, "Processing files and data...")
-        AgentThoughtRepository.create(
-            session, task.id, conversation.id, "action",
-            "Scanning uploaded files for structure and data quality..."
+        AgentTaskRepository.update_progress(
+            session, task, "running", 30, "Processing files and data..."
         )
-        
-        await asyncio.sleep(0.5)
-        AgentTaskRepository.update_progress(session, task, "running", 60, "Analyzing and cleaning data...")
         AgentThoughtRepository.create(
-            session, task.id, conversation.id, "observation",
-            "Data looks good. Performing validation and analysis..."
+            session,
+            task.id,
+            conversation.id,
+            "action",
+            "Scanning uploaded files for structure and data quality...",
+        )
+
+        await asyncio.sleep(0.5)
+        AgentTaskRepository.update_progress(
+            session, task, "running", 60, "Analyzing and cleaning data..."
+        )
+        AgentThoughtRepository.create(
+            session,
+            task.id,
+            conversation.id,
+            "observation",
+            "Data looks good. Performing validation and analysis...",
         )
         
         await asyncio.sleep(0.5)
@@ -74,16 +90,25 @@ async def _run_agent_task(session, task, conversation, user_message, file, setti
         )
         
         # After analysis, go to human-in-the-loop
-        task = AgentTaskRepository.update_progress(session, task, "waiting_human", 100, "Waiting for your confirmation")
-        task.state_json["human_prompt"] = "I've analyzed your data. Here's a brief summary of the key insights. Would you like me to create dashboards and reports for you? (Yes/No)"
+        task = AgentTaskRepository.update_progress(
+            session, task, "waiting_human", 100, "Waiting for your confirmation"
+        )
+        task.state_json["human_prompt"] = (
+            "I've analyzed your data. Here's a brief summary of the key insights. "
+            "Would you like me to create dashboards and reports for you? (Yes/No)"
+        )
         session.add(task)
         session.commit()
-        
+
         # Add assistant message
         MessageRepository.create(
-            session, conversation.id, "assistant",
-            "I've completed the analysis. Key findings show interesting patterns in your data. Would you like me to create interactive dashboards and detailed reports? Just say 'yes' and I'll generate them for you.",
-            "text"
+            session,
+            conversation.id,
+            "assistant",
+            "I've completed the analysis. Key findings show interesting patterns in your data. "
+            "Would you like me to create interactive dashboards and detailed reports? "
+            "Just say 'yes' and I'll generate them for you.",
+            "text",
         )
     except Exception as e:
         AgentTaskRepository.fail(session, task, {"error": str(e)})

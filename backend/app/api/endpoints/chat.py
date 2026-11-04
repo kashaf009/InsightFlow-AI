@@ -25,7 +25,6 @@ from ...schemas.chat import (
     ChatStateResponse,
     ConversationCreate,
     ConversationResponse,
-    MessageCreate,
     MessageResponse,
 )
 from ...services.chat_agent import process_chat_message, stream_agent_thoughts
@@ -58,7 +57,9 @@ def create_session(
     )
 
 
-@router.get("/api/v1/projects/{project_id}/chat/sessions", response_model=list[ConversationResponse])
+@router.get(
+    "/api/v1/projects/{project_id}/chat/sessions", response_model=list[ConversationResponse]
+)
 def list_sessions(
     project_id: UUID,
     user: CurrentUser = Depends(get_current_user),
@@ -136,7 +137,10 @@ async def stream_chat(
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
-@router.get("/api/v1/projects/{project_id}/chat/sessions/{session_id}/state", response_model=ChatStateResponse)
+@router.get(
+    "/api/v1/projects/{project_id}/chat/sessions/{session_id}/state",
+    response_model=ChatStateResponse,
+)
 def get_chat_state(
     project_id: UUID,
     session_id: UUID,

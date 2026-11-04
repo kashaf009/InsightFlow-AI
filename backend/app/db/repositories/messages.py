@@ -36,7 +36,11 @@ class MessageRepository:
 
     @staticmethod
     def list_for_conversation(session: Session, conversation_id: UUID) -> list[Message]:
-        statement = select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
+        statement = (
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at)
+        )
         return list(session.scalars(statement))
 
     @staticmethod
