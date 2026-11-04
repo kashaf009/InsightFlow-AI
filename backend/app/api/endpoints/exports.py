@@ -28,6 +28,7 @@ from ...core.errors import (
     ProjectNotFoundError,
     StorageWriteError,
 )
+from ...core.limiter import limiter
 from ...core.ownership import owner_id_for
 from ...db.models import Dataset, DatasetVersion, Export
 from ...db.repositories.dashboards import DashboardRepository
@@ -159,6 +160,7 @@ def _owned_report_source(
     response_model=ExportDetail,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("20/hour")
 def create_export(
     project_id: UUID,
     payload: ExportCreate,

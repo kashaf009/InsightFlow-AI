@@ -3,6 +3,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi.errors import RateLimitExceeded
 
 from .api.endpoints.analyses import router as analyses_router
 from .api.endpoints.cleaning import router as cleaning_router
@@ -26,7 +27,11 @@ from .core.errors import (
     handle_unexpected_error,
     handle_validation_error,
 )
+from .core.limiter import limiter
+from .core.rate_limit_handler import rate_limit_exceeded_handler
 from .middlewares.request_id import RequestIDMiddleware
+from .middlewares.size_limit import RequestSizeLimitMiddleware
+from .middlewares.timeout import TimeoutMiddleware
 from .services.run_tasks import recover_stale_ingestion_runs
 
 
@@ -38,6 +43,8 @@ def create_app() -> FastAPI:
         title="InsightFlow AI API",
         version=settings.app_version,
     )
+    application.state.limiter = limiter
+    application.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_cors_origins,
@@ -46,6 +53,8 @@ def create_app() -> FastAPI:
         allow_headers=["Accept", "Authorization", "Content-Type", "X-Request-ID"],
     )
     application.add_middleware(RequestIDMiddleware)
+    application.add_middleware(TimeoutMiddleware, timeout_seconds=300)
+    application.add_middleware(RequestSizeLimitMiddleware, max_size_bytes=10 * 1024 * 1024)
     application.add_exception_handler(AppError, handle_app_error)
     application.add_exception_handler(HTTPException, handle_http_error)
     application.add_exception_handler(RequestValidationError, handle_validation_error)
