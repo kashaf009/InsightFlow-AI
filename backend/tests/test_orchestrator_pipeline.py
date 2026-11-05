@@ -12,6 +12,7 @@ from app.core.errors import UploadValidationError
 from app.db.base import Base
 from app.db.models import AgentTask, Conversation, Message, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
+from app.schemas.profiles import DatasetProfile, ProfileColumn
 from app.services import orchestrator
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -302,3 +303,43 @@ def test_recover_stale_tasks_resumes_only_recoverable_tasks(
 
     assert count == 1
     assert resumed == [task.id]
+
+
+def test_default_cleaning_plan_is_valid_and_targets_missing_columns() -> None:
+    profile = DatasetProfile(
+        row_count=5,
+        column_count=2,
+        missing_value_count=2,
+        missing_value_percent=20.0,
+        duplicate_row_count=0,
+        columns=[
+            ProfileColumn(
+                name="order_id",
+                position=1,
+                inferred_type="integer",
+                non_null_count=5,
+                missing_count=0,
+                missing_percent=0.0,
+                distinct_count=5,
+            ),
+            ProfileColumn(
+                name="revenue",
+                position=2,
+                inferred_type="number",
+                non_null_count=3,
+                missing_count=2,
+                missing_percent=40.0,
+                distinct_count=3,
+            ),
+        ],
+    )
+
+    plan = orchestrator._default_cleaning_plan(profile)
+    dumped = plan.model_dump(mode="json")
+
+    assert [operation["operation"] for operation in dumped["operations"]] == [
+        "normalize_column_names",
+        "missing_values",
+        "flag_duplicates",
+    ]
+    assert dumped["operations"][1]["columns"] == ["revenue"]

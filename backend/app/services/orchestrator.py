@@ -519,6 +519,21 @@ def _stage_assess(
     return state
 
 
+def _default_cleaning_plan(profile: DatasetProfile) -> CleaningPlan:
+    """Build the deterministic baseline cleaning plan for an assessed dataset."""
+
+    operations: list[Any] = [NormalizeColumnNamesOperation(operation="normalize_column_names")]
+    missing_columns = [column.name for column in profile.columns if column.missing_count > 0]
+    if missing_columns:
+        operations.append(
+            MissingValuesOperation(
+                operation="missing_values", columns=missing_columns, policy="leave"
+            )
+        )
+    operations.append(FlagDuplicatesOperation(operation="flag_duplicates"))
+    return CleaningPlan(operations=operations)
+
+
 def _stage_clean(
     session: Session,
     task: AgentTask,
@@ -553,12 +568,7 @@ def _stage_clean(
         return state
 
     profile = DatasetProfile.model_validate(profile_payload)
-    operations: list[Any] = [NormalizeColumnNamesOperation()]
-    missing_columns = [column.name for column in profile.columns if column.missing_count > 0]
-    if missing_columns:
-        operations.append(MissingValuesOperation(columns=missing_columns, policy="leave"))
-    operations.append(FlagDuplicatesOperation())
-    plan = CleaningPlan(operations=operations)
+    plan = _default_cleaning_plan(profile)
     if not source_version.parquet_storage_path:
         raise ValueError("The stored dataset artifact is unavailable.")
 

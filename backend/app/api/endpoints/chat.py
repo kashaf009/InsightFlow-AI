@@ -282,7 +282,7 @@ async def send_message(
     "/api/v1/projects/{project_id}/chat/sessions/{session_id}/actions",
     response_model=AgentTaskResponse,
 )
-def chat_action(
+async def chat_action(
     project_id: UUID,
     session_id: UUID,
     payload: ChatActionRequest,

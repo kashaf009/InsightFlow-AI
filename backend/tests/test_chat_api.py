@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from time import time
 from typing import Any
@@ -372,3 +373,41 @@ def test_conversation_is_required_for_streaming(
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+
+
+def test_action_endpoint_schedules_the_task_on_the_event_loop(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session, _started, _storage = chat_client
+    task = AgentTaskRepository.create(
+        session,
+        CONVERSATION_A,
+        PROJECT_A,
+        USER_A,
+        "upload_process",
+        state_json={"human_prompt": "What next?"},
+    )
+    AgentTaskRepository.waiting_human(
+        session,
+        task,
+        progress_percent=100,
+        current_step="Waiting for your decision",
+        state_json={"human_prompt": "What next?"},
+    )
+    resumed: list[UUID] = []
+
+    def require_running_loop(task_id: UUID, *_args: Any) -> None:
+        asyncio.get_running_loop()
+        resumed.append(task_id)
+
+    monkeypatch.setattr(chat_module, "start_task", require_running_loop)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/actions",
+        json={"action": "report"},
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    assert resumed == [task.id]
