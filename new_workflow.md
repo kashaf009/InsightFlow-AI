@@ -123,7 +123,7 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 1. **Smoke test** new endpoints against SQLite: workspace, chat upload/state/actions/stream, reports list/detail/regenerate/pdf. *(Endpoint tests now exist; a live server smoke run is still useful.)*
 2. **Full gate**: ✅ verified — backend ruff + format + migration check + pytest (420 passed); frontend eslint + tsc + prettier + vitest (40 passed).
 3. **Legacy cleanup audit**: ✅ unreferenced API clients/tests removed; remaining `metrics`/`dashboards` are actively used.
-4. **Commit & push** branch `feature/dev`; open/update PR.
+4. **Commit & push**: ✅ pushed to `origin/feature/dev` (`323ac64`); open/update PR if requested.
 5. **Production hardening**: re-enable rate limiting in `backend/app/core/limiter.py`; consider pgvector for embeddings.
 
 ---
@@ -189,4 +189,4 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 | Backend new tests (orchestrator/reports/workspace/chat/memory) | ✅ written |
 | Endpoint smoke tests (SQLite) | ⚠️ covered by tests; live run pending |
 | Full `make test` | ✅ backend 420 passed; frontend 40 passed; lint/format/migrations pass |
-| Commit/push/PR | ⏳ pending |
+| Commit/push/PR | ✅ pushed `323ac64` to `origin/feature/dev` |
