@@ -105,9 +105,10 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 ### Backend — ✅ complete
 - Backend ruff check/format: **pass** (after auto-fixes).
 - `scripts/check_migration.py`: **pass**.
-- Full backend pytest: **420 passed** (375 baseline + 45 new tests for workspace, report persistence/PDF, orchestrator checkpointing/HITL, memory, and chat endpoints).
+- Full backend pytest: **420 passed** in the full run, plus **2 rate-limit guard tests** (422 total). The 420 include 45 new tests for workspace, report persistence/PDF, orchestrator checkpointing/HITL, memory, and chat endpoints.
 - App factory import smoke check: pass.
 - Fixed a real lease bug in `AgentTaskRepository.claim`: a SQL expression was evaluated as a Python bool (`started_at=AgentTask.started_at if ... else now`), which raised `TypeError` on every claim. Now uses `func.coalesce(...)` with `synchronize_session=False`.
+- Re-enabled rate limiting: `RATE_LIMIT_ENABLED` (default `true`) and `RATE_LIMIT_DEFAULT` (default `100/hour`) in settings, wired into `core/limiter.py`; `tests/conftest.py` disables it before app imports.
 
 ### Frontend — ✅ complete
 - `tsc --noEmit`: **pass**.
@@ -121,7 +122,7 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 ## 6. Left / remaining work (ordered)
 
 1. **Smoke test** new endpoints against SQLite: workspace, chat upload/state/actions/stream, reports list/detail/regenerate/pdf. *(Endpoint tests now exist; a live server smoke run is still useful.)*
-2. **Full gate**: ✅ verified — backend ruff + format + migration check + pytest (420 passed); frontend eslint + tsc + prettier + vitest (40 passed).
+2. **Full gate**: ✅ verified — backend ruff + format + migration check + pytest (420 passed + 2 guard tests); frontend eslint + tsc + prettier + vitest (40 passed).
 3. **Legacy cleanup audit**: ✅ unreferenced API clients/tests removed; remaining `metrics`/`dashboards` are actively used.
 4. **Commit & push**: ✅ pushed to `origin/feature/dev` (`323ac64`); open/update PR if requested.
 5. **Production hardening**: re-enable rate limiting in `backend/app/core/limiter.py`; consider pgvector for embeddings.
@@ -131,7 +132,7 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 ## 7. Open items / current known issues
 
 - Endpoint-level tests now cover workspace, chat, reports, orchestrator, and memory. A live-server smoke run is still recommended before merging.
-- Backend rate limiting globally disabled in `backend/app/core/limiter.py` — must re-enable before production.
+- Rate limiting is enabled by default (`RATE_LIMIT_ENABLED=true`, `RATE_LIMIT_DEFAULT=100/hour`) and automatically disabled under pytest via `backend/tests/conftest.py`, so route limits never accumulate across tests.
 - pgvector optional for long-term memory embeddings — not enabled yet.
 - SSE live queue is in-process only; persisted-event DB tail handles cross-worker/reconnect (designed, needs live verification).
 - `short_term_context` orders messages by `created_at` only; SQLite second-precision timestamps can tie in tests. Production Postgres uses microsecond timestamps.
@@ -178,7 +179,7 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 
 | Area | Status |
 |---|---|
-| Backend tests (pytest) | ✅ 420 passed |
+| Backend tests (pytest) | ✅ 420 full run + 2 rate-limit guard tests |
 | Backend ruff | ✅ pass |
 | Migration check | ✅ pass |
 | Backend app import | ✅ pass |
@@ -188,5 +189,6 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 | Frontend Vitest | ✅ 40 passed |
 | Backend new tests (orchestrator/reports/workspace/chat/memory) | ✅ written |
 | Endpoint smoke tests (SQLite) | ⚠️ covered by tests; live run pending |
-| Full `make test` | ✅ backend 420 passed; frontend 40 passed; lint/format/migrations pass |
+| Full `make test` | ✅ backend 420 passed (+2 guards); frontend 40 passed; lint/format/migrations pass |
+| Rate limiting | ✅ re-enabled by default; disabled under pytest |
 | Commit/push/PR | ✅ pushed `323ac64` to `origin/feature/dev` |

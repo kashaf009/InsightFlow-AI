@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_allowed_origins: str = "http://localhost:3000"
 
+    # SlowAPI rate limiting. Route-level limits are declared on the endpoints;
+    # the default applies to decorated routes without an explicit limit.
+    rate_limit_enabled: bool = True
+    rate_limit_default: str = "100/hour"
+
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     database_url: str | None = None

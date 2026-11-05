@@ -3,5 +3,12 @@
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-# Rate limiting disabled to not interfere with tests
-limiter = Limiter(key_func=get_remote_address, default_limits=["1000000/hour"], enabled=False)
+from ..config.settings import get_settings
+
+_settings = get_settings()
+
+limiter = Limiter(
+    key_func=get_remote_address,
+    default_limits=[_settings.rate_limit_default],
+    enabled=_settings.rate_limit_enabled,
+)
