@@ -127,8 +127,8 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 1. **Smoke test** new endpoints against SQLite: workspace, chat upload/state/actions/stream, reports list/detail/regenerate/pdf. *(Endpoint tests now exist; a live server smoke run is still useful.)*
 2. **Full gate**: ✅ verified — backend ruff + format + migration check + pytest (420 passed + 2 guard tests; latest full run incl. all new suites: **424 passed**); frontend eslint + tsc + prettier + vitest (40 passed).
 3. **Legacy cleanup audit**: ✅ unreferenced API clients/tests removed; remaining `metrics`/`dashboards` are actively used.
-4. **Commit & push**: ✅ pushed to `origin/feature/dev` (`5b317f8`); PRs #50/#51 merged, #52 open.
-5. **Production hardening**: rate limiting re-enabled; pgvector embedding storage implemented in code (migration `0005` + portable vector type) — final suite run pending.
+4. **Commit & push**: ✅ pushed to `origin/feature/dev` (`c659392`); PRs #50/#51 merged, #52 open (fixes + pgvector).
+5. **Production hardening**: rate limiting re-enabled; pgvector embedding storage implemented (migration `0005`, vector type, embedder, retrieval, tests); live pgvector run pending.
 
 ---
 
@@ -192,8 +192,8 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 | Frontend Vitest | ✅ 40 passed |
 | Backend new tests (orchestrator/reports/workspace/chat/memory) | ✅ written |
 | Endpoint smoke tests (SQLite) | ✅ live uvicorn smoke passed end to end |
-| Full `make test` | ✅ backend 424 passed; frontend 40 passed; lint/format/migrations pass |
+| Full `make test` | ✅ backend 433 passed; frontend 40 passed; lint/format/migrations pass |
 | Rate limiting | ✅ re-enabled by default; disabled under pytest |
 | Live uvicorn smoke | ✅ passed (upload → HITL → SSE → action → dashboard → report → PDF → regenerate) |
-| Commit/push/PR | ✅ pushed `5b317f8` to `origin/feature/dev`; PRs #50/#51 merged, #52 open |
-| pgvector embeddings | 🚧 in progress (code written, tests/format pending) |
+| Commit/push/PR | ✅ pushed `c659392` to `origin/feature/dev`; PRs #50/#51 merged, #52 open (now includes cleaning/HITL fixes + pgvector) |
+| pgvector embeddings | ✅ implemented; 9 new tests; full backend 433 passed |
