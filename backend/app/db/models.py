@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
+from .types import MEMORY_EMBEDDING_DIMENSIONS, VectorType
 
 
 class Project(Base):
@@ -522,7 +523,9 @@ class AgentMemory(Base):
         nullable=True,
         index=True,
     )
-    embedding_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(
+        VectorType(MEMORY_EMBEDDING_DIMENSIONS), nullable=True
+    )
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
