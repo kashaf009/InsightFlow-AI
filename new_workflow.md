@@ -109,6 +109,9 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 - App factory import smoke check: pass.
 - Fixed a real lease bug in `AgentTaskRepository.claim`: a SQL expression was evaluated as a Python bool (`started_at=AgentTask.started_at if ... else now`), which raised `TypeError` on every claim. Now uses `func.coalesce(...)` with `synchronize_session=False`.
 - Re-enabled rate limiting: `RATE_LIMIT_ENABLED` (default `true`) and `RATE_LIMIT_DEFAULT` (default `100/hour`) in settings, wired into `core/limiter.py`; `tests/conftest.py` disables it before app imports.
+- Live uvicorn smoke test passed end to end against a temporary SQLite DB: workspace → session → CSV upload → ingest/assess/clean/validate/analyze → HITL → SSE replay → `both` action → dashboard + report → 12-section report detail → PDF (5315 bytes) → regenerate.
+- Fixed a real cleaning bug found by the smoke run: the autonomous plan built `NormalizeColumnNamesOperation`, `MissingValuesOperation`, and `FlagDuplicatesOperation` without their required `operation` discriminator, so any dataset needing cleaning failed. Extracted `_default_cleaning_plan` and added a regression test.
+- Fixed a real HITL bug found by the smoke run: `chat_action` was synchronous, so `start_task` raised `RuntimeError: no running event loop`. The endpoint is now `async def`, with a regression test that asserts scheduling happens on the event loop.
 
 ### Frontend — ✅ complete
 - `tsc --noEmit`: **pass**.
@@ -125,13 +128,13 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 2. **Full gate**: ✅ verified — backend ruff + format + migration check + pytest (420 passed + 2 guard tests); frontend eslint + tsc + prettier + vitest (40 passed).
 3. **Legacy cleanup audit**: ✅ unreferenced API clients/tests removed; remaining `metrics`/`dashboards` are actively used.
 4. **Commit & push**: ✅ pushed to `origin/feature/dev` (`323ac64`); open/update PR if requested.
-5. **Production hardening**: re-enable rate limiting in `backend/app/core/limiter.py`; consider pgvector for embeddings.
+5. **Production hardening**: rate limiting re-enabled; consider pgvector for embeddings.
 
 ---
 
 ## 7. Open items / current known issues
 
-- Endpoint-level tests now cover workspace, chat, reports, orchestrator, and memory. A live-server smoke run is still recommended before merging.
+- Live-server smoke run ✅ passed against uvicorn + temporary SQLite (upload, pipeline, HITL, SSE replay, dashboard, report, PDF, regenerate). It found and we fixed two real bugs: invalid cleaning operations and a sync HITL action endpoint with no event loop.
 - Rate limiting is enabled by default (`RATE_LIMIT_ENABLED=true`, `RATE_LIMIT_DEFAULT=100/hour`) and automatically disabled under pytest via `backend/tests/conftest.py`, so route limits never accumulate across tests.
 - pgvector optional for long-term memory embeddings — not enabled yet.
 - SSE live queue is in-process only; persisted-event DB tail handles cross-worker/reconnect (designed, needs live verification).
@@ -188,7 +191,7 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 | Frontend Prettier | ✅ pass |
 | Frontend Vitest | ✅ 40 passed |
 | Backend new tests (orchestrator/reports/workspace/chat/memory) | ✅ written |
-| Endpoint smoke tests (SQLite) | ⚠️ covered by tests; live run pending |
+| Endpoint smoke tests (SQLite) | ✅ live uvicorn smoke passed end to end |
 | Full `make test` | ✅ backend 420 passed (+2 guards); frontend 40 passed; lint/format/migrations pass |
 | Rate limiting | ✅ re-enabled by default; disabled under pytest |
 | Commit/push/PR | ✅ pushed `323ac64` to `origin/feature/dev` |
