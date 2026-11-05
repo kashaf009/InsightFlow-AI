@@ -356,6 +356,30 @@ class DashboardSpecInvalidError(AppError):
         )
 
 
+class ReportNotFoundError(AppError):
+    """A report is absent or belongs to another owner."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "REPORT_NOT_FOUND",
+            "Report not found.",
+            "Check the report ID and try again.",
+        )
+
+
+class ReportContentInvalidError(AppError):
+    """A persisted report content payload cannot be read."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "REPORT_CONTENT_INVALID",
+            "The saved report content is no longer readable.",
+            "Regenerate the report from the current analysis.",
+        )
+
+
 class DashboardPersistenceError(AppError):
     """Dashboard metadata could not be saved or updated safely."""
 

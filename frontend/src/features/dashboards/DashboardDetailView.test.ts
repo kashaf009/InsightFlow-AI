@@ -169,18 +169,19 @@ describe("DashboardDetailView", () => {
     expect(markup).toContain("Stored result result-kpi");
   });
 
-  it("links to the builder with the saved dashboard selected", () => {
+  it("links back to the dashboard list and into chat", () => {
     const markup = render();
 
-    expect(markup).toContain("/projects/project-1/dashboards?edit=dashboard-1");
-    expect(markup).toContain("/projects/project-1/dashboards");
+    expect(markup).toContain('href="/dashboards"');
+    expect(markup).toContain('href="/chat"');
+    expect(markup).toContain("Continue in chat");
   });
 
   it("renders an explicit empty state when no widgets are stored", () => {
     const markup = render({ widgets: [] });
 
     expect(markup).toContain("This dashboard has no widgets");
-    expect(markup).toContain("Edit dashboard");
+    expect(markup).toContain("Continue in chat");
     expect(markup).not.toContain("Key indicators");
   });
 });

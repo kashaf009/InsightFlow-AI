@@ -1,4 +1,7 @@
+
+
 # Agent Chat Interface Redesign Plan
+
 
 ## Goals
 1. **Persistent State**: Save all frontend and agent state - uploaded documents, agent progress, conversation history
@@ -12,9 +15,9 @@
 ## Current Architecture Analysis
 
 ### Frontend
-- Multiple pages: projects/[projectId]/datasets/*, analyses, dashboards, reports
+- add a chat interface from where user can uplode the doc , ask anaything , agent should work there only , all the process , steps , output should be shown there at real time, remove dataset and analysis and porject route keep dashborad and reports ,
+
 - State management appears to be component-local or API-driven
-- No unified chat interface
 
 ### Backend
 - Agent is bounded orchestrator with tool calling (max 8 calls)

@@ -1,103 +1,234 @@
-import { apiRequest } from "./client";
+import { apiBaseUrl, apiRequest } from "./client";
 
-export interface Conversation {
+export type ChatAction = "dashboard" | "report" | "both" | "follow_up";
+
+export type Conversation = {
   id: string;
-  projectId: string;
+  project_id: string;
   title: string | null;
   status: string;
-  createdAt: string;
-  updatedAt: string;
-}
+  created_at: string;
+  updated_at: string;
+};
 
-export interface Message {
+export type Message = {
   id: string;
-  conversationId: string;
-  role: string;
+  conversation_id: string;
+  role: "user" | "assistant" | "system";
   content: string;
-  contentType: string;
-  metadataJson: Record<string, unknown>;
-  createdAt: string;
-}
+  content_type: string;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+};
 
-export interface AgentTask {
+export type Upload = {
   id: string;
-  conversationId: string;
-  taskType: string;
+  conversation_id: string | null;
+  dataset_id: string | null;
+  original_filename: string;
+  content_type: string | null;
+  size_bytes: number | null;
   status: string;
-  progressPercent: number;
-  currentStep: string | null;
-  resultJson: unknown;
-  errorJson: unknown;
-  createdAt: string;
-  updatedAt: string;
-}
+  error_code: string | null;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+};
 
-export interface ChatState {
+export type AgentTask = {
+  id: string;
+  conversation_id: string;
+  task_type: string;
+  status: string;
+  progress_percent: number;
+  current_step: string | null;
+  step_index: number;
+  completed_steps: string[];
+  result_json: Record<string, unknown> | null;
+  error_json: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AgentThought = {
+  id: string;
+  task_id: string;
+  thought_type: string;
+  content: string;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+};
+
+export type ChatState = {
   conversation: Conversation;
   messages: Message[];
-  activeTask: AgentTask | null;
-  thoughts: unknown[];
-  needsHumanInput: boolean;
-  humanPrompt: string | null;
-}
+  uploads: Upload[];
+  active_task: AgentTask | null;
+  thoughts: AgentThought[];
+  needs_human_input: boolean;
+  human_prompt: string | null;
+  actions: ChatAction[];
+};
 
-function getAccessToken(): string {
-  if (typeof window === "undefined") return "";
-  return (
-    localStorage.getItem("supabase.access_token") ||
-    localStorage.getItem("access_token") ||
-    ""
+export type SendMessageResponse = {
+  message_id: string;
+  task_id: string | null;
+  status: string;
+};
+
+export type StreamEvent = {
+  type: string;
+  task?: {
+    id: string;
+    status: string;
+    progress_percent: number;
+    current_step: string | null;
+    completed_steps: string[];
+    step_index: number;
+    error: Record<string, unknown> | null;
+  };
+  id?: string;
+  task_id?: string;
+  thought_type?: string;
+  content?: string;
+  metadata?: Record<string, unknown>;
+  created_at?: string;
+  prompt?: string | null;
+  actions?: ChatAction[];
+  error?: Record<string, unknown>;
+  result?: Record<string, unknown>;
+};
+
+export function createConversation(
+  accessToken: string,
+  projectId: string,
+  title?: string,
+): Promise<Conversation> {
+  return apiRequest<Conversation>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions`,
+    accessToken,
+    {
+      body: JSON.stringify({ title: title ?? null }),
+      method: "POST",
+    },
   );
 }
 
-export async function createConversation(projectId: string, title?: string) {
-  const token = getAccessToken();
-  return apiRequest<Conversation>(`/projects/${projectId}/chat/sessions`, token, {
-    method: "POST",
-    body: JSON.stringify({ title }),
-  });
-}
-
-export async function listConversations(projectId: string) {
-  const token = getAccessToken();
-  return apiRequest<Conversation[]>(`/projects/${projectId}/chat/sessions`, token);
+export function listConversations(
+  accessToken: string,
+  projectId: string,
+): Promise<Conversation[]> {
+  return apiRequest<Conversation[]>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions`,
+    accessToken,
+  );
 }
 
 export async function sendMessage(
+  accessToken: string,
   projectId: string,
   sessionId: string,
   content: string,
-  file?: File,
-) {
+  files: File[] = [],
+): Promise<SendMessageResponse> {
   const formData = new FormData();
   formData.append("content", content);
-  if (file) {
-    formData.append("file", file);
+  for (const file of files) {
+    formData.append("files", file);
   }
-  const token = getAccessToken();
+  return apiRequest<SendMessageResponse>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
+      sessionId,
+    )}/messages`,
+    accessToken,
+    { body: formData, method: "POST" },
+  );
+}
+
+export function getChatState(
+  accessToken: string,
+  projectId: string,
+  sessionId: string,
+): Promise<ChatState> {
+  return apiRequest<ChatState>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
+      sessionId,
+    )}/state`,
+    accessToken,
+  );
+}
+
+export function sendChatAction(
+  accessToken: string,
+  projectId: string,
+  sessionId: string,
+  action: ChatAction,
+): Promise<AgentTask> {
+  return apiRequest<AgentTask>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
+      sessionId,
+    )}/actions`,
+    accessToken,
+    { body: JSON.stringify({ action }), method: "POST" },
+  );
+}
+
+export async function streamChatEvents({
+  accessToken,
+  onEvent,
+  projectId,
+  sessionId,
+  signal,
+}: {
+  accessToken: string;
+  onEvent: (event: StreamEvent) => void;
+  projectId: string;
+  sessionId: string;
+  signal: AbortSignal;
+}): Promise<void> {
   const response = await fetch(
-    `${process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1"}/projects/${projectId}/chat/sessions/${sessionId}/messages`,
+    `${apiBaseUrl}/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
+      sessionId,
+    )}/stream`,
     {
-      method: "POST",
-      body: formData,
       headers: {
-        Authorization: `Bearer ${token}`,
+        Accept: "text/event-stream",
+        Authorization: `Bearer ${accessToken}`,
       },
+      signal,
     },
   );
-  if (!response.ok) throw new Error("Failed to send message");
-  return response.json();
+  if (!response.ok || !response.body) {
+    throw new Error("The live analysis stream could not be opened.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const event = parseEventBlock(block);
+      if (event) onEvent(event);
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
 }
 
-export async function getChatState(projectId: string, sessionId: string) {
-  const token = getAccessToken();
-  return apiRequest<ChatState>(
-    `/projects/${projectId}/chat/sessions/${sessionId}/state`,
-    token,
-  );
-}
-
-export function createChatStream(projectId: string, sessionId: string) {
-  const url = `${process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1"}/projects/${projectId}/chat/sessions/${sessionId}/stream`;
-  return new EventSource(url);
+function parseEventBlock(block: string): StreamEvent | null {
+  const dataLines = block
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5).trimStart());
+  if (dataLines.length === 0) return null;
+  try {
+    return JSON.parse(dataLines.join("\n")) as StreamEvent;
+  } catch {
+    return null;
+  }
 }

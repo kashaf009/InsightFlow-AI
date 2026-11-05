@@ -1,0 +1,304 @@
+"""Checkpoint, resume, and HITL tests for the unified orchestrator."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+from uuid import UUID
+
+import pytest
+from app.config.settings import Settings
+from app.core.errors import UploadValidationError
+from app.db.base import Base
+from app.db.models import AgentTask, Conversation, Message, Project
+from app.db.repositories.agent_tasks import AgentTaskRepository
+from app.services import orchestrator
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+USER_A = UUID("11111111-1111-4111-8111-111111111111")
+PROJECT_A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+CONVERSATION_A = UUID("c0c0c0c0-0000-4000-8000-000000000001")
+
+
+@pytest.fixture
+def orchestrator_session() -> Iterator[tuple[Session, Any]]:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session = Session(engine)
+    session.add(Project(id=PROJECT_A, owner_id=USER_A, name="My workspace"))
+    session.add(
+        Conversation(
+            id=CONVERSATION_A,
+            project_id=PROJECT_A,
+            owner_id=USER_A,
+            title="New analysis",
+        )
+    )
+    session.commit()
+    yield session, engine
+    session.close()
+    engine.dispose()
+
+
+def make_task(
+    session: Session,
+    *,
+    state_json: dict[str, Any] | None = None,
+) -> AgentTask:
+    return AgentTaskRepository.create(
+        session,
+        conversation_id=CONVERSATION_A,
+        project_id=PROJECT_A,
+        owner_id=USER_A,
+        task_type="analysis",
+        state_json=state_json or {},
+    )
+
+
+def settings_for_tests() -> Settings:
+    return Settings(_env_file=None, database_url="sqlite+pysqlite://")
+
+
+def recording_stage(calls: list[str], state_updates: dict[str, Any] | None = None):
+    def fake_execute(
+        session: Session,
+        task: AgentTask,
+        conversation: Conversation,
+        stage: str,
+        state: dict[str, Any],
+        settings: Settings,
+        raw_storage: Any,
+        cleaned_storage: Any,
+    ) -> dict[str, Any]:
+        calls.append(stage)
+        state[stage] = "done"
+        if state_updates:
+            state.update(state_updates)
+        return state
+
+    return fake_execute
+
+
+def test_pipeline_runs_every_stage_and_waits_for_human(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert refreshed is not None
+    assert calls == list(orchestrator.PIPELINE_STAGES)
+    assert refreshed.status == "waiting_human"
+    assert refreshed.completed_steps == list(orchestrator.PIPELINE_STAGES)
+    assert refreshed.step_index == len(orchestrator.PIPELINE_STAGES)
+    assert refreshed.progress_percent == 100
+    assert refreshed.current_step == "Waiting for your decision"
+    assert refreshed.state_json["ingest"] == "done"
+    assert refreshed.state_json["summarize"] == "done"
+
+
+def test_resume_skips_completed_stages(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    task.completed_steps = ["ingest", "assess"]
+    task.status = "pending"
+    task.lease_expires_at = None
+    session.add(task)
+    session.commit()
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == ["clean", "validate", "analyze", "summarize"]
+    assert refreshed is not None
+    assert refreshed.completed_steps == list(orchestrator.PIPELINE_STAGES)
+    assert refreshed.status == "waiting_human"
+
+
+def test_second_run_does_not_repeat_work(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+    first_calls = list(calls)
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    assert first_calls == list(orchestrator.PIPELINE_STAGES)
+    assert calls == first_calls
+
+
+def test_a_claimed_lease_blocks_a_second_worker(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    assert AgentTaskRepository.claim(session, task.id) is True
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    assert calls == []
+
+
+def test_dashboard_action_runs_only_the_action_stage(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session, state_json={"action": "dashboard"})
+    task.completed_steps = list(orchestrator.PIPELINE_STAGES)
+    task.status = "pending"
+    task.lease_expires_at = None
+    session.add(task)
+    session.commit()
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == ["dashboard"]
+    assert refreshed is not None
+    assert refreshed.status == "completed"
+    assert refreshed.progress_percent == 100
+    assert refreshed.result_json["action"] == "dashboard"
+
+
+def test_both_action_runs_dashboard_then_report(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session, state_json={"action": "both"})
+    task.completed_steps = list(orchestrator.PIPELINE_STAGES)
+    task.status = "pending"
+    task.lease_expires_at = None
+    session.add(task)
+    session.commit()
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == ["dashboard", "report"]
+    assert refreshed is not None
+    assert refreshed.status == "completed"
+    assert refreshed.result_json["action"] == "both"
+
+
+def test_follow_up_action_completes_without_extra_stages(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session, state_json={"action": "follow_up"})
+    task.completed_steps = list(orchestrator.PIPELINE_STAGES)
+    task.status = "pending"
+    task.lease_expires_at = None
+    session.add(task)
+    session.commit()
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == []
+    assert refreshed is not None
+    assert refreshed.status == "completed"
+    messages = list(
+        session.scalars(select(Message).where(Message.conversation_id == CONVERSATION_A))
+    )
+    assert any("follow-up" in message.content for message in messages)
+
+
+def test_validation_failure_is_persisted_without_repeating_stages(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+
+    def failing_execute(
+        session: Session,
+        task: AgentTask,
+        conversation: Conversation,
+        stage: str,
+        state: dict[str, Any],
+        settings: Settings,
+        raw_storage: Any,
+        cleaned_storage: Any,
+    ) -> dict[str, Any]:
+        if stage == "clean":
+            raise UploadValidationError(
+                "NO_FILE",
+                "No file was provided.",
+                "Attach a document and try again.",
+            )
+        return state
+
+    monkeypatch.setattr(orchestrator, "_execute_stage", failing_execute)
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert refreshed is not None
+    assert refreshed.status == "failed"
+    assert refreshed.error_json["code"] == "NO_FILE"
+    assert refreshed.completed_steps == ["ingest", "assess"]
+    messages = list(
+        session.scalars(select(Message).where(Message.conversation_id == CONVERSATION_A))
+    )
+    assert any("No file was provided." in message.content for message in messages)
+
+
+def test_recover_stale_tasks_resumes_only_recoverable_tasks(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    task.status = "pending"
+    task.lease_expires_at = None
+    session.add(task)
+    session.commit()
+    completed = make_task(session)
+    AgentTaskRepository.complete(session, completed, {"ok": True})
+    resumed: list[UUID] = []
+    monkeypatch.setattr(orchestrator, "get_engine", lambda _url: engine)
+    monkeypatch.setattr(orchestrator, "start_task", lambda task_id, *_args: resumed.append(task_id))
+
+    count = orchestrator.recover_stale_tasks(settings_for_tests(), None, None)
+
+    assert count == 1
+    assert resumed == [task.id]

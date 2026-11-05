@@ -67,6 +67,8 @@ const agentSlice = createSlice({
       state.thoughts = action.payload;
     },
     addThought: (state, action: PayloadAction<AgentThought>) => {
+      // The stream replays persisted events on reconnect, so ignore repeats.
+      if (state.thoughts.some((thought) => thought.id === action.payload.id)) return;
       state.thoughts.push(action.payload);
     },
     setStreaming: (state, action: PayloadAction<boolean>) => {

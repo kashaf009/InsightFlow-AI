@@ -3,10 +3,12 @@
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase" / "migrations" / "0001_initial_schema.sql"
-PHASE_2_3_MIGRATION = ROOT / "supabase" / "migrations" / "0002_phase_2_3_ingestion_runs.sql"
+MIGRATIONS = ROOT / "supabase" / "migrations"
+MIGRATION = MIGRATIONS / "0001_initial_schema.sql"
+PHASE_2_3_MIGRATION = MIGRATIONS / "0002_phase_2_3_ingestion_runs.sql"
+CHAT_MIGRATION = MIGRATIONS / "0003_chat_memory_agent_state.sql"
+ORCHESTRATOR_MIGRATION = MIGRATIONS / "0004_agent_orchestrator_uploads_reports.sql"
 TABLES = (
     "projects",
     "datasets",
@@ -18,16 +20,43 @@ TABLES = (
     "agent_events",
     "exports",
 )
+CHAT_TABLES = (
+    "conversations",
+    "messages",
+    "agent_tasks",
+    "agent_thoughts",
+    "agent_memories",
+)
+ORCHESTRATOR_TABLES = ("uploads", "reports")
+ORCHESTRATOR_COLUMNS = (
+    ("agent_tasks", "step_index"),
+    ("agent_tasks", "completed_steps"),
+    ("agent_tasks", "attempts"),
+    ("agent_tasks", "lease_expires_at"),
+    ("agent_tasks", "dataset_id"),
+    ("agent_tasks", "analysis_run_id"),
+    ("agent_tasks", "dashboard_id"),
+    ("agent_tasks", "report_id"),
+    ("dashboards", "conversation_id"),
+    ("dashboards", "analysis_run_id"),
+    ("agent_memories", "conversation_id"),
+    ("agent_memories", "embedding_json"),
+)
+
+
+def _assert_tables(sql: str, tables: tuple[str, ...], *, rls: bool = True) -> None:
+    for table in tables:
+        declaration = rf"create table if not exists public\.{table}\s*\("
+        assert re.search(declaration, sql, re.IGNORECASE), f"missing table: {table}"
+        if rls:
+            statement = rf"alter table public\.{table}\s+enable row level security;"
+            assert re.search(statement, sql, re.IGNORECASE), f"missing RLS: {table}"
 
 
 def main() -> None:
     sql = MIGRATION.read_text(encoding="utf-8")
 
-    for table in TABLES:
-        declaration = rf"create table if not exists public\.{table}\s*\("
-        assert re.search(declaration, sql, re.IGNORECASE), f"missing table: {table}"
-        rls = rf"alter table public\.{table}\s+enable row level security;"
-        assert re.search(rls, sql, re.IGNORECASE), f"missing RLS: {table}"
+    _assert_tables(sql, TABLES)
 
     for bucket in ("raw-uploads", "cleaned-data", "exports"):
         assert f"('{bucket}', '{bucket}', false)" in sql, f"missing private bucket: {bucket}"
@@ -55,9 +84,41 @@ def main() -> None:
         phase_2_3_sql,
         re.IGNORECASE,
     ), "missing ingestion run type"
+
+    chat_sql = CHAT_MIGRATION.read_text(encoding="utf-8")
+    _assert_tables(chat_sql, CHAT_TABLES)
+    assert re.search(
+        r"references public\.conversations\(id\)\s+on delete cascade",
+        chat_sql,
+        re.IGNORECASE,
+    ), "missing conversation cascade"
+
+    orchestrator_sql = ORCHESTRATOR_MIGRATION.read_text(encoding="utf-8")
+    _assert_tables(orchestrator_sql, ORCHESTRATOR_TABLES)
+    for table, column in ORCHESTRATOR_COLUMNS:
+        pattern = (
+            rf"alter table public\.{table}\s+add column if not exists\s+{column}\b"
+        )
+        assert re.search(pattern, orchestrator_sql, re.IGNORECASE), (
+            f"missing column: {table}.{column}"
+        )
+    assert re.search(
+        r"references public\.projects\(id\)\s+on delete cascade",
+        orchestrator_sql,
+        re.IGNORECASE,
+    ), "missing orchestrator project cascade"
+
     print(
         "migration static checks passed: "
-        f"{MIGRATION.relative_to(ROOT)}, {PHASE_2_3_MIGRATION.relative_to(ROOT)}"
+        + ", ".join(
+            path.relative_to(ROOT).as_posix()
+            for path in (
+                MIGRATION,
+                PHASE_2_3_MIGRATION,
+                CHAT_MIGRATION,
+                ORCHESTRATOR_MIGRATION,
+            )
+        )
     )
 
 

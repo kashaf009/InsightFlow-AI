@@ -1,5 +1,6 @@
 """Persistence operations for chat conversations."""
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import desc, select
@@ -46,4 +47,29 @@ class ConversationRepository:
         session.add(conversation)
         session.commit()
         session.refresh(conversation)
+        return conversation
+
+    @staticmethod
+    def touch(session: Session, conversation: Conversation, *, commit: bool = True) -> Conversation:
+        conversation.updated_at = datetime.now(UTC)
+        session.add(conversation)
+        if commit:
+            session.commit()
+            session.refresh(conversation)
+        return conversation
+
+    @staticmethod
+    def update_metadata(
+        session: Session,
+        conversation: Conversation,
+        metadata_json: dict,
+        *,
+        commit: bool = True,
+    ) -> Conversation:
+        conversation.metadata_json = metadata_json
+        conversation.updated_at = datetime.now(UTC)
+        session.add(conversation)
+        if commit:
+            session.commit()
+            session.refresh(conversation)
         return conversation

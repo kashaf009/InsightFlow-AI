@@ -20,6 +20,7 @@ class AnalyticsRepository:
         version: DatasetVersion,
         payload: dict[str, Any],
         metrics: list[str],
+        commit: bool = True,
     ) -> AnalysisResult:
         run = Run(
             project_id=dataset.project_id,
@@ -43,6 +44,9 @@ class AnalyticsRepository:
             payload_json=payload,
         )
         session.add(result)
-        session.commit()
-        session.refresh(result)
+        if commit:
+            session.commit()
+            session.refresh(result)
+        else:
+            session.flush()
         return result

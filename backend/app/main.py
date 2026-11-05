@@ -1,5 +1,8 @@
 """FastAPI application entry point."""
 
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,7 +23,8 @@ from .api.endpoints.reports import router as reports_router
 from .api.endpoints.runs import router as runs_router
 from .api.endpoints.validation import router as validation_router
 from .api.endpoints.versions import router as versions_router
-from .config.settings import get_settings
+from .api.endpoints.workspace import router as workspace_router
+from .config.settings import Settings, get_settings
 from .core.errors import (
     AppError,
     handle_app_error,
@@ -33,16 +37,38 @@ from .core.rate_limit_handler import rate_limit_exceeded_handler
 from .middlewares.request_id import RequestIDMiddleware
 from .middlewares.size_limit import RequestSizeLimitMiddleware
 from .middlewares.timeout import TimeoutMiddleware
+from .services.events import event_bus
+from .services.orchestrator import recover_stale_tasks
 from .services.run_tasks import recover_stale_ingestion_runs
+from .services.storage import get_storage_for_bucket
+
+
+def _recover_agent_tasks(settings: Settings) -> None:
+    """Resume checkpointed agent tasks after a restart without blocking startup."""
+
+    try:
+        raw_storage = get_storage_for_bucket(settings, settings.storage_bucket_raw)
+        cleaned_storage = get_storage_for_bucket(settings, settings.storage_bucket_cleaned)
+    except Exception:
+        return
+    recover_stale_tasks(settings, raw_storage, cleaned_storage)
 
 
 def create_app() -> FastAPI:
     """Create the API with public health and shared HTTP safeguards."""
 
     settings = get_settings()
+
+    @asynccontextmanager
+    async def lifespan(_application: FastAPI):
+        event_bus.bind_loop(asyncio.get_running_loop())
+        _recover_agent_tasks(settings)
+        yield
+
     application = FastAPI(
         title="InsightFlow AI API",
         version=settings.app_version,
+        lifespan=lifespan,
     )
     application.state.limiter = limiter
     application.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
@@ -62,6 +88,7 @@ def create_app() -> FastAPI:
     application.add_exception_handler(Exception, handle_unexpected_error)
     application.include_router(health_router)
     application.include_router(projects_router)
+    application.include_router(workspace_router)
     application.include_router(chat_router)
     application.include_router(dashboards_router)
     application.include_router(datasets_router)

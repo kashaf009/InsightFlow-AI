@@ -4,7 +4,7 @@ import { DEFAULT_AUTH_REDIRECT, safeNext } from "./redirect";
 
 describe("auth redirect safety", () => {
   it("keeps same-origin relative paths", () => {
-    expect(safeNext("/projects?view=recent")).toBe("/projects?view=recent");
+    expect(safeNext("/chat?view=recent")).toBe("/chat?view=recent");
     expect(safeNext(encodeURIComponent("/projects"))).toBe("/projects");
   });
 

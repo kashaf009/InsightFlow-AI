@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .analytics import MetricName, MetricUnit, MetricWarning
 from .profiles import ProfileAnomaly
 from .recommendations import RecommendationSet
+from .report_content import ReportContent
 
 REPORT_VERSION = "1.0"
 FINDINGS_STATUS = Literal["available", "unavailable"]
@@ -79,11 +80,59 @@ class Report(BaseModel):
     limitations: list[str] = Field(default_factory=list)
 
 
+class ReportSummary(BaseModel):
+    """Bounded metadata for a persisted report list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    project_id: UUID
+    dataset_id: UUID
+    dataset_name: str | None = None
+    conversation_id: UUID | None = None
+    analysis_run_id: UUID | None = None
+    dashboard_id: UUID | None = None
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReportListResponse(BaseModel):
+    """A bounded newest-first report list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ReportSummary]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=50)
+    offset: int = Field(ge=0)
+
+
+class ReportDetail(BaseModel):
+    """One persisted report with its structured content."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    project_id: UUID
+    dataset_id: UUID
+    conversation_id: UUID | None = None
+    analysis_run_id: UUID | None = None
+    dashboard_id: UUID | None = None
+    title: str
+    content: ReportContent
+    created_at: datetime
+    updated_at: datetime
+
+
 __all__ = [
     "FINDINGS_STATUS",
     "REPORT_VERSION",
     "Report",
+    "ReportDetail",
     "ReportFindings",
     "ReportKpi",
+    "ReportListResponse",
     "ReportQualityNotes",
+    "ReportSummary",
 ]
