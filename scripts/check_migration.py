@@ -9,6 +9,7 @@ MIGRATION = MIGRATIONS / "0001_initial_schema.sql"
 PHASE_2_3_MIGRATION = MIGRATIONS / "0002_phase_2_3_ingestion_runs.sql"
 CHAT_MIGRATION = MIGRATIONS / "0003_chat_memory_agent_state.sql"
 ORCHESTRATOR_MIGRATION = MIGRATIONS / "0004_agent_orchestrator_uploads_reports.sql"
+MEMORY_EMBEDDING_MIGRATION = MIGRATIONS / "0005_agent_memory_embeddings.sql"
 TABLES = (
     "projects",
     "datasets",
@@ -108,6 +109,22 @@ def main() -> None:
         re.IGNORECASE,
     ), "missing orchestrator project cascade"
 
+    memory_sql = MEMORY_EMBEDDING_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(
+        r"create extension if not exists vector;", memory_sql, re.IGNORECASE
+    ), "missing pgvector extension"
+    assert re.search(
+        r"alter table public\.agent_memories\s+add column if not exists\s+"
+        r"embedding\s+vector\(384\);",
+        memory_sql,
+        re.IGNORECASE,
+    ), "missing agent_memories.embedding vector column"
+    assert re.search(
+        r"using hnsw \(embedding vector_cosine_ops\)",
+        memory_sql,
+        re.IGNORECASE,
+    ), "missing pgvector cosine index"
+
     print(
         "migration static checks passed: "
         + ", ".join(
@@ -117,6 +134,7 @@ def main() -> None:
                 PHASE_2_3_MIGRATION,
                 CHAT_MIGRATION,
                 ORCHESTRATOR_MIGRATION,
+                MEMORY_EMBEDDING_MIGRATION,
             )
         )
     )

@@ -9,7 +9,7 @@ This file is the consolidated record of the **new workflow** for InsightFlow AI:
 2. Completely redesigned user workflow (one unified chat instead of Datasets / Cleaning / Validation / Analysis).
 3. Real-time agent activity and chat streaming via SSE + persisted events + replay.
 4. Human-in-the-loop (HITL) after analysis before any dashboard/report generation.
-5. Short-term conversation memory + long-term PostgreSQL memory (create/store/retrieve/update/summarize/score/expire; pgvector optional).
+5. Short-term conversation memory + long-term PostgreSQL memory (create/store/retrieve/update/summarize/score/expire; **pgvector embedding storage implemented** — live run pending).
 6. Dashboards and reports persisted in PostgreSQL, listed on dedicated pages, reopenable, regenerable, report PDF export on demand.
 
 ---
@@ -125,10 +125,10 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 ## 6. Left / remaining work (ordered)
 
 1. **Smoke test** new endpoints against SQLite: workspace, chat upload/state/actions/stream, reports list/detail/regenerate/pdf. *(Endpoint tests now exist; a live server smoke run is still useful.)*
-2. **Full gate**: ✅ verified — backend ruff + format + migration check + pytest (420 passed + 2 guard tests); frontend eslint + tsc + prettier + vitest (40 passed).
+2. **Full gate**: ✅ verified — backend ruff + format + migration check + pytest (420 passed + 2 guard tests; latest full run incl. all new suites: **424 passed**); frontend eslint + tsc + prettier + vitest (40 passed).
 3. **Legacy cleanup audit**: ✅ unreferenced API clients/tests removed; remaining `metrics`/`dashboards` are actively used.
-4. **Commit & push**: ✅ pushed to `origin/feature/dev` (`323ac64`); open/update PR if requested.
-5. **Production hardening**: rate limiting re-enabled; consider pgvector for embeddings.
+4. **Commit & push**: ✅ pushed to `origin/feature/dev` (`5b317f8`); PRs #50/#51 merged, #52 open.
+5. **Production hardening**: rate limiting re-enabled; pgvector embedding storage implemented in code (migration `0005` + portable vector type) — final suite run pending.
 
 ---
 
@@ -136,7 +136,7 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 
 - Live-server smoke run ✅ passed against uvicorn + temporary SQLite (upload, pipeline, HITL, SSE replay, dashboard, report, PDF, regenerate). It found and we fixed two real bugs: invalid cleaning operations and a sync HITL action endpoint with no event loop.
 - Rate limiting is enabled by default (`RATE_LIMIT_ENABLED=true`, `RATE_LIMIT_DEFAULT=100/hour`) and automatically disabled under pytest via `backend/tests/conftest.py`, so route limits never accumulate across tests.
-- pgvector optional for long-term memory embeddings — not enabled yet.
+- pgvector embedding storage implemented in code (`VectorType` → pgvector `vector(384)` on Postgres / JSON on SQLite, deterministic hashing embedder, semantic scoring + pgvector-ordered retrieval); `0005_agent_memory_embeddings.sql` added; tests added in `tests/test_memory_embeddings.py`; **full backend suite run pending**.
 - SSE live queue is in-process only; persisted-event DB tail handles cross-worker/reconnect (designed, needs live verification).
 - `short_term_context` orders messages by `created_at` only; SQLite second-precision timestamps can tie in tests. Production Postgres uses microsecond timestamps.
 
@@ -182,9 +182,9 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 
 | Area | Status |
 |---|---|
-| Backend tests (pytest) | ✅ 420 full run + 2 rate-limit guard tests |
+| Backend tests (pytest) | ✅ 420 full run + 2 rate-limit guards; 424 passed with all suites run this session |
 | Backend ruff | ✅ pass |
-| Migration check | ✅ pass |
+| Migration check | ✅ pass (incl. `0005_agent_memory_embeddings.sql`) |
 | Backend app import | ✅ pass |
 | Frontend tsc | ✅ pass |
 | Frontend ESLint | ✅ pass |
@@ -192,6 +192,8 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 | Frontend Vitest | ✅ 40 passed |
 | Backend new tests (orchestrator/reports/workspace/chat/memory) | ✅ written |
 | Endpoint smoke tests (SQLite) | ✅ live uvicorn smoke passed end to end |
-| Full `make test` | ✅ backend 420 passed (+2 guards); frontend 40 passed; lint/format/migrations pass |
+| Full `make test` | ✅ backend 424 passed; frontend 40 passed; lint/format/migrations pass |
 | Rate limiting | ✅ re-enabled by default; disabled under pytest |
-| Commit/push/PR | ✅ pushed `323ac64` to `origin/feature/dev` |
+| Live uvicorn smoke | ✅ passed (upload → HITL → SSE → action → dashboard → report → PDF → regenerate) |
+| Commit/push/PR | ✅ pushed `5b317f8` to `origin/feature/dev`; PRs #50/#51 merged, #52 open |
+| pgvector embeddings | 🚧 in progress (code written, tests/format pending) |

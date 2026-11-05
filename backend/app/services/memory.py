@@ -13,6 +13,8 @@ that a fact is durable, which keeps the memory table small and relevant.
 
 from __future__ import annotations
 
+import hashlib
+import math
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,8 +23,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..config.settings import get_settings
 from ..db.models import AgentMemory, Conversation, Message
 from ..db.repositories.conversations import ConversationRepository
+from ..db.types import MEMORY_EMBEDDING_DIMENSIONS
 
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,}")
 _SHORT_TERM_TTL = timedelta(days=14)
@@ -31,6 +35,38 @@ _MAX_SUMMARY_CHARS = 1200
 
 def _tokens(value: str) -> set[str]:
     return {token.lower() for token in _TOKEN.findall(value)}
+
+
+def embed_text(text: str, *, dimensions: int = MEMORY_EMBEDDING_DIMENSIONS) -> list[float]:
+    """Build a deterministic, normalized hashing embedding.
+
+    This keeps semantic retrieval fully offline and reproducible. Swap in a
+    provider-backed embedder later without changing the storage contract.
+    """
+
+    vector = [0.0] * dimensions
+    for token in _tokens(text):
+        digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()
+        index = int.from_bytes(digest[:4], "big") % dimensions
+        sign = 1.0 if digest[4] & 1 else -1.0
+        vector[index] += sign
+    norm = math.sqrt(sum(component * component for component in vector))
+    if norm == 0.0:
+        return vector
+    return [component / norm for component in vector]
+
+
+def cosine_similarity(left: list[float] | None, right: list[float] | None) -> float:
+    """Return cosine similarity clamped to ``[0, 1]`` for scoring."""
+
+    if not left or not right or len(left) != len(right):
+        return 0.0
+    dot = sum(a * b for a, b in zip(left, right, strict=True))
+    left_norm = math.sqrt(sum(a * a for a in left))
+    right_norm = math.sqrt(sum(b * b for b in right))
+    if left_norm == 0.0 or right_norm == 0.0:
+        return 0.0
+    return max(0.0, min(1.0, dot / (left_norm * right_norm)))
 
 
 def summarize_messages(messages: list[Message]) -> str:
@@ -123,13 +159,16 @@ def remember(
 ) -> AgentMemory:
     """Create one durable memory, keeping the score inside its valid range."""
 
+    cleaned = content.strip()[:4000]
+    embedding = embed_text(cleaned) if get_settings().memory_embeddings_enabled else None
     memory = AgentMemory(
         owner_id=owner_id,
         project_id=project_id,
         conversation_id=conversation_id,
         memory_type=memory_type,
-        content=content.strip()[:4000],
+        content=cleaned,
         importance_score=max(0.0, min(1.0, importance_score)),
+        embedding=embedding,
         metadata_json=metadata_json or {},
         expires_at=expires_at,
     )
@@ -210,9 +249,13 @@ def remember_analysis(
 
 
 def score_memory(
-    memory: AgentMemory, query_tokens: set[str], *, now: datetime | None = None
+    memory: AgentMemory,
+    query_tokens: set[str],
+    *,
+    now: datetime | None = None,
+    query_embedding: list[float] | None = None,
 ) -> float:
-    """Score importance, recency, and lexical overlap without an embedding call."""
+    """Score importance, recency, and semantic or lexical relevance."""
 
     active_now = now or datetime.now(UTC)
     created = memory.created_at
@@ -220,14 +263,17 @@ def score_memory(
         created = created.replace(tzinfo=UTC)
     age_days = max(0.0, (active_now - created).total_seconds() / 86_400)
     recency = max(0.0, 1.0 - min(age_days / 90.0, 1.0))
-    overlap = 0.0
-    if query_tokens:
-        content_tokens = _tokens(memory.content)
-        if content_tokens:
-            overlap = len(query_tokens & content_tokens) / len(query_tokens)
+    if query_embedding is not None and memory.embedding:
+        similarity = cosine_similarity(query_embedding, memory.embedding)
+    else:
+        similarity = 0.0
+        if query_tokens:
+            content_tokens = _tokens(memory.content)
+            if content_tokens:
+                similarity = len(query_tokens & content_tokens) / len(query_tokens)
     access = min(memory.access_count / 10.0, 1.0)
     return round(
-        0.45 * float(memory.importance_score) + 0.25 * recency + 0.20 * overlap + 0.10 * access,
+        0.45 * float(memory.importance_score) + 0.25 * recency + 0.20 * similarity + 0.10 * access,
         4,
     )
 
@@ -240,7 +286,11 @@ def retrieve(
     query: str,
     limit: int = 5,
 ) -> list[AgentMemory]:
-    """Return the highest-scoring active memories for this owner and project."""
+    """Return the highest-scoring active memories for this owner and project.
+
+    PostgreSQL with pgvector orders candidates by cosine distance before the
+    bounded Python rescoring; other dialects rank portable JSON vectors.
+    """
 
     now = datetime.now(UTC)
     statement = select(AgentMemory).where(
@@ -249,11 +299,21 @@ def retrieve(
     )
     if project_id is not None:
         statement = statement.where(AgentMemory.project_id == project_id)
+    query_embedding = embed_text(query) if get_settings().memory_embeddings_enabled else None
+    if query_embedding is not None and session.get_bind().dialect.name == "postgresql":
+        statement = (
+            statement.where(AgentMemory.embedding.is_not(None))
+            .order_by(AgentMemory.embedding.op("<=>")(query_embedding))
+            .limit(max(limit * 5, 20))
+        )
     rows = list(session.scalars(statement))
     query_tokens = _tokens(query)
     ranked = sorted(
         (
-            (score_memory(memory, query_tokens, now=now), memory)
+            (
+                score_memory(memory, query_tokens, now=now, query_embedding=query_embedding),
+                memory,
+            )
             for memory in rows
             if memory.expires_at is None or _as_aware(memory.expires_at) > now
         ),
@@ -281,6 +341,8 @@ def update_memory(
 ) -> AgentMemory:
     if content is not None:
         memory.content = content.strip()[:4000]
+        if get_settings().memory_embeddings_enabled:
+            memory.embedding = embed_text(memory.content)
     if importance_score is not None:
         memory.importance_score = max(0.0, min(1.0, importance_score))
     if metadata_json is not None:

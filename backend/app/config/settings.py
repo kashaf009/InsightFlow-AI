@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_default: str = "100/hour"
 
+    # Long-term memory embeddings. Local hashing keeps this offline; the
+    # column is pgvector on PostgreSQL and JSON on SQLite.
+    memory_embeddings_enabled: bool = True
+
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     database_url: str | None = None
