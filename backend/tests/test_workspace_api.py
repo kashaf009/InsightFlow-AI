@@ -1,0 +1,143 @@
+"""Tests for the single auto-created workspace endpoint."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from time import time
+from uuid import UUID
+
+import jwt
+import pytest
+from app.config.settings import Settings, get_settings
+from app.db.base import Base
+from app.db.models import Project
+from app.db.repositories.conversations import ConversationRepository
+from app.db.session import get_db_session
+from app.main import create_app
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+TEST_SECRET = "workspace-api-test-secret-that-is-long-enough"
+USER_A = UUID("11111111-1111-4111-8111-111111111111")
+USER_B = UUID("22222222-2222-4222-8222-222222222222")
+
+
+def auth_header(user_id: UUID = USER_A) -> dict[str, str]:
+    token = jwt.encode(
+        {"sub": str(user_id), "aud": "authenticated", "exp": int(time()) + 300},
+        TEST_SECRET,
+        algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def workspace_client() -> Iterator[tuple[TestClient, Session]]:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session = Session(engine)
+    settings = Settings(
+        _env_file=None,
+        database_url="sqlite+pysqlite://",
+        supabase_jwt_secret=TEST_SECRET,
+        supabase_jwt_audience="authenticated",
+    )
+    application = create_app()
+    application.dependency_overrides[get_settings] = lambda: settings
+
+    def override_db_session() -> Iterator[Session]:
+        yield session
+
+    application.dependency_overrides[get_db_session] = override_db_session
+    with TestClient(application) as client:
+        yield client, session
+    session.close()
+    engine.dispose()
+
+
+def test_workspace_requires_a_valid_token(
+    workspace_client: tuple[TestClient, Session],
+) -> None:
+    client, _session = workspace_client
+
+    response = client.get("/api/v1/workspace")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+
+
+def test_get_workspace_before_creation_returns_no_project(
+    workspace_client: tuple[TestClient, Session],
+) -> None:
+    client, _session = workspace_client
+
+    response = client.get("/api/v1/workspace", headers=auth_header())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["project_id"] is None
+    assert body["name"] is None
+    assert body["created_at"] is None
+    assert body["conversations"] == []
+
+
+def test_post_workspace_creates_one_project_and_is_idempotent(
+    workspace_client: tuple[TestClient, Session],
+) -> None:
+    client, session = workspace_client
+
+    first = client.post("/api/v1/workspace", headers=auth_header())
+    second = client.post("/api/v1/workspace", headers=auth_header())
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["project_id"] == second.json()["project_id"]
+    assert first.json()["name"] == "My workspace"
+    assert first.json()["conversations"] == []
+    count = session.scalar(
+        select(func.count()).select_from(Project).where(Project.owner_id == USER_A)
+    )
+    assert count == 1
+
+
+def test_workspace_lists_only_the_owners_conversations(
+    workspace_client: tuple[TestClient, Session],
+) -> None:
+    client, session = workspace_client
+
+    created = client.post("/api/v1/workspace", headers=auth_header()).json()
+    project_id = UUID(created["project_id"])
+    conversation = ConversationRepository.create(session, project_id, USER_A, "Revenue review")
+
+    own = client.get("/api/v1/workspace", headers=auth_header())
+    foreign = client.get("/api/v1/workspace", headers=auth_header(USER_B))
+
+    assert own.status_code == 200
+    assert [item["id"] for item in own.json()["conversations"]] == [str(conversation.id)]
+    assert foreign.json()["project_id"] is None
+    assert foreign.json()["conversations"] == []
+
+
+def test_each_owner_receives_an_isolated_workspace(
+    workspace_client: tuple[TestClient, Session],
+) -> None:
+    client, _session = workspace_client
+
+    first = client.post("/api/v1/workspace", headers=auth_header(USER_A)).json()
+    second = client.post("/api/v1/workspace", headers=auth_header(USER_B)).json()
+
+    assert first["project_id"] != second["project_id"]
+    assert (
+        client.get("/api/v1/workspace", headers=auth_header(USER_A)).json()["project_id"]
+        == first["project_id"]
+    )
+    assert (
+        client.get("/api/v1/workspace", headers=auth_header(USER_B)).json()["project_id"]
+        == second["project_id"]
+    )

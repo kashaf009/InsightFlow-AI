@@ -20,34 +20,21 @@ import {
 
 export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
   const metadata = summarizeDashboard(detail);
-  const encodedProjectId = encodeURIComponent(detail.project_id);
-  const dashboardsHref = `/projects/${encodedProjectId}/dashboards`;
-  const editHref = `${dashboardsHref}?edit=${encodeURIComponent(detail.id)}`;
-  const reportHref = `/projects/${encodedProjectId}/reports?dashboard=${encodeURIComponent(detail.id)}`;
-  const datasetsHref = `/projects/${encodedProjectId}/datasets/upload`;
+  const dashboardsHref = "/dashboards";
+  const chatHref = "/chat";
   const hasNotes =
     metadata.filters.length > 0 ||
     metadata.warnings.length > 0 ||
     metadata.assumptions.length > 0;
 
   return (
-    <WorkspaceShell
-      activeSection="dashboards"
-      datasetsHref={datasetsHref}
-      projectId={detail.project_id}
-    >
+    <WorkspaceShell activeSection="dashboards">
       <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-5 py-8 sm:px-6 lg:gap-10 lg:px-10 lg:py-12">
         <header className="flex flex-col gap-6 border-b border-[#e3e3dd] pb-8">
           <nav
             aria-label="Breadcrumb"
             className="flex flex-wrap items-center gap-2 text-[12px] text-[#717973]"
           >
-            <Link className="transition-colors hover:text-[#1b1c19]" href="/projects">
-              Projects
-            </Link>
-            <span aria-hidden="true" className="text-[#c1c8c1]">
-              /
-            </span>
             <Link
               className="transition-colors hover:text-[#1b1c19]"
               href={dashboardsHref}
@@ -98,21 +85,21 @@ export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
               </Link>
               <Link
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium leading-5 text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
-                href={reportHref}
+                href={chatHref}
               >
                 <span aria-hidden="true" className="home-icon text-[17px]">
-                  description
+                  forum
                 </span>
-                View report
+                Ask follow-up
               </Link>
               <Link
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
-                href={editHref}
+                href={chatHref}
               >
                 <span aria-hidden="true" className="home-icon text-[17px]">
-                  edit_note
+                  forum
                 </span>
-                Edit dashboard
+                Continue in chat
               </Link>
             </div>
           </div>
@@ -208,13 +195,13 @@ export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
               This dashboard has no widgets
             </h2>
             <p className="mx-auto mt-1 max-w-md text-[13px] leading-5 text-[#414943]">
-              Add a KPI, chart, or table from stored metric results to complete it.
+              Ask the analyst to rebuild this dashboard from stored metric results.
             </p>
             <Link
               className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
-              href={editHref}
+              href={chatHref}
             >
-              Edit dashboard
+              Continue in chat
             </Link>
           </section>
         ) : null}

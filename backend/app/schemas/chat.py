@@ -1,10 +1,12 @@
-"""Schemas for chat interface."""
+"""Schemas for the unified chat interface."""
 
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+ChatAction = Literal["dashboard", "report", "both", "follow_up"]
 
 
 class ConversationCreate(BaseModel):
@@ -43,6 +45,21 @@ class MessageResponse(BaseModel):
     created_at: datetime
 
 
+class UploadResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    conversation_id: UUID | None
+    dataset_id: UUID | None
+    original_filename: str
+    content_type: str | None
+    size_bytes: int | None
+    status: str
+    error_code: str | None
+    metadata_json: dict[str, Any]
+    created_at: datetime
+
+
 class AgentThoughtResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -63,6 +80,8 @@ class AgentTaskResponse(BaseModel):
     status: str
     progress_percent: int
     current_step: str | None
+    step_index: int = 0
+    completed_steps: list[str] = Field(default_factory=list)
     result_json: dict[str, Any] | None
     error_json: dict[str, Any] | None
     created_at: datetime
@@ -74,7 +93,15 @@ class ChatStateResponse(BaseModel):
 
     conversation: ConversationResponse
     messages: list[MessageResponse]
+    uploads: list[UploadResponse]
     active_task: AgentTaskResponse | None
     thoughts: list[AgentThoughtResponse]
     needs_human_input: bool
     human_prompt: str | None
+    actions: list[ChatAction]
+
+
+class ChatActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: ChatAction

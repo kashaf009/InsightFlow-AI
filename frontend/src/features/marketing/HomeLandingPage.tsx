@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { useAuth } from "@/features/auth/AuthProvider";
+
 const revenueRows = [
   ["July", "$24,800", "3,120", "18.4%"],
   ["August", "$29,420", "3,490", "19.8%"],
@@ -12,29 +14,37 @@ const revenueRows = [
 
 export function HomeLandingPage() {
   const [showTable, setShowTable] = useState(false);
+  const { session, status } = useAuth();
+  const isSignedIn = status === "signed-in" && Boolean(session);
+  const startHref = isSignedIn ? "/chat" : "/signup?next=%2Fchat";
 
   return (
     <div className="home-page">
-      <HomeHeader />
+      <HomeHeader isSignedIn={isSignedIn} startHref={startHref} />
 
       <main className="home-main">
         <section className="home-hero" id="platform">
           <p className="home-eyebrow">
             <span aria-hidden="true" className="home-status-dot" />
-            Precision Sales Intelligence
+            Conversational data intelligence
           </p>
-          <h1 className="home-display">Turn messy sales data into clear answers.</h1>
+          <h1 className="home-display">Ask your data anything.</h1>
           <p className="home-hero-copy">
-            Upload one CSV or Excel file, clean duplicates and missing fields instantly,
-            and explore actionable revenue trends.
+            Upload a spreadsheet, document, or export. One agent cleans it, validates it,
+            analyzes it, and turns the result into dashboards and reports you can trust.
           </p>
           <div className="home-hero-actions">
-            <Link className="home-primary-button" href="/signup">
-              Get started
+            <Link className="home-primary-button" href={startHref}>
+              {isSignedIn ? "Start" : "Get started"}
             </Link>
-            <Link className="home-sign-in-link home-hero-link" href="/login">
-              Sign in
-            </Link>
+            {isSignedIn ? null : (
+              <Link
+                className="home-sign-in-link home-hero-link"
+                href="/login?next=%2Fchat"
+              >
+                Sign in
+              </Link>
+            )}
           </div>
         </section>
 
@@ -108,19 +118,19 @@ export function HomeLandingPage() {
 
         <section aria-label="Product benefits" className="home-benefits" id="benefits">
           <Benefit
-            description="Fix formatting, currencies, and null values in seconds."
+            description="The agent inspects every upload and only cleans what actually needs fixing."
             icon="auto_fix_high"
             title="Clean automatically"
           />
           <Benefit
-            description="Spot margin drops, top channels, and seasonal spikes with zero setup."
+            description="KPIs, trends, and breakdowns come from deterministic analysis, never guesses."
             icon="insights"
             title="See clearly"
           />
           <Benefit
-            description="Download presentation-ready reports or clean CSVs with one click."
+            description="Ask for a dashboard, a report, or both, then reopen them any time."
             icon="file_upload"
-            title="Export easily"
+            title="Keep everything"
           />
         </section>
       </main>
@@ -142,7 +152,13 @@ export function HomeLandingPage() {
   );
 }
 
-function HomeHeader() {
+function HomeHeader({
+  isSignedIn,
+  startHref,
+}: {
+  isSignedIn: boolean;
+  startHref: string;
+}) {
   return (
     <header className="home-header">
       <div className="home-header-inner">
@@ -163,13 +179,21 @@ function HomeHeader() {
         </nav>
 
         <div className="home-header-actions">
-          <Link className="home-sign-in-link" href="/login">
-            Sign in
-          </Link>
-          <Link className="home-primary-button" href="/signup">
-            Get started
-          </Link>
-          <Link aria-label="Open workspace" className="home-user-mark" href="/projects">
+          {isSignedIn ? (
+            <Link className="home-primary-button" href={startHref}>
+              Start
+            </Link>
+          ) : (
+            <>
+              <Link className="home-sign-in-link" href="/login?next=%2Fchat">
+                Sign in
+              </Link>
+              <Link className="home-primary-button" href={startHref}>
+                Get started
+              </Link>
+            </>
+          )}
+          <Link aria-label="Open workspace" className="home-user-mark" href={startHref}>
             <span className="home-icon">person</span>
           </Link>
         </div>

@@ -3,9 +3,9 @@
 import React from "react";
 
 import type { DashboardSummary } from "@/lib/api/dashboards";
-import type { RequestFailure } from "@/features/datasets/DatasetStates";
+import type { RequestFailure } from "@/features/workspace/States";
 
-import { EmptyState, ErrorState, SkeletonBlock } from "@/features/datasets/DatasetStates";
+import { EmptyState, ErrorState, SkeletonBlock } from "@/features/workspace/States";
 
 export function DashboardListView({
   dashboards,
@@ -32,8 +32,8 @@ export function DashboardListView({
             Dashboards
           </h1>
           <p className="mt-1 text-[16px] leading-[26px] text-[#4f6356]">
-            Build a dashboard from stored metric results. Every widget references a
-            persisted query, so reloaded values match the analytics output.
+            Dashboards created by your analyst from persisted metric results. Every widget
+            references a stored query, so reloaded values match the analysis.
           </p>
         </div>
         {!loading && !failure && dashboards.length > 0 ? (
@@ -43,9 +43,9 @@ export function DashboardListView({
             type="button"
           >
             <span aria-hidden="true" className="home-icon text-[18px]">
-              add
+              forum
             </span>
-            New dashboard
+            Create with chat
           </button>
         ) : null}
       </header>
@@ -71,7 +71,7 @@ export function DashboardListView({
         <div className="flex flex-col items-center gap-5">
           <EmptyState
             icon="dashboard"
-            message="Create your first dashboard from a stored metric query. You choose the dataset, add widgets, and save the canvas."
+            message="Ask the analyst to create a dashboard after an analysis. The agent builds it from persisted metric results and saves it here."
             title="No dashboards yet"
           />
           <button
@@ -80,9 +80,9 @@ export function DashboardListView({
             type="button"
           >
             <span aria-hidden="true" className="home-icon text-[18px]">
-              add
+              forum
             </span>
-            New dashboard
+            Create with chat
           </button>
         </div>
       ) : null}

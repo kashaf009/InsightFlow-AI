@@ -38,15 +38,15 @@ describe("DashboardListView", () => {
 
     expect(markup).toContain('aria-busy="true"');
     expect(markup).toContain("Loading dashboards");
-    expect(markup).not.toContain("New dashboard");
+    expect(markup).not.toContain("Create with chat");
   });
 
   it("offers one primary action in the empty state", () => {
     const markup = render();
 
     expect(markup).toContain("No dashboards yet");
-    expect(markup).toContain("New dashboard");
-    expect(markup.match(/New dashboard/g)).toHaveLength(1);
+    expect(markup).toContain("Create with chat");
+    expect(markup.match(/Create with chat/g)).toHaveLength(1);
   });
 
   it("lists saved dashboards with real metadata", () => {

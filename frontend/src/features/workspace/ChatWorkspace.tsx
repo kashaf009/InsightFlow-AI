@@ -1,0 +1,914 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { setCurrentConversation, setMessages } from "@/store/slices/chatSlice";
+import {
+  addThought,
+  setCurrentTask,
+  setNeedsHumanInput,
+  setStreaming,
+  setThoughts,
+} from "@/store/slices/agentSlice";
+import {
+  createConversation,
+  getChatState,
+  listConversations,
+  sendChatAction,
+  sendMessage,
+  streamChatEvents,
+  type ChatAction,
+  type ChatState,
+  type Conversation,
+  type StreamEvent,
+  type Upload,
+} from "@/lib/api/chat";
+import { ApiError } from "@/lib/api/client";
+import { openWorkspace } from "@/lib/api/workspace";
+
+import { WorkspaceShell } from "./WorkspaceShell";
+
+const CONVERSATION_KEY = "insightflow.chat.conversation";
+const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
+
+const ACTION_LABELS: Record<ChatAction, string> = {
+  dashboard: "Create dashboard",
+  report: "Generate report",
+  both: "Create both",
+  follow_up: "Ask a follow-up",
+};
+
+const ACTION_ICONS: Record<ChatAction, string> = {
+  dashboard: "dashboard",
+  report: "description",
+  both: "auto_awesome",
+  follow_up: "forum",
+};
+
+const ACCEPTED_FILES = ".csv,.xlsx,.json,.ndjson,.jsonl,.pdf,.txt,.md,.markdown";
+
+export function ChatWorkspace({
+  accessToken,
+  onSessionExpired,
+  onSignOut,
+}: {
+  accessToken: string;
+  onSessionExpired: () => void;
+  onSignOut: () => void;
+}) {
+  const dispatch = useAppDispatch();
+  const { currentConversationId, messages } = useAppSelector((state) => state.chat);
+  const { currentTask, thoughts, needsHumanInput, humanPrompt, isStreaming } =
+    useAppSelector((state) => state.agent);
+
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [actions, setActions] = useState<ChatAction[]>([]);
+  const [input, setInput] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const streamRef = useRef<AbortController | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  const stopStream = useCallback(() => {
+    streamRef.current?.abort();
+    streamRef.current = null;
+    dispatch(setStreaming(false));
+  }, [dispatch]);
+
+  const applyState = useCallback(
+    (state: ChatState) => {
+      dispatch(
+        setMessages(
+          state.messages.map((message) => ({
+            id: message.id,
+            conversationId: message.conversation_id,
+            role: message.role,
+            content: message.content,
+            contentType: message.content_type as
+              | "text"
+              | "thought"
+              | "tool_call"
+              | "tool_result"
+              | "file",
+            metadata: message.metadata_json,
+            createdAt: message.created_at,
+          })),
+        ),
+      );
+      dispatch(
+        setThoughts(
+          state.thoughts.map((thought) => ({
+            id: thought.id,
+            taskId: thought.task_id,
+            thoughtType: thought.thought_type as
+              | "thought"
+              | "action"
+              | "tool_call"
+              | "observation"
+              | "summary",
+            content: thought.content,
+            createdAt: thought.created_at,
+          })),
+        ),
+      );
+      setUploads(state.uploads);
+      setActions(state.actions);
+      if (state.active_task) {
+        dispatch(
+          setCurrentTask({
+            id: state.active_task.id,
+            conversationId: state.active_task.conversation_id,
+            taskType: state.active_task.task_type as
+              | "upload_process"
+              | "clean_validate"
+              | "analyze"
+              | "create_dashboard"
+              | "create_report",
+            status: state.active_task.status as
+              | "pending"
+              | "running"
+              | "waiting_human"
+              | "completed"
+              | "failed"
+              | "cancelled",
+            progressPercent: state.active_task.progress_percent,
+            currentStep: state.active_task.current_step,
+            result: state.active_task.result_json,
+            error: state.active_task.error_json,
+          }),
+        );
+      } else {
+        dispatch(setCurrentTask(null));
+      }
+      dispatch(
+        setNeedsHumanInput({
+          needs: state.needs_human_input,
+          prompt: state.human_prompt,
+        }),
+      );
+    },
+    [dispatch],
+  );
+
+  const loadState = useCallback(
+    async (activeProjectId: string, conversationId: string) => {
+      try {
+        const state = await getChatState(accessToken, activeProjectId, conversationId);
+        applyState(state);
+        return state;
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          onSessionExpired();
+          return null;
+        }
+        setError(
+          caught instanceof ApiError
+            ? caught.message
+            : "The conversation could not be loaded.",
+        );
+        return null;
+      }
+    },
+    [accessToken, applyState, onSessionExpired],
+  );
+
+  const startStream = useCallback(
+    (activeProjectId: string, conversationId: string) => {
+      stopStream();
+      const controller = new AbortController();
+      streamRef.current = controller;
+      dispatch(setStreaming(true));
+
+      void streamChatEvents({
+        accessToken,
+        projectId: activeProjectId,
+        sessionId: conversationId,
+        signal: controller.signal,
+        onEvent: (event: StreamEvent) => {
+          if (event.type === "thought" && event.content) {
+            dispatch(
+              addThought({
+                id: event.id ?? `${Date.now()}`,
+                taskId: event.task_id ?? "",
+                thoughtType: (event.thought_type ?? "thought") as
+                  | "thought"
+                  | "action"
+                  | "tool_call"
+                  | "observation"
+                  | "summary",
+                content: event.content,
+                createdAt: event.created_at ?? new Date().toISOString(),
+              }),
+            );
+            return;
+          }
+          if (event.type === "task" && event.task) {
+            dispatch(
+              setCurrentTask({
+                id: event.task.id,
+                conversationId,
+                taskType: "upload_process",
+                status: event.task.status as
+                  | "pending"
+                  | "running"
+                  | "waiting_human"
+                  | "completed"
+                  | "failed"
+                  | "cancelled",
+                progressPercent: event.task.progress_percent,
+                currentStep: event.task.current_step,
+                error: event.task.error,
+              }),
+            );
+            return;
+          }
+          if (event.type === "human_input") {
+            dispatch(setNeedsHumanInput({ needs: true, prompt: event.prompt ?? null }));
+            setActions(event.actions ?? []);
+            stopStream();
+            void loadState(activeProjectId, conversationId);
+            return;
+          }
+          if (event.type === "error") {
+            const message =
+              typeof event.error?.message === "string"
+                ? event.error.message
+                : "The analysis could not be completed.";
+            setError(message);
+            return;
+          }
+          if (event.type === "done") {
+            stopStream();
+            void loadState(activeProjectId, conversationId);
+          }
+        },
+      })
+        .catch((caught) => {
+          if (controller.signal.aborted) return;
+          if (caught instanceof ApiError && caught.status === 401) {
+            onSessionExpired();
+            return;
+          }
+          setError("The live analysis stream disconnected. Reconnecting is safe.");
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            dispatch(setStreaming(false));
+          }
+        });
+    },
+    [accessToken, dispatch, loadState, onSessionExpired, stopStream],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function initialize() {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const workspace = await openWorkspace(accessToken);
+        if (cancelled) return;
+        if (!workspace.project_id) {
+          setError("Your workspace could not be created. Try again in a moment.");
+          return;
+        }
+        setProjectId(workspace.project_id);
+        let available = workspace.conversations;
+        if (available.length === 0) {
+          const conversation = await createConversation(
+            accessToken,
+            workspace.project_id,
+            "New analysis",
+          );
+          available = [conversation];
+        }
+        if (cancelled) return;
+        setConversations(available);
+
+        const stored =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(CONVERSATION_KEY)
+            : null;
+        const selected =
+          available.find((conversation) => conversation.id === stored) ?? available[0];
+        dispatch(setCurrentConversation(selected.id));
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(CONVERSATION_KEY, selected.id);
+        }
+        const state = await loadState(workspace.project_id, selected.id);
+        if (state?.active_task && !TERMINAL_TASK_STATUSES.has(state.active_task.status)) {
+          startStream(workspace.project_id, selected.id);
+        }
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        setError(
+          caught instanceof ApiError
+            ? caught.message
+            : "The workspace could not be opened.",
+        );
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+
+    void initialize();
+    return () => {
+      cancelled = true;
+      stopStream();
+    };
+    // The initializer runs once per authenticated token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, thoughts, needsHumanInput]);
+
+  async function refreshConversations(activeProjectId: string) {
+    try {
+      setConversations(await listConversations(accessToken, activeProjectId));
+    } catch {
+      // The list is a convenience; the active conversation stays usable.
+    }
+  }
+
+  async function handleSend() {
+    if ((!input.trim() && files.length === 0) || isSending) return;
+    if (!projectId) return;
+    let conversationId = currentConversationId;
+    if (!conversationId) {
+      const conversation = await createConversation(
+        accessToken,
+        projectId,
+        "New analysis",
+      );
+      conversationId = conversation.id;
+      dispatch(setCurrentConversation(conversation.id));
+    }
+
+    setIsSending(true);
+    setError(null);
+    const content = input;
+    const attached = files;
+    setInput("");
+    setFiles([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+
+    try {
+      const response = await sendMessage(
+        accessToken,
+        projectId,
+        conversationId,
+        content,
+        attached,
+      );
+      await loadState(projectId, conversationId);
+      void refreshConversations(projectId);
+      if (response.task_id) {
+        startStream(projectId, conversationId);
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : "Your message could not be sent. Try again.",
+      );
+      setInput(content);
+      setFiles(attached);
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  async function handleAction(action: ChatAction) {
+    if (!projectId || !currentConversationId || isSending) return;
+    setIsSending(true);
+    setError(null);
+    dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
+    try {
+      await sendChatAction(accessToken, projectId, currentConversationId, action);
+      await loadState(projectId, currentConversationId);
+      if (action === "follow_up") {
+        composerRef.current?.focus();
+      } else {
+        startStream(projectId, currentConversationId);
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : "Your decision could not be saved. Try again.",
+      );
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  async function handleNewConversation() {
+    if (!projectId) return;
+    stopStream();
+    try {
+      const conversation = await createConversation(
+        accessToken,
+        projectId,
+        "New analysis",
+      );
+      dispatch(setCurrentConversation(conversation.id));
+      dispatch(setMessages([]));
+      dispatch(setThoughts([]));
+      dispatch(setCurrentTask(null));
+      dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
+      setUploads([]);
+      setActions([]);
+      setError(null);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
+      }
+      setConversations((current) => [conversation, ...current]);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setError("A new conversation could not be started.");
+    }
+  }
+
+  function selectConversation(conversation: Conversation) {
+    if (!projectId) return;
+    stopStream();
+    dispatch(setCurrentConversation(conversation.id));
+    dispatch(setMessages([]));
+    dispatch(setThoughts([]));
+    dispatch(setCurrentTask(null));
+    dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
+    setUploads([]);
+    setActions([]);
+    setError(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
+    }
+    void loadState(projectId, conversation.id).then((state) => {
+      if (state?.active_task && !TERMINAL_TASK_STATUSES.has(state.active_task.status)) {
+        startStream(projectId, conversation.id);
+      }
+    });
+  }
+
+  const hasConversation = Boolean(currentConversationId);
+  const showEmptyPrompt = !isLoading && messages.length === 0;
+
+  return (
+    <WorkspaceShell activeSection="chat" onSignOut={onSignOut}>
+      <div className="flex h-[calc(100vh-70px)] min-h-0">
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#e3e3dd] bg-[#f4f3ed] lg:flex">
+          <div className="flex items-center justify-between border-b border-[#e3e3dd] px-4 py-4">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#717973]">
+              Conversations
+            </span>
+            <button
+              aria-label="Start a new conversation"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+              onClick={() => void handleNewConversation()}
+              type="button"
+            >
+              <span aria-hidden="true" className="home-icon text-[18px]">
+                add
+              </span>
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            {conversations.map((conversation) => {
+              const active = conversation.id === currentConversationId;
+              return (
+                <button
+                  className={`mb-1 flex w-full flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 ${
+                    active
+                      ? "bg-white text-[#1b1c19] shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
+                      : "text-[#414943] hover:bg-[#e9e8e2]"
+                  }`}
+                  key={conversation.id}
+                  onClick={() => selectConversation(conversation)}
+                  type="button"
+                >
+                  <span className="w-full truncate text-[13px] font-medium">
+                    {conversation.title || "Untitled analysis"}
+                  </span>
+                  <span className="text-[11px] text-[#717973]">
+                    {formatTimestamp(conversation.updated_at)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        <section className="flex min-w-0 flex-1 flex-col">
+          <header className="border-b border-[#e3e3dd] bg-[#faf9f3]/95 px-5 py-4 backdrop-blur sm:px-8">
+            <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="font-display text-[24px] leading-8 text-[#1b1c19]">
+                    Data analyst
+                  </h1>
+                  <p className="text-[13px] leading-5 text-[#4f6356]">
+                    Upload a document and the agent will clean, validate, and analyze it.
+                  </p>
+                </div>
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 lg:hidden"
+                  onClick={() => void handleNewConversation()}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="home-icon text-[17px]">
+                    add
+                  </span>
+                  New
+                </button>
+              </div>
+              {currentTask && currentTask.status !== "completed" ? (
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-3 text-[12px] text-[#4f6356]">
+                    <span className="truncate">
+                      {currentTask.currentStep || "Working…"}
+                    </span>
+                    <span>{currentTask.progressPercent}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#e3e3dd]">
+                    <div
+                      className="h-full rounded-full bg-[#47715b] transition-all duration-500"
+                      style={{ width: `${currentTask.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </header>
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+            <div className="mx-auto flex w-full max-w-[900px] flex-col gap-5">
+              {isLoading ? <LoadingConversation /> : null}
+
+              {showEmptyPrompt ? (
+                <EmptyConversation onAttach={() => fileInputRef.current?.click()} />
+              ) : null}
+
+              {messages.map((message) => (
+                <MessageBubble key={message.id} message={message} />
+              ))}
+
+              {thoughts.length > 0 ? (
+                <AgentActivity isStreaming={isStreaming} thoughts={thoughts.slice(-6)} />
+              ) : null}
+
+              {needsHumanInput ? (
+                <section className="rounded-xl border border-[#d8c9a8] bg-[#fdf8ea] p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)]">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7a5c1e]">
+                    Your decision
+                  </p>
+                  <h2 className="mt-1 font-display text-[20px] leading-7 text-[#1b1c19]">
+                    What should I create next?
+                  </h2>
+                  {humanPrompt ? (
+                    <p className="mt-2 whitespace-pre-line text-[14px] leading-6 text-[#414943]">
+                      {humanPrompt}
+                    </p>
+                  ) : null}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {(actions.length > 0
+                      ? actions
+                      : (["dashboard", "report", "both", "follow_up"] as ChatAction[])
+                    ).map((action) => (
+                      <button
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:opacity-60"
+                        disabled={isSending}
+                        key={action}
+                        onClick={() => void handleAction(action)}
+                        type="button"
+                      >
+                        <span aria-hidden="true" className="home-icon text-[17px]">
+                          {ACTION_ICONS[action]}
+                        </span>
+                        {ACTION_LABELS[action]}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {error ? (
+                <div
+                  aria-live="assertive"
+                  className="rounded-lg border border-[#ffdad6] bg-white px-4 py-3 text-[13px] text-[#932a22]"
+                  role="alert"
+                >
+                  {error}
+                </div>
+              ) : null}
+
+              <div ref={messagesEndRef} />
+            </div>
+          </div>
+
+          <div className="border-t border-[#e3e3dd] bg-white px-5 py-4 sm:px-8">
+            <div className="mx-auto w-full max-w-[900px]">
+              {uploads.length > 0 ? (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {uploads.slice(-6).map((upload) => (
+                    <span
+                      className="inline-flex items-center gap-1 rounded bg-[#efeee8] px-2 py-1 text-[11px] text-[#4f6356]"
+                      key={upload.id}
+                    >
+                      <span aria-hidden="true" className="home-icon text-[14px]">
+                        description
+                      </span>
+                      {upload.original_filename}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              {files.length > 0 ? (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {files.map((file) => (
+                    <span
+                      className="inline-flex items-center gap-1 rounded bg-[#d2e8d8] px-2 py-1 text-[11px] text-[#2f5844]"
+                      key={`${file.name}-${file.size}`}
+                    >
+                      {file.name}
+                      <button
+                        aria-label={`Remove ${file.name}`}
+                        className="ml-1 rounded p-0.5 hover:bg-[#b9dcc2] focus:outline-none focus:ring-1 focus:ring-[#47715b]"
+                        onClick={() =>
+                          setFiles((current) => current.filter((item) => item !== file))
+                        }
+                        type="button"
+                      >
+                        <span aria-hidden="true" className="home-icon text-[13px]">
+                          close
+                        </span>
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="flex items-end gap-2 rounded-xl border border-[#c1c8c1] bg-white p-2 focus-within:border-[#47715b] focus-within:ring-1 focus-within:ring-[#47715b]">
+                <input
+                  accept={ACCEPTED_FILES}
+                  className="hidden"
+                  multiple
+                  onChange={(event) =>
+                    setFiles((current) => [
+                      ...current,
+                      ...Array.from(event.target.files ?? []),
+                    ])
+                  }
+                  ref={fileInputRef}
+                  type="file"
+                />
+                <button
+                  aria-label="Attach documents"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#4f6356] transition-colors hover:bg-[#efeee8] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                  onClick={() => fileInputRef.current?.click()}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="home-icon text-[20px]">
+                    attach_file
+                  </span>
+                </button>
+                <textarea
+                  aria-label="Message the data analyst"
+                  className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#1b1c19] placeholder:text-[#717973] focus:outline-none"
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      void handleSend();
+                    }
+                  }}
+                  placeholder={
+                    hasConversation
+                      ? "Ask a follow-up or attach another document…"
+                      : "Upload a document to begin…"
+                  }
+                  ref={composerRef}
+                  rows={1}
+                  value={input}
+                />
+                <button
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#47715b] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={isSending || (!input.trim() && files.length === 0)}
+                  onClick={() => void handleSend()}
+                  type="button"
+                >
+                  {isSending ? "Sending…" : "Send"}
+                  <span aria-hidden="true" className="home-icon text-[17px]">
+                    arrow_upward
+                  </span>
+                </button>
+              </div>
+              <p className="mt-2 text-center text-[11px] text-[#717973]">
+                Numbers come from deterministic analysis. Nothing is invented.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </WorkspaceShell>
+  );
+}
+
+function MessageBubble({
+  message,
+}: {
+  message: {
+    id: string;
+    role: string;
+    content: string;
+    contentType: string;
+    metadata?: Record<string, unknown>;
+    createdAt: string;
+  };
+}) {
+  const isUser = message.role === "user";
+  const error =
+    message.metadata && typeof message.metadata.error === "object"
+      ? (message.metadata.error as Record<string, unknown>)
+      : null;
+  const dashboardId =
+    message.metadata && typeof message.metadata.dashboard_id === "string"
+      ? message.metadata.dashboard_id
+      : null;
+  const reportId =
+    message.metadata && typeof message.metadata.report_id === "string"
+      ? message.metadata.report_id
+      : null;
+
+  return (
+    <article className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+      <div
+        className={`max-w-[85%] rounded-xl px-4 py-3 text-[14px] leading-6 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:max-w-[75%] ${
+          isUser
+            ? "bg-[#47715b] text-white"
+            : error
+              ? "border border-[#ffdad6] bg-white text-[#932a22]"
+              : "border border-[#e3e3dd] bg-white text-[#1b1c19]"
+        }`}
+      >
+        <p className="whitespace-pre-line">{message.content}</p>
+        {dashboardId || reportId ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {dashboardId ? (
+              <a
+                className="inline-flex items-center gap-1 rounded border border-[#c1c8c1] bg-[#f5f4ee] px-2 py-1 text-[12px] font-medium text-[#2f5844] hover:bg-[#e9e8e2]"
+                href={`/dashboards/${encodeURIComponent(dashboardId)}`}
+              >
+                Open dashboard
+              </a>
+            ) : null}
+            {reportId ? (
+              <a
+                className="inline-flex items-center gap-1 rounded border border-[#c1c8c1] bg-[#f5f4ee] px-2 py-1 text-[12px] font-medium text-[#2f5844] hover:bg-[#e9e8e2]"
+                href={`/reports/${encodeURIComponent(reportId)}`}
+              >
+                Open report
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+        <p className={`mt-1 text-[10px] ${isUser ? "text-white/70" : "text-[#717973]"}`}>
+          {formatTimestamp(message.createdAt)}
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function AgentActivity({
+  isStreaming,
+  thoughts,
+}: {
+  isStreaming: boolean;
+  thoughts: Array<{
+    id: string;
+    thoughtType: string;
+    content: string;
+  }>;
+}) {
+  return (
+    <section className="rounded-xl border border-[#e3e3dd] bg-[#f5f4ee] p-4">
+      <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.1em] text-[#4f6356]">
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 rounded-full ${
+            isStreaming ? "animate-pulse bg-[#47715b]" : "bg-[#717973]"
+          }`}
+        />
+        Agent activity
+      </div>
+      <ul className="mt-3 flex flex-col gap-2">
+        {thoughts.map((thought) => (
+          <li
+            className="flex items-start gap-2 text-[13px] leading-5 text-[#414943]"
+            key={thought.id}
+          >
+            <span
+              aria-hidden="true"
+              className="home-icon mt-0.5 shrink-0 text-[16px] text-[#4f6356]"
+            >
+              {thought.thoughtType === "action"
+                ? "play_arrow"
+                : thought.thoughtType === "observation"
+                  ? "visibility"
+                  : thought.thoughtType === "summary"
+                    ? "check_circle"
+                    : "psychology"}
+            </span>
+            <span>{thought.content}</span>
+          </li>
+        ))}
+      </ul>
+      {isStreaming ? (
+        <p className="mt-3 text-[12px] text-[#47715b]">Working on your data…</p>
+      ) : null}
+    </section>
+  );
+}
+
+function EmptyConversation({ onAttach }: { onAttach: () => void }) {
+  return (
+    <section className="rounded-2xl border border-dashed border-[#c1c8c1] bg-white/60 px-6 py-12 text-center">
+      <span
+        aria-hidden="true"
+        className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#d2e8d8]/70 text-[#2f5844]"
+      >
+        <span className="home-icon text-[32px]">upload_file</span>
+      </span>
+      <h2 className="font-display text-[26px] leading-8 text-[#1b1c19]">
+        Upload a document to begin
+      </h2>
+      <p className="mx-auto mt-2 max-w-md text-[14px] leading-6 text-[#414943]">
+        Attach a CSV, Excel, JSON, PDF, TXT, or Markdown file. The agent will inspect it,
+        clean it only when needed, validate it, analyze it, and then ask how you want the
+        results delivered.
+      </p>
+      <button
+        className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#47715b] px-5 py-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+        onClick={onAttach}
+        type="button"
+      >
+        <span aria-hidden="true" className="home-icon text-[18px]">
+          attach_file
+        </span>
+        Choose a document
+      </button>
+    </section>
+  );
+}
+
+function LoadingConversation() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Loading conversation"
+      className="flex flex-col gap-3"
+      role="status"
+    >
+      <div className="h-16 w-2/3 animate-pulse rounded-xl bg-[#efeee8]" />
+      <div className="ml-auto h-12 w-1/2 animate-pulse rounded-xl bg-[#efeee8]" />
+      <div className="h-20 w-3/4 animate-pulse rounded-xl bg-[#efeee8]" />
+    </div>
+  );
+}
+
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+  }).format(date);
+}

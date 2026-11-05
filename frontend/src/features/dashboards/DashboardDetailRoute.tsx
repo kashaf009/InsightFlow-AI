@@ -12,7 +12,8 @@ import {
   SkeletonBlock,
   toRequestFailure,
   type RequestFailure,
-} from "@/features/datasets/DatasetStates";
+} from "@/features/workspace/States";
+import { WorkspaceShell } from "@/features/workspace/WorkspaceShell";
 import { getDashboard, type DashboardDetail } from "@/lib/api/dashboards";
 
 import { DashboardDetailView } from "./DashboardDetailView";
@@ -138,14 +139,14 @@ export function DashboardLoadState({
 
 function DashboardLoadingFrame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="workspace-shell min-h-screen bg-[#faf9f3] font-sans text-[#1b1c19]">
+    <WorkspaceShell activeSection="dashboards">
       <main className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-5 py-8 sm:px-6 lg:px-10 lg:py-12">
         <nav
           aria-label="Breadcrumb"
           className="flex flex-wrap items-center gap-2 text-[12px] text-[#717973]"
         >
-          <Link className="transition-colors hover:text-[#1b1c19]" href="/projects">
-            Projects
+          <Link className="transition-colors hover:text-[#1b1c19]" href="/dashboards">
+            Dashboards
           </Link>
           <span aria-hidden="true" className="text-[#c1c8c1]">
             /
@@ -154,7 +155,7 @@ function DashboardLoadingFrame({ children }: { children: React.ReactNode }) {
         </nav>
         {children}
       </main>
-    </div>
+    </WorkspaceShell>
   );
 }
 

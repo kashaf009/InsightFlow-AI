@@ -3,30 +3,32 @@
 import Link from "next/link";
 import React, { useState } from "react";
 
-type WorkspaceSection = "projects" | "datasets" | "analysis" | "dashboards" | "reports";
+export type WorkspaceSection = "chat" | "dashboards" | "reports";
 
 const navigation: Array<{
   label: string;
   icon: string;
   section: WorkspaceSection;
+  href: string;
 }> = [
-  { label: "Projects", icon: "folder", section: "projects" },
-  { label: "Datasets", icon: "database", section: "datasets" },
-  { label: "Analysis", icon: "analytics", section: "analysis" },
-  { label: "Dashboards", icon: "dashboard", section: "dashboards" },
-  { label: "Reports", icon: "description", section: "reports" },
+  { label: "Chat", icon: "forum", section: "chat", href: "/chat" },
+  {
+    label: "Dashboards",
+    icon: "dashboard",
+    section: "dashboards",
+    href: "/dashboards",
+  },
+  { label: "Reports", icon: "description", section: "reports", href: "/reports" },
 ];
 
 export function WorkspaceShell({
   activeSection,
   children,
-  datasetsHref,
-  projectId,
+  onSignOut,
 }: {
   activeSection: WorkspaceSection;
   children: React.ReactNode;
-  datasetsHref?: string;
-  projectId?: string;
+  onSignOut?: () => void;
 }) {
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
 
@@ -47,28 +49,32 @@ export function WorkspaceShell({
           </button>
           <Link
             className="shrink-0 font-display text-[20px] font-medium tracking-[-0.01em] text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
-            href="/projects"
+            href="/chat"
           >
             InsightFlow AI
           </Link>
           <div className="hidden items-center gap-2 text-[13px] text-[#4f6356] lg:flex">
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#2f5844]" />
-            Operational · System Nominal
+            Analysis agent ready
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-[14px] text-[#414943] lg:gap-6">
-          <div
-            aria-label="Workspace search is not available yet"
-            className="hidden h-9 w-64 items-center gap-2 rounded-md border border-[#c1c8c1] bg-white px-3 text-[13px] text-[#717973] xl:flex"
+        <div className="flex items-center gap-3 text-[14px] text-[#414943] lg:gap-4">
+          <Link
+            className="hidden rounded-md px-3 py-1.5 text-[13px] font-medium text-[#4f6356] transition-colors hover:bg-[#efeee8] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 lg:inline-flex"
+            href="/chat"
           >
-            <span aria-hidden="true" className="home-icon text-[18px]">
-              search
-            </span>
-            Search projects, analysis...
-          </div>
-          <span className="hidden lg:inline">History</span>
-          <span className="hidden lg:inline">Settings</span>
+            New analysis
+          </Link>
+          {onSignOut ? (
+            <button
+              className="rounded-md px-3 py-1.5 text-[13px] font-medium text-[#4f6356] transition-colors hover:bg-[#efeee8] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+              onClick={onSignOut}
+              type="button"
+            >
+              Sign out
+            </button>
+          ) : null}
           <span aria-hidden="true" className="h-8 w-px bg-[#e3e3dd]" />
           <span
             aria-label="Signed-in workspace"
@@ -83,17 +89,12 @@ export function WorkspaceShell({
       </header>
 
       <aside className="fixed inset-y-[70px] left-0 z-20 hidden w-16 flex-col border-r border-[#e3e3dd] bg-[#f4f3ed] md:flex lg:w-60">
-        <WorkspaceNavigation
-          activeSection={activeSection}
-          datasetsHref={datasetsHref}
-          mobile={false}
-          projectId={projectId}
-        />
+        <WorkspaceNavigation activeSection={activeSection} mobile={false} />
         <div className="mt-auto border-t border-[#e3e3dd] px-4 py-4 text-[12px] text-[#717973] lg:px-5">
-          <span className="hidden lg:inline">Engine v2.4</span>
+          <span className="hidden lg:inline">Unified workspace</span>
           <span className="flex items-center gap-2 lg:mt-1">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#2f5844]" />
-            <span className="hidden lg:inline">AI Synced</span>
+            <span className="hidden lg:inline">PostgreSQL synced</span>
           </span>
         </div>
       </aside>
@@ -102,10 +103,8 @@ export function WorkspaceShell({
         <div className="border-b border-[#e3e3dd] bg-[#f4f3ed] px-5 py-4 md:hidden">
           <WorkspaceNavigation
             activeSection={activeSection}
-            datasetsHref={datasetsHref}
             mobile
             onNavigate={() => setIsMobileNavigationOpen(false)}
-            projectId={projectId}
           />
         </div>
       ) : null}
@@ -117,37 +116,13 @@ export function WorkspaceShell({
 
 function WorkspaceNavigation({
   activeSection,
-  datasetsHref,
   mobile,
   onNavigate,
-  projectId,
 }: {
   activeSection: WorkspaceSection;
-  datasetsHref?: string;
   mobile: boolean;
   onNavigate?: () => void;
-  projectId?: string;
 }) {
-  const encodedProjectId = projectId ? encodeURIComponent(projectId) : null;
-
-  function hrefFor(section: WorkspaceSection): string | null {
-    if (section === "projects") return "/projects";
-    if (section === "datasets") {
-      if (datasetsHref) return datasetsHref;
-      return encodedProjectId ? `/projects/${encodedProjectId}/datasets/upload` : null;
-    }
-    if (section === "analysis") {
-      return encodedProjectId ? `/projects/${encodedProjectId}/analyses` : null;
-    }
-    if (section === "dashboards") {
-      return encodedProjectId ? `/projects/${encodedProjectId}/dashboards` : null;
-    }
-    if (section === "reports") {
-      return encodedProjectId ? `/projects/${encodedProjectId}/reports` : null;
-    }
-    return null;
-  }
-
   return (
     <nav aria-label="Workspace navigation" className="flex flex-col gap-1 p-3 lg:p-5">
       <p className="mb-3 hidden px-2 text-[13px] font-medium uppercase tracking-[0.12em] text-[#717973] lg:block">
@@ -161,8 +136,14 @@ function WorkspaceNavigation({
             : "text-[#414943] hover:bg-[#e9e8e2] hover:text-[#1b1c19]"
         } ${mobile ? "justify-start" : "justify-center lg:justify-start"}`;
 
-        const content = (
-          <>
+        return (
+          <Link
+            aria-current={isActive ? "page" : undefined}
+            className={className}
+            href={item.href}
+            key={item.section}
+            onClick={onNavigate}
+          >
             <span aria-hidden="true" className="home-icon shrink-0 text-[19px]">
               {item.icon}
             </span>
@@ -173,25 +154,6 @@ function WorkspaceNavigation({
                 className="ml-auto h-1.5 w-1.5 rounded-full bg-[#2f5844]"
               />
             ) : null}
-          </>
-        );
-
-        const href = hrefFor(item.section);
-        if (!href) {
-          return (
-            <span
-              aria-disabled="true"
-              className={`${className} cursor-default opacity-70`}
-              key={item.section}
-            >
-              {content}
-            </span>
-          );
-        }
-
-        return (
-          <Link className={className} href={href} key={item.section} onClick={onNavigate}>
-            {content}
           </Link>
         );
       })}

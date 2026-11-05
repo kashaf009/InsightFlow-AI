@@ -71,16 +71,24 @@ class DashboardRepository:
         dataset_id: UUID,
         title: str,
         spec_json: dict[str, Any],
+        conversation_id: UUID | None = None,
+        analysis_run_id: UUID | None = None,
+        commit: bool = True,
     ) -> Dashboard:
         dashboard = Dashboard(
             project_id=project_id,
             dataset_id=dataset_id,
             title=title,
             spec_json=spec_json,
+            conversation_id=conversation_id,
+            analysis_run_id=analysis_run_id,
         )
         session.add(dashboard)
-        session.commit()
-        session.refresh(dashboard)
+        if commit:
+            session.commit()
+            session.refresh(dashboard)
+        else:
+            session.flush()
         return dashboard
 
     @staticmethod

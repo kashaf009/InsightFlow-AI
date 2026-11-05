@@ -1,4 +1,4 @@
-export const DEFAULT_AUTH_REDIRECT = "/projects";
+export const DEFAULT_AUTH_REDIRECT = "/chat";
 
 export function safeNext(
   value: string | null | undefined,
