@@ -84,13 +84,16 @@
 ### 4.2 Chat experience
 - [x] Unified chat UI: text messages, file uploads, multiple files.
 - [x] Support CSV, Excel, JSON/NDJSON/JSONL, PDF, TXT/Markdown (and validated extensions as implemented).
-- [x] Streaming responses and real-time agent activity indicators.
+- [x] Uploaded documents shown in conversation and conversation-documents panel; state restored from server on refresh.
+- [x] Streaming responses and real-time agent activity indicators (from real persisted events).
 - [x] Display execution progress, completed/pending steps, analysis summaries.
 - [x] Human approval interactions in chat (dashboard/report/both/follow-up).
 - [x] Dashboard/report creation actions surfaced from HITL.
-- [x] Conversation restoration (state endpoint, persisted messages/thoughts/uploads/task).
+- [x] Conversation restoration (state endpoint, persisted messages/thoughts/uploads/task; local conversation ID for resume).
 - [x] SSE via authenticated `fetch` with persisted replay and DB tail; dedupe replayed thoughts in frontend state.
-- [~] Conversation history/session switching UX audit against plan §572–573 (backend supports sessions; upload visibility improved in chat; verify full UI completeness and polish).
+- [x] **Chat usability fix (2026-11-06):** `client.ts` wraps `fetch` network failures as actionable `ApiError` (`NETWORK_ERROR`); workspace-open errors show details + **Retry**; Send/Attach/composer disabled until workspace ready (fixes upload+“analyse”+Send appearing to do nothing when workspace failed); `handleSend` hardened (no silent returns, conversation creation in `try/catch`, restore input/files on failure). Frontend 42 tests passed.
+- [~] Conversation history/session switching UX audit against plan §572–573 (backend supports sessions; verify full UI completeness and polish).
+- [~] **Live env re-verification (required):** backend reachable at `NEXT_PUBLIC_API_BASE_URL`, CORS allows frontend origin, Supabase JWT/auth configured; then verify upload + “analyse” → message sent, deterministic agent pipeline + persisted SSE, HITL, and refresh persistence (Scenarios 1/3/4).
 - [~] SSE cross-worker/reconnect live verification in deployed multi-process environment.
 
 ---

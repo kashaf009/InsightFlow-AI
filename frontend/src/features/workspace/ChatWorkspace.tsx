@@ -29,6 +29,15 @@ import { openWorkspace } from "@/lib/api/workspace";
 
 import { WorkspaceShell } from "./WorkspaceShell";
 
+function formatError(caught: unknown, fallback: string): string {
+  if (caught instanceof ApiError) {
+    return caught.nextStep && caught.nextStep !== "Try again."
+      ? `${caught.message} ${caught.nextStep}`
+      : caught.message;
+  }
+  return fallback;
+}
+
 const CONVERSATION_KEY = "insightflow.chat.conversation";
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
@@ -71,6 +80,8 @@ export function ChatWorkspace({
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const workspaceReady = Boolean(projectId);
 
   const streamRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -268,17 +279,19 @@ export function ChatWorkspace({
     [accessToken, dispatch, loadState, onSessionExpired, stopStream],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function initialize() {
+  const initializeWorkspace = useCallback(
+    async (isCancelled?: () => boolean) => {
+      stopStream();
       setIsLoading(true);
       setError(null);
+      setProjectId(null);
       try {
         const workspace = await openWorkspace(accessToken);
-        if (cancelled) return;
+        if (isCancelled?.()) return;
         if (!workspace.project_id) {
-          setError("Your workspace could not be created. Try again in a moment.");
+          setError(
+            "Your workspace could not be created. Check the backend connection and try again.",
+          );
           return;
         }
         setProjectId(workspace.project_id);
@@ -291,7 +304,7 @@ export function ChatWorkspace({
           );
           available = [conversation];
         }
-        if (cancelled) return;
+        if (isCancelled?.()) return;
         setConversations(available);
 
         const stored =
@@ -313,24 +326,22 @@ export function ChatWorkspace({
           onSessionExpired();
           return;
         }
-        setError(
-          caught instanceof ApiError
-            ? caught.message
-            : "The workspace could not be opened.",
-        );
+        setError(formatError(caught, "The workspace could not be opened."));
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!isCancelled?.()) setIsLoading(false);
       }
-    }
+    },
+    [accessToken, dispatch, loadState, onSessionExpired, startStream, stopStream],
+  );
 
-    void initialize();
+  useEffect(() => {
+    let cancelled = false;
+    void initializeWorkspace(() => cancelled);
     return () => {
       cancelled = true;
       stopStream();
     };
-    // The initializer runs once per authenticated token.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken]);
+  }, [initializeWorkspace, stopStream]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -346,27 +357,38 @@ export function ChatWorkspace({
 
   async function handleSend() {
     if ((!input.trim() && files.length === 0) || isSending) return;
-    if (!projectId) return;
-    let conversationId = currentConversationId;
-    if (!conversationId) {
-      const conversation = await createConversation(
-        accessToken,
-        projectId,
-        "New analysis",
-      );
-      conversationId = conversation.id;
-      dispatch(setCurrentConversation(conversation.id));
+    if (!projectId) {
+      setError("The workspace is not ready. Wait for it to load or use Retry.");
+      return;
+    }
+    if (!workspaceReady) {
+      setError("The workspace is not ready. Check the connection and try again.");
+      return;
     }
 
-    setIsSending(true);
-    setError(null);
     const content = input;
     const attached = files;
     setInput("");
     setFiles([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    setIsSending(true);
+    setError(null);
 
     try {
+      let conversationId = currentConversationId;
+      if (!conversationId) {
+        const conversation = await createConversation(
+          accessToken,
+          projectId,
+          "New analysis",
+        );
+        conversationId = conversation.id;
+        dispatch(setCurrentConversation(conversation.id));
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
+        }
+      }
+
       const response = await sendMessage(
         accessToken,
         projectId,
@@ -384,11 +406,7 @@ export function ChatWorkspace({
         onSessionExpired();
         return;
       }
-      setError(
-        caught instanceof ApiError
-          ? caught.message
-          : "Your message could not be sent. Try again.",
-      );
+      setError(formatError(caught, "Your message could not be sent. Try again."));
       setInput(content);
       setFiles(attached);
     } finally {
@@ -450,7 +468,7 @@ export function ChatWorkspace({
         onSessionExpired();
         return;
       }
-      setError("A new conversation could not be started.");
+      setError(formatError(caught, "A new conversation could not be started."));
     }
   }
 
@@ -476,7 +494,9 @@ export function ChatWorkspace({
   }
 
   const hasConversation = Boolean(currentConversationId);
-  const showEmptyPrompt = !isLoading && messages.length === 0;
+  const showWorkspaceError = !workspaceReady && !isLoading;
+  const canSend = workspaceReady && !isSending;
+  const showEmptyPrompt = workspaceReady && !isLoading && messages.length === 0;
 
   return (
     <WorkspaceShell activeSection="chat" onSignOut={onSignOut}>
@@ -488,7 +508,8 @@ export function ChatWorkspace({
             </span>
             <button
               aria-label="Start a new conversation"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!workspaceReady}
               onClick={() => void handleNewConversation()}
               type="button"
             >
@@ -536,7 +557,8 @@ export function ChatWorkspace({
                   </p>
                 </div>
                 <button
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 lg:hidden"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 lg:hidden"
+                  disabled={!workspaceReady}
                   onClick={() => void handleNewConversation()}
                   type="button"
                 >
@@ -568,6 +590,29 @@ export function ChatWorkspace({
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
             <div className="mx-auto flex w-full max-w-[900px] flex-col gap-5">
               {isLoading ? <LoadingConversation /> : null}
+
+              {showWorkspaceError ? (
+                <section
+                  aria-live="assertive"
+                  className="rounded-xl border border-[#ffdad6] bg-white p-5"
+                  role="alert"
+                >
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#932a22]">
+                    Workspace unavailable
+                  </p>
+                  <p className="mt-2 text-[14px] leading-6 text-[#414943]">
+                    {error ||
+                      "The workspace could not be opened. Check that the backend is running, your API URL is correct, and you are signed in."}
+                  </p>
+                  <button
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                    onClick={() => void initializeWorkspace()}
+                    type="button"
+                  >
+                    Retry
+                  </button>
+                </section>
+              ) : null}
 
               {showEmptyPrompt ? (
                 <EmptyConversation onAttach={() => fileInputRef.current?.click()} />
@@ -616,7 +661,7 @@ export function ChatWorkspace({
                 </section>
               ) : null}
 
-              {error ? (
+              {error && workspaceReady ? (
                 <div
                   aria-live="assertive"
                   className="rounded-lg border border-[#ffdad6] bg-white px-4 py-3 text-[13px] text-[#932a22]"
@@ -702,7 +747,8 @@ export function ChatWorkspace({
                 />
                 <button
                   aria-label="Attach documents"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#4f6356] transition-colors hover:bg-[#efeee8] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#4f6356] transition-colors hover:bg-[#efeee8] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={!canSend}
                   onClick={() => fileInputRef.current?.click()}
                   type="button"
                 >
@@ -712,18 +758,21 @@ export function ChatWorkspace({
                 </button>
                 <textarea
                   aria-label="Message the data analyst"
-                  className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#1b1c19] placeholder:text-[#717973] focus:outline-none"
+                  className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#1b1c19] placeholder:text-[#717973] focus:outline-none disabled:cursor-not-allowed"
+                  disabled={!workspaceReady || isSending}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
-                      void handleSend();
+                      if (canSend) void handleSend();
                     }
                   }}
                   placeholder={
-                    hasConversation
-                      ? "Ask a follow-up or attach another document…"
-                      : "Upload a document to begin…"
+                    !workspaceReady && !isLoading
+                      ? "Workspace is not ready. Fix the connection above and retry."
+                      : hasConversation
+                        ? "Ask a follow-up or attach another document…"
+                        : "Upload a document and tell the agent what to analyze…"
                   }
                   ref={composerRef}
                   rows={1}
@@ -731,7 +780,7 @@ export function ChatWorkspace({
                 />
                 <button
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#47715b] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={isSending || (!input.trim() && files.length === 0)}
+                  disabled={!canSend || (!input.trim() && files.length === 0)}
                   onClick={() => void handleSend()}
                   type="button"
                 >
