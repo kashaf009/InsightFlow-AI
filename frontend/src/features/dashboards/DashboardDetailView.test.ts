@@ -121,9 +121,15 @@ const detail: DashboardDetail = {
   widgets: [kpi, line, table, unavailable],
 };
 
-function render(overrides: Partial<DashboardDetail> = {}) {
+function render(
+  overrides: Partial<DashboardDetail> = {},
+  viewProps: Partial<React.ComponentProps<typeof DashboardDetailView>> = {},
+) {
   return renderToStaticMarkup(
-    React.createElement(DashboardDetailView, { detail: { ...detail, ...overrides } }),
+    React.createElement(DashboardDetailView, {
+      detail: { ...detail, ...overrides },
+      ...viewProps,
+    }),
   );
 }
 
@@ -184,4 +190,26 @@ describe("DashboardDetailView", () => {
     expect(markup).toContain("Continue in chat");
     expect(markup).not.toContain("Key indicators");
   });
+});
+
+it("renders a regenerate action when provided", () => {
+  const markup = render({}, { onRegenerate: () => undefined });
+
+  expect(markup).toContain("Regenerate");
+  expect(markup).toContain("refresh");
+});
+
+it("shows regenerating state and action errors", () => {
+  const loading = render({}, { onRegenerate: () => undefined, isRegenerating: true });
+  expect(loading).toContain("Regenerating…");
+
+  const errored = render(
+    {},
+    {
+      actionError: { message: "Could not regenerate.", nextStep: "Try again." },
+      onRegenerate: () => undefined,
+    },
+  );
+  expect(errored).toContain("Could not regenerate.");
+  expect(errored).toContain("Try again.");
 });
