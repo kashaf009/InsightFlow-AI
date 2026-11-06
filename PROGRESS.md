@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Orchestrator observability logging** (`backend/app/services/orchestrator.py`) — structured, non-sensitive logs for task run/resume, stage start/complete, degraded dashboard/report actions, HITL, action completion, failures (IDs/codes only), and stale-task recovery. Orchestrator tests: **44 passed** (ruff clean). **Previously:** acceptance API tests Scenarios 1/3 replay/4 (`0e4bf9b`, `5d6d310`), delete chat (`2f8671d`), chat race/latency fix (`c086a1c`).
+- **Last completed in this session:** **Full backend suite recorded** — `cd backend && uv run --locked --offline pytest -q` → **442 passed, 1 warning** (StarletteDeprecationWarning via fastapi/testclient), exit 0 (~598s). **Previously:** corrected orchestrator structured stage/task logging + `duration_ms` (`2ca95c1`; orchestrator tests 45 passed), live verification checklist (`17d0d5b`), Scenario 2 resume test (`edeb983`), Scenario 3 replay assertions (`5d6d310`), acceptance API tests 1/4 (`0e4bf9b`), delete chat (`2f8671d`).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
@@ -29,7 +29,7 @@
 | Phase 5 | Memory architecture | [~] Mostly complete | Short-term context/summary; long-term Postgres memory CRUD/score/expire; pgvector embeddings + retrieval implemented and tested; **live pgvector/real-LLM-context wiring beyond deterministic follow-up still limited**. |
 | Phase 6 | Human-in-the-loop | [x] Completed | Analysis summary → dashboard/report/both/follow-up; pending decision persisted; actions resume checkpointed task; smoke verified. |
 | Phase 7 | Dashboards and reports | [x] Completed | Persisted dashboards/reports, list/detail routes, regenerate report, PDF export, `both` action; dashboard values from persisted analysis. |
-| Phase 8 | Testing and optimization | [~] In progress | Backend/frontend gates green; live uvicorn smoke passed; scenario tests strengthened (incl. Scenario 7). **Added focused acceptance API tests** for Scenario 1 (upload persists + state restore) and Scenario 4 (HITL state restore) in `backend/tests/test_acceptance_scenarios_api.py` (2 passed). Remaining: multi-worker SSE live check, live Postgres/pgvector, full acceptance automation where practical, targeted perf/observability, live UX audits. |
+| Phase 8 | Testing and optimization | [~] In progress | **Full backend suite green:** 442 passed, 1 warning (~598s). **Frontend gates green (2026-11-06 recheck):** prettier/tsc/eslint clean, vitest 44 passed (11 files). Scenario/acceptance tests added (1/2/3 replay/4), orchestrator logging+durations, live verification checklist (`docs/LIVE_VERIFICATION_CHECKLIST.md`). Remaining: live authenticated browser UX (Scenarios 1/3/4/5/regenerate/delete), multi-worker SSE/reconnect, live Postgres+pgvector, targeted perf/metrics export. |
 
 ---
 
@@ -110,7 +110,7 @@
 | P6 (dashboard regenerate UI) | Plan 5.240 complete at UI level: `Regenerate` on dashboard detail, loading/error/detail refresh. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed/pushed (`1ab8bef`) |
 | P7 (conversation history UX) | Plan §572–573 audit/polish: mobile History drawer + session switching/restore UX; history/restore requirements satisfied. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed/pushed (`ae725c3`) |
 | P8 (chat race/latency fix) | Fixed wrong chat on rapid switch (stale state/SSE overwrite) and new-chat/switch perceived latency via active-conversation guards + instant UI states. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed/pushed (`c086a1c`) |
-| P9 (delete chat) | Owner-scoped delete conversation endpoint + frontend delete UI (sidebar + mobile History) with confirmation; safe active-chat handoff. | Backend: pytest chat_api 13 passed; Frontend: vitest 44 passed, tsc/eslint/prettier clean | [x] Committed locally (see git log); **not pushed** |
+| P9 (delete chat) | Owner-scoped delete conversation endpoint + frontend delete UI (sidebar + mobile History) with confirmation; safe active-chat handoff. | Backend: pytest chat_api 13 passed; Frontend: vitest 44 passed, tsc/eslint/prettier clean | [x] Committed/pushed (`2f8671d`) |
 | P2.1 (Scenario 7 wiring) | Chat follow-up retrieves `memory.retrieve()` results, stores `relevant_memories` in task state, and includes deterministic note in assistant message. Fixed helper to accept dict memory snippets. | `test_chat_api.py` + memory suites → 34 passed | [~] Implemented/tested in working tree; needs commit with this PROGRESS.md cleanup |
 
 ---

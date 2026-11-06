@@ -157,8 +157,9 @@
 
 ### 8.1 Automated tests (add/maintain as needed)
 - [x] Backend unit/integration suites for workspace, chat, orchestrator, memory, reports, migrations, rate limiting (baseline 433 passed before latest cleanup commit verification).
-- [x] Frontend tests/gates green (tsc/eslint/prettier/vitest 40 passed baseline).
-- [~] Run full backend suite after latest working-tree commits and record final count.
+- [x] Frontend tests/gates green (2026-11-06 recheck: prettier/tsc/eslint clean, vitest **44 passed, 11 files**).
+- [x] Run full backend suite after latest working-tree commits and record final count.
+  - **2026-11-06:** `cd backend && uv run --locked --offline pytest -q` → **442 passed, 1 warning** (StarletteDeprecationWarning via fastapi/testclient), exit 0 (~598s).
 - [~] Add focused acceptance-scenario API tests where practical:
   - [x] Scenario 1: upload → task started → state/messages/uploads restorable (`tests/test_acceptance_scenarios_api.py`).
   - [x] Scenario 2 (orchestrator): interrupted `running` task with expired lease and persisted `completed_steps`/`state_json` resumes from checkpoint without re-running completed stages (`tests/test_orchestrator_pipeline.py::test_interrupted_running_task_resumes_from_checkpoint_after_lease_expiry`). Full restart+DB recovery remains covered by unit-style recovery tests; live process restart verification is env-dependent.
