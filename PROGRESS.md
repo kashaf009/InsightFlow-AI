@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Focused acceptance-scenario API tests** (`backend/tests/test_acceptance_scenarios_api.py`) — Scenario 1: uploaded file/message persist and restore via chat state reload; Scenario 4: `waiting_human` decision/prompt/actions/active task restored via chat state. **2 passed** (ruff clean). **Previously:** delete chat option (`2f8671d`), chat race/latency fix (`c086a1c`), conversation history UX (`ae725c3`), dashboard regenerate UI (`1ab8bef`).
+- **Last completed in this session:** **Orchestrator observability logging** (`backend/app/services/orchestrator.py`) — structured, non-sensitive logs for task run/resume, stage start/complete, degraded dashboard/report actions, HITL, action completion, failures (IDs/codes only), and stale-task recovery. Orchestrator tests: **44 passed** (ruff clean). **Previously:** acceptance API tests Scenarios 1/3 replay/4 (`0e4bf9b`, `5d6d310`), delete chat (`2f8671d`), chat race/latency fix (`c086a1c`).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
