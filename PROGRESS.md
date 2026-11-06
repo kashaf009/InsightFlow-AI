@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Dashboard regenerate UI (plan 5.240)** — added `Regenerate` action on dashboard detail (calls `POST /api/v1/dashboards/{id}/regenerate` via `regenerateDashboard`), with loading/error state and detail refresh; `DashboardDetailView`/route wired + tests updated. Frontend: **44 passed** (11 files), gates clean. **Previously this session:** chat send/workspace-open fix (committed/pushed as `121ef13`).
+- **Last completed in this session:** **Conversation history UX audit (plan §572–573)** — added mobile **History** drawer for listing/switching/restoring sessions (desktop sidebar retained), Escape/overlay close, polished new/select flow. Core requirements met: conversation history + restoring previous sessions. Frontend: **44 passed** (11 files), gates clean. **Previously:** dashboard regenerate UI (`1ab8bef`), chat send/workspace-open fix (`121ef13`, `d1449be`).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
@@ -107,7 +107,8 @@
 | P3 (chat UX/state) | Uploads shown in chat; refresh restore via localStorage + server state. | Frontend gates green (40 passed at time) | [x] Committed (`dd05bb5`) |
 | P4 (dashboard regenerate) | Dashboard regenerate API + tests + frontend client (UI pending). | `test_dashboards_api.py` → 10 passed | [x] Committed (`a446d3c`) |
 | P5 (chat fix, this session) | Fixed “workspace could not be opened” / silent send no-op: network `ApiError` wrapping, actionable errors + Retry, composer disabled until ready, hardened `handleSend`. **Re-verify in running env** (backend/CORS/auth). | Frontend: vitest 42 passed (11 files), tsc/eslint/prettier clean | [x] Committed/pushed (`121ef13`, `d1449be`) |
-| P6 (dashboard regenerate UI) | Plan 5.240 complete at UI level: `Regenerate` on dashboard detail, loading/error/detail refresh. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed locally (see git log); **not pushed** |
+| P6 (dashboard regenerate UI) | Plan 5.240 complete at UI level: `Regenerate` on dashboard detail, loading/error/detail refresh. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed/pushed (`1ab8bef`) |
+| P7 (conversation history UX) | Plan §572–573 audit/polish: mobile History drawer + session switching/restore UX; history/restore requirements satisfied. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed locally (see git log); **not pushed** |
 | P2.1 (Scenario 7 wiring) | Chat follow-up retrieves `memory.retrieve()` results, stores `relevant_memories` in task state, and includes deterministic note in assistant message. Fixed helper to accept dict memory snippets. | `test_chat_api.py` + memory suites → 34 passed | [~] Implemented/tested in working tree; needs commit with this PROGRESS.md cleanup |
 
 ---

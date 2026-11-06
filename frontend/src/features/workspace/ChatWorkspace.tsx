@@ -80,6 +80,7 @@ export function ChatWorkspace({
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const workspaceReady = Boolean(projectId);
 
@@ -347,6 +348,15 @@ export function ChatWorkspace({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, thoughts, needsHumanInput]);
 
+  useEffect(() => {
+    if (!isHistoryOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsHistoryOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isHistoryOpen]);
+
   async function refreshConversations(activeProjectId: string) {
     try {
       setConversations(await listConversations(accessToken, activeProjectId));
@@ -463,6 +473,7 @@ export function ChatWorkspace({
         window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
       }
       setConversations((current) => [conversation, ...current]);
+      setIsHistoryOpen(false);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         onSessionExpired();
@@ -474,6 +485,7 @@ export function ChatWorkspace({
 
   function selectConversation(conversation: Conversation) {
     if (!projectId) return;
+    setIsHistoryOpen(false);
     stopStream();
     dispatch(setCurrentConversation(conversation.id));
     dispatch(setMessages([]));
@@ -556,17 +568,31 @@ export function ChatWorkspace({
                     Upload a document and the agent will clean, validate, and analyze it.
                   </p>
                 </div>
-                <button
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 lg:hidden"
-                  disabled={!workspaceReady}
-                  onClick={() => void handleNewConversation()}
-                  type="button"
-                >
-                  <span aria-hidden="true" className="home-icon text-[17px]">
-                    add
-                  </span>
-                  New
-                </button>
+                <div className="flex items-center gap-2 lg:hidden">
+                  <button
+                    aria-label="Open conversation history"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={!workspaceReady}
+                    onClick={() => setIsHistoryOpen(true)}
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="home-icon text-[17px]">
+                      history
+                    </span>
+                    History
+                  </button>
+                  <button
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={!workspaceReady}
+                    onClick={() => void handleNewConversation()}
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="home-icon text-[17px]">
+                      add
+                    </span>
+                    New
+                  </button>
+                </div>
               </div>
               {currentTask && currentTask.status !== "completed" ? (
                 <div>
@@ -797,6 +823,82 @@ export function ChatWorkspace({
           </div>
         </section>
       </div>
+
+      {isHistoryOpen ? (
+        <div
+          className="fixed inset-0 z-50 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Conversation history"
+        >
+          <button
+            aria-label="Close conversation history"
+            className="absolute inset-0 bg-[#1b1c19]/20"
+            onClick={() => setIsHistoryOpen(false)}
+            type="button"
+          />
+          <aside className="absolute inset-y-0 left-0 flex w-[min(20rem,100%)] flex-col border-r border-[#e3e3dd] bg-[#f4f3ed] shadow-[0_8px_30px_rgba(20,32,25,0.12)]">
+            <div className="flex items-center justify-between border-b border-[#e3e3dd] px-4 py-4">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#717973]">
+                Conversations
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  aria-label="Start a new conversation"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={!workspaceReady}
+                  onClick={() => void handleNewConversation()}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="home-icon text-[18px]">
+                    add
+                  </span>
+                </button>
+                <button
+                  aria-label="Close history"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#414943] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                  onClick={() => setIsHistoryOpen(false)}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="home-icon text-[18px]">
+                    close
+                  </span>
+                </button>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {conversations.length === 0 ? (
+                <p className="px-3 py-4 text-[13px] text-[#717973]">
+                  No conversations yet.
+                </p>
+              ) : (
+                conversations.map((conversation) => {
+                  const active = conversation.id === currentConversationId;
+                  return (
+                    <button
+                      className={`mb-1 flex w-full flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 ${
+                        active
+                          ? "bg-white text-[#1b1c19] shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
+                          : "text-[#414943] hover:bg-[#e9e8e2]"
+                      }`}
+                      key={conversation.id}
+                      onClick={() => selectConversation(conversation)}
+                      type="button"
+                    >
+                      <span className="w-full truncate text-[13px] font-medium">
+                        {conversation.title || "Untitled analysis"}
+                      </span>
+                      <span className="text-[11px] text-[#717973]">
+                        {formatTimestamp(conversation.updated_at)}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        </div>
+      ) : null}
     </WorkspaceShell>
   );
 }
