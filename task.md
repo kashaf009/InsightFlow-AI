@@ -179,7 +179,7 @@
 - [x] Rate limiting enabled by default; disabled under pytest.
 - [x] Legacy API client/test cleanup completed; active dashboard/metrics clients retained.
 - [ ] Performance pass (query/index review, N+1 checks, large-file/long-conversation behavior) — targeted, evidence-based.
-- [~] Observability: structured logging for agent task/stage start, completion, HITL, degraded actions, and failures (operational IDs/codes only; no content/PII/secrets). Metrics still pending.
+- [~] Observability: structured logging for agent task/stage start, completion, HITL, degraded actions, and failures (operational IDs/codes only; no content/PII/secrets) + per-stage `duration_ms`. Dedicated metrics/export still pending.
 
 ---
 
