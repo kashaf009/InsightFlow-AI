@@ -81,8 +81,13 @@ export function ChatWorkspace({
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isSwitchingConversation, setIsSwitchingConversation] = useState(false);
+  const [isCreatingConversation, setIsCreatingConversation] = useState(false);
 
   const workspaceReady = Boolean(projectId);
+  const activeConversationRef = useRef<string | null>(null);
+  const loadRequestRef = useRef(0);
+  const createConversationRef = useRef(0);
 
   const streamRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -170,13 +175,36 @@ export function ChatWorkspace({
     [dispatch],
   );
 
+  const clearConversationView = useCallback(() => {
+    dispatch(setMessages([]));
+    dispatch(setThoughts([]));
+    dispatch(setCurrentTask(null));
+    dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
+    setUploads([]);
+    setActions([]);
+    setError(null);
+  }, [dispatch]);
+
   const loadState = useCallback(
     async (activeProjectId: string, conversationId: string) => {
+      const requestId = ++loadRequestRef.current;
       try {
         const state = await getChatState(accessToken, activeProjectId, conversationId);
+        if (
+          requestId !== loadRequestRef.current ||
+          activeConversationRef.current !== conversationId
+        ) {
+          return null;
+        }
         applyState(state);
         return state;
       } catch (caught) {
+        if (
+          requestId !== loadRequestRef.current ||
+          activeConversationRef.current !== conversationId
+        ) {
+          return null;
+        }
         if (caught instanceof ApiError && caught.status === 401) {
           onSessionExpired();
           return null;
@@ -195,6 +223,7 @@ export function ChatWorkspace({
   const startStream = useCallback(
     (activeProjectId: string, conversationId: string) => {
       stopStream();
+      if (activeConversationRef.current !== conversationId) return;
       const controller = new AbortController();
       streamRef.current = controller;
       dispatch(setStreaming(true));
@@ -205,6 +234,7 @@ export function ChatWorkspace({
         sessionId: conversationId,
         signal: controller.signal,
         onEvent: (event: StreamEvent) => {
+          if (activeConversationRef.current !== conversationId) return;
           if (event.type === "thought" && event.content) {
             dispatch(
               addThought({
@@ -265,6 +295,7 @@ export function ChatWorkspace({
       })
         .catch((caught) => {
           if (controller.signal.aborted) return;
+          if (activeConversationRef.current !== conversationId) return;
           if (caught instanceof ApiError && caught.status === 401) {
             onSessionExpired();
             return;
@@ -272,7 +303,10 @@ export function ChatWorkspace({
           setError("The live analysis stream disconnected. Reconnecting is safe.");
         })
         .finally(() => {
-          if (!controller.signal.aborted) {
+          if (
+            !controller.signal.aborted &&
+            activeConversationRef.current === conversationId
+          ) {
             dispatch(setStreaming(false));
           }
         });
@@ -314,12 +348,18 @@ export function ChatWorkspace({
             : null;
         const selected =
           available.find((conversation) => conversation.id === stored) ?? available[0];
+        activeConversationRef.current = selected.id;
         dispatch(setCurrentConversation(selected.id));
         if (typeof window !== "undefined") {
           window.localStorage.setItem(CONVERSATION_KEY, selected.id);
         }
         const state = await loadState(workspace.project_id, selected.id);
-        if (state?.active_task && !TERMINAL_TASK_STATUSES.has(state.active_task.status)) {
+        if (
+          state &&
+          activeConversationRef.current === selected.id &&
+          state.active_task &&
+          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
+        ) {
           startStream(workspace.project_id, selected.id);
         }
       } catch (caught) {
@@ -367,6 +407,10 @@ export function ChatWorkspace({
 
   async function handleSend() {
     if ((!input.trim() && files.length === 0) || isSending) return;
+    if (isCreatingConversation) {
+      setError("A new conversation is starting. Try again in a moment.");
+      return;
+    }
     if (!projectId) {
       setError("The workspace is not ready. Wait for it to load or use Retry.");
       return;
@@ -385,7 +429,7 @@ export function ChatWorkspace({
     setError(null);
 
     try {
-      let conversationId = currentConversationId;
+      let conversationId = activeConversationRef.current ?? currentConversationId;
       if (!conversationId) {
         const conversation = await createConversation(
           accessToken,
@@ -393,10 +437,17 @@ export function ChatWorkspace({
           "New analysis",
         );
         conversationId = conversation.id;
+        activeConversationRef.current = conversation.id;
         dispatch(setCurrentConversation(conversation.id));
         if (typeof window !== "undefined") {
           window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
         }
+        setConversations((current) => [
+          conversation,
+          ...current.filter((item) => item.id !== conversation.id),
+        ]);
+      } else {
+        activeConversationRef.current = conversationId;
       }
 
       const response = await sendMessage(
@@ -408,7 +459,7 @@ export function ChatWorkspace({
       );
       await loadState(projectId, conversationId);
       void refreshConversations(projectId);
-      if (response.task_id) {
+      if (response.task_id && activeConversationRef.current === conversationId) {
         startStream(projectId, conversationId);
       }
     } catch (caught) {
@@ -453,62 +504,99 @@ export function ChatWorkspace({
   }
 
   async function handleNewConversation() {
-    if (!projectId) return;
+    if (!projectId || isCreatingConversation) return;
+    const createToken = ++createConversationRef.current;
+    const previousConversationId = activeConversationRef.current;
+    setIsHistoryOpen(false);
     stopStream();
+    loadRequestRef.current += 1;
+    activeConversationRef.current = null;
+    dispatch(setCurrentConversation(null));
+    clearConversationView();
+    setIsCreatingConversation(true);
     try {
       const conversation = await createConversation(
         accessToken,
         projectId,
         "New analysis",
       );
+      if (
+        createToken !== createConversationRef.current ||
+        activeConversationRef.current !== null
+      ) {
+        return;
+      }
+      activeConversationRef.current = conversation.id;
       dispatch(setCurrentConversation(conversation.id));
-      dispatch(setMessages([]));
-      dispatch(setThoughts([]));
-      dispatch(setCurrentTask(null));
-      dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
-      setUploads([]);
-      setActions([]);
-      setError(null);
       if (typeof window !== "undefined") {
         window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
       }
-      setConversations((current) => [conversation, ...current]);
-      setIsHistoryOpen(false);
+      setConversations((current) => [
+        conversation,
+        ...current.filter((item) => item.id !== conversation.id),
+      ]);
     } catch (caught) {
+      if (createToken !== createConversationRef.current) return;
       if (caught instanceof ApiError && caught.status === 401) {
         onSessionExpired();
         return;
       }
       setError(formatError(caught, "A new conversation could not be started."));
+      if (previousConversationId) {
+        const previous = conversations.find((item) => item.id === previousConversationId);
+        if (previous) {
+          selectConversation(previous);
+        }
+      }
+    } finally {
+      if (createToken === createConversationRef.current) {
+        setIsCreatingConversation(false);
+      }
     }
   }
 
   function selectConversation(conversation: Conversation) {
     if (!projectId) return;
+    if (activeConversationRef.current === conversation.id && !isSwitchingConversation)
+      return;
     setIsHistoryOpen(false);
     stopStream();
+    loadRequestRef.current += 1;
+    activeConversationRef.current = conversation.id;
     dispatch(setCurrentConversation(conversation.id));
-    dispatch(setMessages([]));
-    dispatch(setThoughts([]));
-    dispatch(setCurrentTask(null));
-    dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
-    setUploads([]);
-    setActions([]);
-    setError(null);
+    clearConversationView();
+    setIsSwitchingConversation(true);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
     }
-    void loadState(projectId, conversation.id).then((state) => {
-      if (state?.active_task && !TERMINAL_TASK_STATUSES.has(state.active_task.status)) {
-        startStream(projectId, conversation.id);
-      }
-    });
+    void loadState(projectId, conversation.id)
+      .then((state) => {
+        if (
+          state &&
+          activeConversationRef.current === conversation.id &&
+          state.active_task &&
+          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
+        ) {
+          startStream(projectId, conversation.id);
+        }
+      })
+      .finally(() => {
+        if (activeConversationRef.current === conversation.id) {
+          setIsSwitchingConversation(false);
+        }
+      });
   }
 
   const hasConversation = Boolean(currentConversationId);
   const showWorkspaceError = !workspaceReady && !isLoading;
-  const canSend = workspaceReady && !isSending;
-  const showEmptyPrompt = workspaceReady && !isLoading && messages.length === 0;
+  const isConversationBusy = isSwitchingConversation || isCreatingConversation;
+  const canSend = workspaceReady && !isSending && !isConversationBusy;
+  const showEmptyPrompt =
+    workspaceReady &&
+    !isLoading &&
+    !isConversationBusy &&
+    messages.length === 0 &&
+    thoughts.length === 0;
 
   return (
     <WorkspaceShell activeSection="chat" onSignOut={onSignOut}>
@@ -521,7 +609,7 @@ export function ChatWorkspace({
             <button
               aria-label="Start a new conversation"
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={!workspaceReady}
+              disabled={!workspaceReady || isCreatingConversation}
               onClick={() => void handleNewConversation()}
               type="button"
             >
@@ -583,7 +671,7 @@ export function ChatWorkspace({
                   </button>
                   <button
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!workspaceReady}
+                    disabled={!workspaceReady || isCreatingConversation}
                     onClick={() => void handleNewConversation()}
                     type="button"
                   >
@@ -616,6 +704,40 @@ export function ChatWorkspace({
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
             <div className="mx-auto flex w-full max-w-[900px] flex-col gap-5">
               {isLoading ? <LoadingConversation /> : null}
+
+              {isCreatingConversation ? (
+                <section
+                  aria-live="polite"
+                  className="rounded-xl border border-[#e3e3dd] bg-white px-5 py-4"
+                >
+                  <div className="flex items-center gap-3 text-[13px] text-[#4f6356]">
+                    <span
+                      aria-hidden="true"
+                      className="home-icon animate-pulse text-[18px] text-[#47715b]"
+                    >
+                      forum
+                    </span>
+                    Starting a new conversation…
+                  </div>
+                </section>
+              ) : null}
+
+              {isSwitchingConversation ? (
+                <section
+                  aria-live="polite"
+                  className="rounded-xl border border-[#e3e3dd] bg-white px-5 py-4"
+                >
+                  <div className="flex items-center gap-3 text-[13px] text-[#4f6356]">
+                    <span
+                      aria-hidden="true"
+                      className="home-icon animate-pulse text-[18px] text-[#47715b]"
+                    >
+                      sync
+                    </span>
+                    Loading conversation…
+                  </div>
+                </section>
+              ) : null}
 
               {showWorkspaceError ? (
                 <section
@@ -785,7 +907,7 @@ export function ChatWorkspace({
                 <textarea
                   aria-label="Message the data analyst"
                   className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#1b1c19] placeholder:text-[#717973] focus:outline-none disabled:cursor-not-allowed"
-                  disabled={!workspaceReady || isSending}
+                  disabled={!workspaceReady || isSending || isConversationBusy}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
@@ -794,11 +916,15 @@ export function ChatWorkspace({
                     }
                   }}
                   placeholder={
-                    !workspaceReady && !isLoading
-                      ? "Workspace is not ready. Fix the connection above and retry."
-                      : hasConversation
-                        ? "Ask a follow-up or attach another document…"
-                        : "Upload a document and tell the agent what to analyze…"
+                    isCreatingConversation
+                      ? "Starting a new conversation…"
+                      : isSwitchingConversation
+                        ? "Loading conversation…"
+                        : !workspaceReady && !isLoading
+                          ? "Workspace is not ready. Fix the connection above and retry."
+                          : hasConversation
+                            ? "Ask a follow-up or attach another document…"
+                            : "Upload a document and tell the agent what to analyze…"
                   }
                   ref={composerRef}
                   rows={1}
@@ -846,7 +972,7 @@ export function ChatWorkspace({
                 <button
                   aria-label="Start a new conversation"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={!workspaceReady}
+                  disabled={!workspaceReady || isCreatingConversation}
                   onClick={() => void handleNewConversation()}
                   type="button"
                 >
