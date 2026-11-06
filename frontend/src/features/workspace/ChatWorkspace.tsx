@@ -40,6 +40,8 @@ function formatError(caught: unknown, fallback: string): string {
 }
 
 const CONVERSATION_KEY = "insightflow.chat.conversation";
+const STATE_CACHE_PREFIX = "insightflow.chat.state.v1:";
+const STATE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min: instant back/forth; silent revalidation keeps data fresh
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 const ACTION_LABELS: Record<ChatAction, string> = {
@@ -95,6 +97,50 @@ export function ChatWorkspace({
   const activeConversationRef = useRef<string | null>(null);
   const loadRequestRef = useRef(0);
   const createConversationRef = useRef(0);
+  const stateCacheRef = useRef<Map<string, ChatState>>(new Map());
+
+  const readCachedState = useCallback((conversationId: string): ChatState | null => {
+    const mem = stateCacheRef.current.get(conversationId);
+    if (mem) return mem;
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(STATE_CACHE_PREFIX + conversationId);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { cachedAt?: number; state?: ChatState };
+      if (!parsed?.state || typeof parsed.cachedAt !== "number") return null;
+      if (Date.now() - parsed.cachedAt > STATE_CACHE_TTL_MS) {
+        window.localStorage.removeItem(STATE_CACHE_PREFIX + conversationId);
+        return null;
+      }
+      stateCacheRef.current.set(conversationId, parsed.state);
+      return parsed.state;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const writeCachedState = useCallback((state: ChatState) => {
+    stateCacheRef.current.set(state.conversation.id, state);
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        STATE_CACHE_PREFIX + state.conversation.id,
+        JSON.stringify({ cachedAt: Date.now(), state }),
+      );
+    } catch {
+      // Ignore quota/serialization errors; in-memory cache still works.
+    }
+  }, []);
+
+  const removeCachedState = useCallback((conversationId: string) => {
+    stateCacheRef.current.delete(conversationId);
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.removeItem(STATE_CACHE_PREFIX + conversationId);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const streamRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -109,6 +155,7 @@ export function ChatWorkspace({
 
   const applyState = useCallback(
     (state: ChatState) => {
+      writeCachedState(state);
       dispatch(
         setMessages(
           state.messages.map((message) => ({
@@ -179,7 +226,7 @@ export function ChatWorkspace({
         }),
       );
     },
-    [dispatch],
+    [dispatch, writeCachedState],
   );
 
   const clearConversationView = useCallback(() => {
@@ -193,7 +240,11 @@ export function ChatWorkspace({
   }, [dispatch]);
 
   const loadState = useCallback(
-    async (activeProjectId: string, conversationId: string) => {
+    async (
+      activeProjectId: string,
+      conversationId: string,
+      options?: { silent?: boolean },
+    ) => {
       const requestId = ++loadRequestRef.current;
       try {
         const state = await getChatState(accessToken, activeProjectId, conversationId);
@@ -216,11 +267,13 @@ export function ChatWorkspace({
           onSessionExpired();
           return null;
         }
-        setError(
-          caught instanceof ApiError
-            ? caught.message
-            : "The conversation could not be loaded.",
-        );
+        if (!options?.silent) {
+          setError(
+            caught instanceof ApiError
+              ? caught.message
+              : "The conversation could not be loaded.",
+          );
+        }
         return null;
       }
     },
@@ -571,11 +624,38 @@ export function ChatWorkspace({
     loadRequestRef.current += 1;
     activeConversationRef.current = conversation.id;
     dispatch(setCurrentConversation(conversation.id));
-    clearConversationView();
-    setIsSwitchingConversation(true);
+    setError(null);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
     }
+    const cached = readCachedState(conversation.id);
+    if (cached) {
+      applyState(cached);
+      // Show immediately; reconnect stream optimistically if cache indicates work in progress.
+      if (cached.active_task && !TERMINAL_TASK_STATUSES.has(cached.active_task.status)) {
+        startStream(projectId, conversation.id);
+      }
+      void loadState(projectId, conversation.id, { silent: true }).then((state) => {
+        if (
+          state &&
+          activeConversationRef.current === conversation.id &&
+          state.active_task &&
+          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
+        ) {
+          startStream(projectId, conversation.id);
+        } else if (
+          state &&
+          activeConversationRef.current === conversation.id &&
+          (!state.active_task || TERMINAL_TASK_STATUSES.has(state.active_task.status))
+        ) {
+          // Fresh state says no active work; stop any optimistically started stream.
+          stopStream();
+        }
+      });
+      return;
+    }
+    clearConversationView();
+    setIsSwitchingConversation(true);
     void loadState(projectId, conversation.id)
       .then((state) => {
         if (
@@ -607,6 +687,7 @@ export function ChatWorkspace({
         loadRequestRef.current += 1;
       }
       await deleteConversation(accessToken, projectId, conversation.id);
+      removeCachedState(conversation.id);
       const remaining = conversations.filter((item) => item.id !== conversation.id);
       setConversations(remaining);
 
@@ -823,7 +904,9 @@ export function ChatWorkspace({
                 </section>
               ) : null}
 
-              {isSwitchingConversation ? (
+              {isSwitchingConversation &&
+              messages.length === 0 &&
+              thoughts.length === 0 ? (
                 <section
                   aria-live="polite"
                   className="rounded-xl border border-[#e3e3dd] bg-white px-5 py-4"
@@ -838,6 +921,19 @@ export function ChatWorkspace({
                     Loading conversation…
                   </div>
                 </section>
+              ) : isSwitchingConversation ? (
+                <div
+                  aria-live="polite"
+                  className="flex items-center gap-2 rounded-lg border border-[#e3e3dd] bg-[#f8f7f1] px-3 py-2 text-[12px] text-[#4f6356]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="home-icon animate-pulse text-[15px] text-[#47715b]"
+                  >
+                    sync
+                  </span>
+                  Updating conversation…
+                </div>
               ) : null}
 
               {showWorkspaceError ? (
