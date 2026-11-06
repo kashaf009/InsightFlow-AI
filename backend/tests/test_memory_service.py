@@ -325,3 +325,72 @@ def test_score_memory_rewards_overlap_and_importance(memory_session: Session) ->
     assert strong_score > weak_score
     assert 0 <= weak_score <= 1
     assert 0 <= strong_score <= 1
+
+
+def test_retrieve_finds_memory_across_conversations_for_same_owner(
+    memory_session: Session,
+) -> None:
+    """Scenario 7: durable memory from conversation A is retrievable in B."""
+    conversation_b = UUID("c0c0c0c0-0000-4000-8000-000000000002")
+    memory_session.add(
+        Conversation(
+            id=conversation_b,
+            project_id=PROJECT_A,
+            owner_id=USER_A,
+            title="Follow-up analysis",
+        )
+    )
+    memory_session.commit()
+
+    stored = remember(
+        memory_session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        conversation_id=CONVERSATION_A,
+        memory_type="insight",
+        content="Q1 revenue grew 18% in the northern region.",
+        importance_score=0.9,
+    )
+
+    results = retrieve(
+        memory_session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        query="northern region revenue growth",
+        limit=3,
+    )
+
+    assert [memory.id for memory in results] == [stored.id]
+    assert results[0].conversation_id == CONVERSATION_A
+
+
+def test_retrieve_cross_conversation_is_owner_isolated(memory_session: Session) -> None:
+    conversation_b = UUID("c0c0c0c0-0000-4000-8000-000000000003")
+    memory_session.add(
+        Conversation(
+            id=conversation_b,
+            project_id=PROJECT_A,
+            owner_id=USER_B,
+            title="Other user",
+        )
+    )
+    memory_session.commit()
+
+    remember(
+        memory_session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        conversation_id=CONVERSATION_A,
+        memory_type="insight",
+        content="Confidential revenue insight for owner A.",
+        importance_score=0.9,
+    )
+
+    results = retrieve(
+        memory_session,
+        owner_id=USER_B,
+        project_id=PROJECT_A,
+        query="revenue insight",
+    )
+
+    assert results == []

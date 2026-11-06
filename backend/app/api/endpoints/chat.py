@@ -46,7 +46,7 @@ from ...schemas.chat import (
 from ...services.document_ingest import extension_for
 from ...services.events import event_bus
 from ...services.filename import sanitize_filename
-from ...services.memory import short_term_context
+from ...services.memory import retrieve, short_term_context
 from ...services.orchestrator import start_task
 from ...services.storage import StorageAdapter, get_cleaned_storage, get_storage
 
@@ -247,7 +247,29 @@ async def send_message(
             if result is not None:
                 _dataset, version = result
                 state["version_id"] = str(version.id)
-            _append_follow_up_message(db_session, conversation, text)
+            query = (text or state.get("dataset_name") or "previous analysis").strip()
+            relevant = (
+                retrieve(
+                    db_session,
+                    owner_id=owner_id,
+                    project_id=project_id,
+                    query=query,
+                    limit=5,
+                )
+                if query
+                else []
+            )
+            relevant_memories = [
+                {
+                    "id": str(memory.id),
+                    "memory_type": memory.memory_type,
+                    "content": memory.content[:200],
+                    "importance_score": memory.importance_score,
+                }
+                for memory in relevant
+            ]
+            state["relevant_memories"] = relevant_memories
+            _append_follow_up_message(db_session, conversation, text, relevant_memories)
         else:
             _append_assistant_message(
                 db_session,
@@ -512,10 +534,29 @@ def _append_assistant_message(session: Session, conversation, content: str) -> N
     ConversationRepository.touch(session, conversation)
 
 
-def _append_follow_up_message(session: Session, conversation, content: str) -> None:
-    if content:
-        _append_assistant_message(
-            session,
-            conversation,
-            "I'm using the stored analysis context to answer your follow-up.",
-        )
+def _append_follow_up_message(
+    session: Session, conversation, content: str, relevant_memories: list | None = None
+) -> None:
+    if not content:
+        return
+    memories = relevant_memories or []
+    if memories:
+        snippets: list[str] = []
+        for item in memories[:3]:
+            text = (
+                item.get("content", "") if isinstance(item, dict) else getattr(item, "content", "")
+            )
+            if text:
+                snippets.append(str(text)[:120])
+        if snippets:
+            message = (
+                "I'm using stored analysis context for your follow-up. "
+                f"Relevant notes from prior work: {'; '.join(snippets)}"
+            )
+            _append_assistant_message(session, conversation, message)
+            return
+    _append_assistant_message(
+        session,
+        conversation,
+        "I'm using the stored analysis context to answer your follow-up.",
+    )

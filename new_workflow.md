@@ -136,7 +136,7 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 
 - Live-server smoke run ✅ passed against uvicorn + temporary SQLite (upload, pipeline, HITL, SSE replay, dashboard, report, PDF, regenerate). It found and we fixed two real bugs: invalid cleaning operations and a sync HITL action endpoint with no event loop.
 - Rate limiting is enabled by default (`RATE_LIMIT_ENABLED=true`, `RATE_LIMIT_DEFAULT=100/hour`) and automatically disabled under pytest via `backend/tests/conftest.py`, so route limits never accumulate across tests.
-- pgvector embedding storage implemented in code (`VectorType` → pgvector `vector(384)` on Postgres / JSON on SQLite, deterministic hashing embedder, semantic scoring + pgvector-ordered retrieval); `0005_agent_memory_embeddings.sql` added; tests added in `tests/test_memory_embeddings.py`; **full backend suite run pending**.
+- pgvector embedding storage implemented in code (`VectorType` → pgvector `vector(384)` on Postgres / JSON on SQLite, deterministic hashing embedder, semantic scoring + pgvector-ordered retrieval); `0005_agent_memory_embeddings.sql` added; tests added in `tests/test_memory_embeddings.py`; **433 backend tests passed**. **Scenario 7 (cross-conversation retrieval) verified by tests** (`test_memory_service.py`); `memory.retrieve()` not yet wired into chat follow-up responses (canned message path) — tracked in `progree.md` P2 candidate.
 - SSE live queue is in-process only; persisted-event DB tail handles cross-worker/reconnect (designed, needs live verification).
 - `short_term_context` orders messages by `created_at` only; SQLite second-precision timestamps can tie in tests. Production Postgres uses microsecond timestamps.
 
@@ -196,4 +196,4 @@ Within Phase 7 the implementation is broken into sub-phases, all currently **com
 | Rate limiting | ✅ re-enabled by default; disabled under pytest |
 | Live uvicorn smoke | ✅ passed (upload → HITL → SSE → action → dashboard → report → PDF → regenerate) |
 | Commit/push/PR | ✅ pushed `c659392` to `origin/feature/dev`; PRs #50/#51 merged, #52 open (now includes cleaning/HITL fixes + pgvector) |
-| pgvector embeddings | ✅ implemented; 9 new tests; full backend 433 passed |
+| pgvector embeddings | ✅ implemented; Scenario 7 cross-conversation retrieval tests added; backend 433 passed (baseline) |

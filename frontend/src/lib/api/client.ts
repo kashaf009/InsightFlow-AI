@@ -41,6 +41,18 @@ const apiBaseUrl = (
 
 export { apiBaseUrl };
 
+function networkError(cause: unknown): ApiError {
+  if (cause instanceof Error && cause.name === "AbortError") {
+    throw cause;
+  }
+  return new ApiError(
+    0,
+    "NETWORK_ERROR",
+    "Could not reach the InsightFlow API.",
+    `Check that the backend is running and NEXT_PUBLIC_API_BASE_URL is correct (${apiBaseUrl}), and that CORS allows this origin.`,
+  );
+}
+
 export async function apiRequest<T>(
   path: string,
   accessToken: string,
@@ -60,10 +72,15 @@ export async function apiRequest<T>(
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (cause) {
+    throw networkError(cause);
+  }
 
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as ErrorEnvelope;

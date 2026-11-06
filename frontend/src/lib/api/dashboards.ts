@@ -154,6 +154,19 @@ export function updateDashboard(
   );
 }
 
+export function regenerateDashboard(
+  accessToken: string,
+  dashboardId: string,
+): Promise<DashboardDetail> {
+  return apiRequest<DashboardDetail>(
+    `/dashboards/${encodeURIComponent(dashboardId)}/regenerate`,
+    accessToken,
+    {
+      method: "POST",
+    },
+  );
+}
+
 export function deleteDashboard(accessToken: string, dashboardId: string): Promise<void> {
   return apiRequest<void>(`/dashboards/${encodeURIComponent(dashboardId)}`, accessToken, {
     method: "DELETE",

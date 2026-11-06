@@ -640,3 +640,49 @@ def test_phase6_gate_two_reloads_match_persisted_payload_exactly(
     )
     assert foreign.status_code == 404
     assert foreign.json()["error"]["code"] == "DASHBOARD_NOT_FOUND"
+
+
+def test_regenerate_dashboard_revalidates_and_persists_owner_scope(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    client, session = dashboard_client
+    created = create_dashboard(client)
+    assert created.status_code == 201
+    dashboard_id = created.json()["id"]
+    before = session.get(Dashboard, UUID(dashboard_id))
+    assert before is not None
+    before_updated = before.updated_at
+
+    response = client.post(
+        f"/api/v1/dashboards/{dashboard_id}/regenerate",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == dashboard_id
+    assert body["widgets"][0]["available"] is True
+    session.expire_all()
+    refreshed = session.get(Dashboard, UUID(dashboard_id))
+    assert refreshed is not None
+    assert refreshed.updated_at >= before_updated
+
+    foreign = client.post(
+        f"/api/v1/dashboards/{dashboard_id}/regenerate",
+        headers=auth_header(USER_B),
+    )
+    assert foreign.status_code == 404
+    assert foreign.json()["error"]["code"] == "DASHBOARD_NOT_FOUND"
+
+
+def test_regenerate_dashboard_requires_auth(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    client, _session = dashboard_client
+    created = create_dashboard(client)
+    assert created.status_code == 201
+    dashboard_id = created.json()["id"]
+
+    response = client.post(f"/api/v1/dashboards/{dashboard_id}/regenerate")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "AUTH_REQUIRED"

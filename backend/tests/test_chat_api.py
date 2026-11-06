@@ -6,19 +6,20 @@ import asyncio
 from collections.abc import Iterator
 from time import time
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 import pytest
 from app.api.endpoints import chat as chat_module
 from app.config.settings import Settings, get_settings
 from app.db.base import Base
-from app.db.models import AgentTask, Conversation, Project
+from app.db.models import AgentTask, Conversation, Dataset, DatasetVersion, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.db.repositories.agent_thoughts import AgentThoughtRepository
 from app.db.repositories.uploads import UploadRepository
 from app.db.session import get_db_session
 from app.main import create_app
+from app.services.memory import remember
 from app.services.storage import get_cleaned_storage, get_storage
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -411,3 +412,71 @@ def test_action_endpoint_schedules_the_task_on_the_event_loop(
 
     assert response.status_code == 200
     assert resumed == [task.id]
+
+
+def test_follow_up_retrieves_long_term_memory_into_task_state_and_message(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, started, _storage = chat_client
+    dataset_id = uuid4()
+    version_id = uuid4()
+    session.add(
+        Dataset(
+            id=dataset_id,
+            project_id=PROJECT_A,
+            name="Sales data",
+            source_filename="sales.csv",
+            original_storage_path=f"projects/{PROJECT_A}/datasets/{dataset_id}/raw/sales.csv",
+        )
+    )
+    session.add(
+        DatasetVersion(
+            id=version_id,
+            dataset_id=dataset_id,
+            version=1,
+            kind="raw",
+            storage_path=f"projects/{PROJECT_A}/datasets/{dataset_id}/raw/sales.csv",
+        )
+    )
+    remember(
+        session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        conversation_id=CONVERSATION_A,
+        memory_type="insight",
+        content="Northern region revenue grew 18% in Q1.",
+        importance_score=0.9,
+    )
+    conversation = session.get(Conversation, CONVERSATION_A)
+    assert conversation is not None
+    conversation.metadata_json = {
+        **(conversation.metadata_json or {}),
+        "last_dataset": {"dataset_id": str(dataset_id), "name": "Sales data"},
+    }
+    session.add(conversation)
+    session.commit()
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/messages",
+        data={"content": "What happened to northern revenue?"},
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "processing"
+    assert started
+
+    task = session.get(AgentTask, UUID(body["task_id"]))
+    assert task is not None
+    memories = (task.state_json or {}).get("relevant_memories") or []
+    assert memories
+    assert any("Northern" in item.get("content", "") for item in memories)
+
+    session.expire_all()
+    messages = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/state",
+        headers=auth_header(),
+    ).json()["messages"]
+    assistant = [m for m in messages if m["role"] == "assistant"][-1]
+    assert "Relevant notes from prior work" in assistant["content"]
