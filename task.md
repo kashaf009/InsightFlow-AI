@@ -134,7 +134,7 @@
 - [x] Persist dashboards in database; open individual dashboards.
 - [x] Keep dashboards accessible after refresh/login (server-persisted).
 - [x] Support multiple dashboards; associate with project/dataset/analysis/conversation context as stored.
-- [ ] **Allow users to regenerate dashboards when necessary** (plan §240) — API + service behavior + tests; UI action if straightforward.
+- [x] **Allow users to regenerate dashboards when necessary** (plan §240) — owner-scoped `POST /api/v1/dashboards/{id}/regenerate` revalidates/resolves stored spec, persists normalized spec, returns detail; backend tests + frontend API client added. UI action pending.
 - [~] Add filters/advanced layout options only if supported by persisted spec/widgets (avoid fabricated controls).
 
 ### 7.2 Reports

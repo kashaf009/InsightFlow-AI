@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** Chat UX/state fix — uploaded documents now shown in user message attachments and a labeled "Documents in this conversation" panel (with status); refresh restores conversation via localStorage key + server `getChatState` (messages, uploads, thoughts, task/HITL). Frontend gates green (40 tests). Live browser verification still env-dependent.
+- **Last completed in this session:** Dashboard regeneration (plan 5.240) — `POST /api/v1/dashboards/{id}/regenerate` (owner-scoped) revalidates stored spec against persisted metrics, updates dashboard, returns detail; backend tests (10 passed in `test_dashboards_api.py`) + frontend API client added. UI regenerate button pending.
 - **Blockers / env gaps:** Live Postgres + pgvector extension verification; SSE cross-worker/reconnect live verification; authenticated browser screenshot/manual flows where noted.
 
 ---
@@ -41,7 +41,7 @@
 | 2. Agent recovery | [x] Completed | Checkpoints, lease/claim, `recover_stale_tasks`, orchestrator tests; live smoke continuity. |
 | 3. Real-time updates | [x] Completed | Persisted thoughts + SSE replay/tail; frontend streaming; no fake progress. Cross-worker live verification pending. |
 | 4. Human-in-the-loop | [x] Completed | Pending decision persisted/restored; actions resume; smoke passed. |
-| 5. Dashboard persistence | [x] Completed | Dashboard saved in Postgres; list/detail routes; smoke passed. **Regenerate dashboard** (plan 5.240) pending. |
+| 5. Dashboard persistence | [x] Completed | Dashboard saved in Postgres; list/detail routes; smoke passed. **Regenerate dashboard** API/tests added (plan 5.240); UI action can follow. |
 | 6. Report persistence | [x] Completed | Saved, listed, reopened, PDF export, regenerate; smoke passed. |
 | 7. Long-term memory across conversations | [~] Partially complete | **Retrieval/storage mechanics verified by tests** (same owner/project, cross-conversation, owner-isolated). **Follow-up path now retrieves relevant long-term memories** and stores snippets in task state + assistant message (deterministic). Full conversational use of retrieved memory by an LLM/orchestrator response generation remains limited by the deterministic architecture. |
 
@@ -75,7 +75,7 @@
 ### 5. Dashboards
 - [x] Dedicated dashboards page; open saved dashboards.
 - [x] Persisted specs/configuration; linked to analysis/project context.
-- [ ] Regenerate dashboard action/API (plan 5.240).
+- [x] Regenerate dashboard API + frontend API client + tests (plan 5.240); UI button pending.
 
 ### 6. Reports
 - [x] Dedicated reports page; open saved reports.

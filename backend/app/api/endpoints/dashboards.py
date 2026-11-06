@@ -234,6 +234,48 @@ def update_dashboard(
     return _detail(dashboard, dataset, validation.spec, widgets)
 
 
+@router.post("/api/v1/dashboards/{dashboard_id}/regenerate", response_model=DashboardDetail)
+def regenerate_dashboard(
+    dashboard_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+) -> DashboardDetail:
+    """Revalidate and refresh a saved dashboard from its persisted metrics sources."""
+
+    owner_id = owner_id_for(user)
+    row = DashboardRepository.get_for_owner(
+        session,
+        dashboard_id=dashboard_id,
+        owner_id=owner_id,
+    )
+    if row is None:
+        raise DashboardNotFoundError()
+    dashboard, dataset = row
+    spec = _stored_spec(dashboard)
+    try:
+        validation, widgets = resolve_dashboard_widgets(
+            session,
+            dataset_id=dashboard.dataset_id,
+            owner_id=owner_id,
+            spec=spec,
+        )
+        normalized_spec = validation.spec
+    except AnalysisResultNotFoundError:
+        widgets = unavailable_dashboard_widgets(spec)
+        normalized_spec = spec
+    try:
+        dashboard = DashboardRepository.update(
+            session,
+            dashboard=dashboard,
+            title=None,
+            spec_json=normalized_spec.model_dump(mode="json"),
+        )
+    except SQLAlchemyError:
+        session.rollback()
+        raise DashboardPersistenceError() from None
+    return _detail(dashboard, dataset, normalized_spec, widgets)
+
+
 @router.delete("/api/v1/dashboards/{dashboard_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_dashboard(
     dashboard_id: UUID,
