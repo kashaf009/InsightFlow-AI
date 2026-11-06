@@ -332,6 +332,18 @@ class DashboardResultInvalidError(AppError):
         )
 
 
+class ConversationNotFoundError(AppError):
+    """Raised when a conversation cannot be resolved for the owner."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "CONVERSATION_NOT_FOUND",
+            "Conversation not found.",
+            "Return to chat and choose an available conversation.",
+        )
+
+
 class DashboardNotFoundError(AppError):
     """A dashboard is absent or belongs to another owner."""
 

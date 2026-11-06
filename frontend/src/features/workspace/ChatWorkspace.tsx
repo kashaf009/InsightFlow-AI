@@ -13,6 +13,7 @@ import {
 } from "@/store/slices/agentSlice";
 import {
   createConversation,
+  deleteConversation,
   getChatState,
   listConversations,
   sendChatAction,
@@ -83,6 +84,12 @@ export function ChatWorkspace({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isSwitchingConversation, setIsSwitchingConversation] = useState(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
+  const [deletingConversationId, setDeletingConversationId] = useState<string | null>(
+    null,
+  );
+  const [conversationToDelete, setConversationToDelete] = useState<Conversation | null>(
+    null,
+  );
 
   const workspaceReady = Boolean(projectId);
   const activeConversationRef = useRef<string | null>(null);
@@ -587,6 +594,77 @@ export function ChatWorkspace({
       });
   }
 
+  async function handleDeleteConversation(conversation: Conversation) {
+    if (!projectId || deletingConversationId) return;
+
+    const wasActive = activeConversationRef.current === conversation.id;
+    setDeletingConversationId(conversation.id);
+    setError(null);
+
+    try {
+      if (wasActive) {
+        stopStream();
+        loadRequestRef.current += 1;
+      }
+      await deleteConversation(accessToken, projectId, conversation.id);
+      const remaining = conversations.filter((item) => item.id !== conversation.id);
+      setConversations(remaining);
+
+      if (remaining.length === 0) {
+        activeConversationRef.current = null;
+        dispatch(setCurrentConversation(null));
+        clearConversationView();
+        if (typeof window !== "undefined") {
+          window.localStorage.removeItem(CONVERSATION_KEY);
+        }
+        await handleNewConversation();
+        return;
+      }
+
+      if (wasActive) {
+        activeConversationRef.current = null;
+        dispatch(setCurrentConversation(null));
+        clearConversationView();
+        selectConversation(remaining[0]);
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setError(formatError(caught, "The conversation could not be deleted."));
+    } finally {
+      setDeletingConversationId(null);
+      setConversationToDelete(null);
+    }
+  }
+
+  function requestDeleteConversation(conversation: Conversation) {
+    if (deletingConversationId) return;
+    setConversationToDelete(conversation);
+  }
+
+  function closeDeleteDialog() {
+    if (deletingConversationId) return;
+    setConversationToDelete(null);
+  }
+
+  async function confirmDeleteConversation() {
+    if (!conversationToDelete) return;
+    await handleDeleteConversation(conversationToDelete);
+  }
+
+  useEffect(() => {
+    if (!conversationToDelete) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deletingConversationId) {
+        setConversationToDelete(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [conversationToDelete, deletingConversationId]);
+
   const hasConversation = Boolean(currentConversationId);
   const showWorkspaceError = !workspaceReady && !isLoading;
   const isConversationBusy = isSwitchingConversation || isCreatingConversation;
@@ -621,24 +699,47 @@ export function ChatWorkspace({
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {conversations.map((conversation) => {
               const active = conversation.id === currentConversationId;
+              const isDeleting = deletingConversationId === conversation.id;
               return (
-                <button
-                  className={`mb-1 flex w-full flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 ${
+                <div
+                  className={`mb-1 flex items-start gap-1 rounded-lg transition-colors ${
                     active
-                      ? "bg-white text-[#1b1c19] shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
-                      : "text-[#414943] hover:bg-[#e9e8e2]"
+                      ? "bg-white shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
+                      : "hover:bg-[#e9e8e2]"
                   }`}
                   key={conversation.id}
-                  onClick={() => selectConversation(conversation)}
-                  type="button"
                 >
-                  <span className="w-full truncate text-[13px] font-medium">
-                    {conversation.title || "Untitled analysis"}
-                  </span>
-                  <span className="text-[11px] text-[#717973]">
-                    {formatTimestamp(conversation.updated_at)}
-                  </span>
-                </button>
+                  <button
+                    className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                    onClick={() => selectConversation(conversation)}
+                    type="button"
+                  >
+                    <span
+                      className={`w-full truncate text-[13px] font-medium ${
+                        active ? "text-[#1b1c19]" : "text-[#414943]"
+                      }`}
+                    >
+                      {conversation.title || "Untitled analysis"}
+                    </span>
+                    <span className="text-[11px] text-[#717973]">
+                      {formatTimestamp(conversation.updated_at)}
+                    </span>
+                  </button>
+                  <button
+                    aria-label={`Delete ${conversation.title || "Untitled analysis"}`}
+                    className="mr-1 mt-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#717973] transition-colors hover:bg-[#f0deda] hover:text-[#8d3530] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={
+                      isDeleting || isSwitchingConversation || isCreatingConversation
+                    }
+                    onClick={() => requestDeleteConversation(conversation)}
+                    title="Delete conversation"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="home-icon text-[16px]">
+                      {isDeleting ? "hourglass_top" : "delete"}
+                    </span>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -950,6 +1051,78 @@ export function ChatWorkspace({
         </section>
       </div>
 
+      {conversationToDelete ? (
+        <div
+          aria-labelledby="delete-conversation-title"
+          aria-modal="true"
+          className="fixed inset-0 z-[60]"
+          role="dialog"
+        >
+          <button
+            aria-label="Cancel delete"
+            className="absolute inset-0 bg-[#1b1c19]/35"
+            disabled={Boolean(deletingConversationId)}
+            onClick={closeDeleteDialog}
+            type="button"
+          />
+          <div className="absolute left-1/2 top-1/2 w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_16px_40px_rgba(20,32,25,0.18)]">
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="home-icon mt-0.5 rounded-full bg-[#ffedea] p-2 text-[20px] text-[#8d3530]"
+              >
+                delete
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2
+                  className="text-[16px] font-semibold text-[#1b1c19]"
+                  id="delete-conversation-title"
+                >
+                  Delete conversation?
+                </h2>
+                <p className="mt-1.5 text-[13px] leading-5 text-[#414943]">
+                  <span className="font-medium text-[#1b1c19]">
+                    {conversationToDelete.title?.trim() || "Untitled analysis"}
+                  </span>{" "}
+                  and its messages will be permanently removed. This can’t be undone.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                autoFocus
+                className="rounded-lg border border-[#c1c8c1] bg-white px-4 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={Boolean(deletingConversationId)}
+                onClick={closeDeleteDialog}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="inline-flex items-center gap-2 rounded-lg bg-[#ba1a1a] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#a31515] focus:outline-none focus:ring-2 focus:ring-[#ba1a1a] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={Boolean(deletingConversationId)}
+                onClick={() => void confirmDeleteConversation()}
+                type="button"
+              >
+                {deletingConversationId ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="home-icon animate-pulse text-[16px]"
+                    >
+                      hourglass_top
+                    </span>
+                    Deleting…
+                  </>
+                ) : (
+                  "Delete"
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {isHistoryOpen ? (
         <div
           className="fixed inset-0 z-50 lg:hidden"
@@ -1000,24 +1173,47 @@ export function ChatWorkspace({
               ) : (
                 conversations.map((conversation) => {
                   const active = conversation.id === currentConversationId;
+                  const isDeleting = deletingConversationId === conversation.id;
                   return (
-                    <button
-                      className={`mb-1 flex w-full flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 ${
+                    <div
+                      className={`mb-1 flex items-start gap-1 rounded-lg transition-colors ${
                         active
-                          ? "bg-white text-[#1b1c19] shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
-                          : "text-[#414943] hover:bg-[#e9e8e2]"
+                          ? "bg-white shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
+                          : "hover:bg-[#e9e8e2]"
                       }`}
                       key={conversation.id}
-                      onClick={() => selectConversation(conversation)}
-                      type="button"
                     >
-                      <span className="w-full truncate text-[13px] font-medium">
-                        {conversation.title || "Untitled analysis"}
-                      </span>
-                      <span className="text-[11px] text-[#717973]">
-                        {formatTimestamp(conversation.updated_at)}
-                      </span>
-                    </button>
+                      <button
+                        className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                        onClick={() => selectConversation(conversation)}
+                        type="button"
+                      >
+                        <span
+                          className={`w-full truncate text-[13px] font-medium ${
+                            active ? "text-[#1b1c19]" : "text-[#414943]"
+                          }`}
+                        >
+                          {conversation.title || "Untitled analysis"}
+                        </span>
+                        <span className="text-[11px] text-[#717973]">
+                          {formatTimestamp(conversation.updated_at)}
+                        </span>
+                      </button>
+                      <button
+                        aria-label={`Delete ${conversation.title || "Untitled analysis"}`}
+                        className="mr-1 mt-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#717973] transition-colors hover:bg-[#f0deda] hover:text-[#8d3530] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={
+                          isDeleting || isSwitchingConversation || isCreatingConversation
+                        }
+                        onClick={() => requestDeleteConversation(conversation)}
+                        title="Delete conversation"
+                        type="button"
+                      >
+                        <span aria-hidden="true" className="home-icon text-[16px]">
+                          {isDeleting ? "hourglass_top" : "delete"}
+                        </span>
+                      </button>
+                    </div>
                   );
                 })
               )}

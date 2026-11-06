@@ -318,7 +318,7 @@ def test_state_is_owner_scoped(
     )
 
     assert response.status_code == 404
-    assert response.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+    assert response.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
 
 
 def test_stream_replays_persisted_thoughts_then_returns_at_hitl(
@@ -373,7 +373,7 @@ def test_conversation_is_required_for_streaming(
     )
 
     assert response.status_code == 404
-    assert response.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+    assert response.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
 
 
 def test_action_endpoint_schedules_the_task_on_the_event_loop(
@@ -480,3 +480,30 @@ def test_follow_up_retrieves_long_term_memory_into_task_state_and_message(
     ).json()["messages"]
     assistant = [m for m in messages if m["role"] == "assistant"][-1]
     assert "Relevant notes from prior work" in assistant["content"]
+
+
+def test_delete_session_removes_owned_conversation(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, _started, _storage = chat_client
+
+    response = client.delete(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}",
+        headers=auth_header(),
+    )
+    assert response.status_code == 204
+    session.expire_all()
+    assert session.get(Conversation, CONVERSATION_A) is None
+
+    missing = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/state",
+        headers=auth_header(),
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
+
+    other_owner = client.delete(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}",
+        headers=auth_header(USER_B),
+    )
+    assert other_owner.status_code == 404
