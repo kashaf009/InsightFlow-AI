@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -162,6 +163,14 @@ def run_task(
         completed = list(task.completed_steps or [])
         action = state.get("action")
         stages = list(PIPELINE_STAGES) if not action else list(ACTION_STAGES.get(action, ()))
+        logger.info(
+            "agent task run task_id=%s conversation_id=%s stages=%s completed=%s action=%s",
+            task.id,
+            task.conversation_id,
+            len(stages),
+            len(completed),
+            action or "-",
+        )
 
         try:
             for stage in stages:
@@ -170,6 +179,8 @@ def run_task(
                 if stage == "summarize" and action:
                     continue
                 _publish_task(task)
+                logger.info("agent stage start task_id=%s stage=%s", task.id, stage)
+                stage_started = time.perf_counter()
                 if stage in {"ingest", "analyze", "dashboard", "report"}:
                     try:
                         state = _execute_stage(
@@ -184,7 +195,15 @@ def run_task(
                         )
                     except Exception as exc:
                         if stage in {"dashboard", "report"}:
-                            state.setdefault("action_errors", {})[stage] = _safe_error(exc)
+                            safe = _safe_error(exc)
+                            state.setdefault("action_errors", {})[stage] = safe
+                            logger.warning(
+                                "agent stage degraded task_id=%s stage=%s code=%s duration_ms=%s",
+                                task.id,
+                                stage,
+                                safe.get("code", "UNKNOWN"),
+                                int((time.perf_counter() - stage_started) * 1000),
+                            )
                             _emit(
                                 session,
                                 task,
@@ -208,6 +227,12 @@ def run_task(
                     )
                 completed.append(stage)
                 _checkpoint(session, task, completed, stage, state)
+                logger.info(
+                    "agent stage complete task_id=%s stage=%s duration_ms=%s",
+                    task.id,
+                    stage,
+                    int((time.perf_counter() - stage_started) * 1000),
+                )
                 if stage == "summarize":
                     _enter_human_loop(session, task, conversation, state)
                     return
@@ -1011,6 +1036,12 @@ def _complete_action(
             "last_report_id": state.get("report_id"),
         },
         session,
+    )
+    logger.info(
+        "agent task action complete task_id=%s conversation_id=%s action=%s",
+        task.id,
+        conversation.id,
+        action,
     )
     _publish_task(task)
     event_bus.publish(
