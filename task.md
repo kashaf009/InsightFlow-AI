@@ -92,8 +92,8 @@
 - [x] Conversation restoration (state endpoint, persisted messages/thoughts/uploads/task; local conversation ID for resume).
 - [x] SSE via authenticated `fetch` with persisted replay and DB tail; dedupe replayed thoughts in frontend state.
 - [x] **Chat usability fix (2026-11-06):** `client.ts` wraps `fetch` network failures as actionable `ApiError` (`NETWORK_ERROR`); workspace-open errors show details + **Retry**; Send/Attach/composer disabled until workspace ready (fixes upload+“analyse”+Send appearing to do nothing when workspace failed); `handleSend` hardened (no silent returns, conversation creation in `try/catch`, restore input/files on failure). Frontend 42 tests passed.
-- [~] Conversation history/session switching UX audit against plan §572–573 (backend supports sessions; verify full UI completeness and polish).
-- [~] **Live env re-verification (required):** backend reachable at `NEXT_PUBLIC_API_BASE_URL`, CORS allows frontend origin, Supabase JWT/auth configured; then verify upload + “analyse” → message sent, deterministic agent pipeline + persisted SSE, HITL, and refresh persistence (Scenarios 1/3/4).
+- [x] Conversation history/session switching UX (plan §572–573): server-backed sessions listed; desktop sidebar + **mobile History drawer**; restore last session via localStorage + `getChatState`; create/switch sessions. (Optional rename/delete not in plan.)
+- [~] **Live env re-verification (required):** backend reachable at `NEXT_PUBLIC_API_BASE_URL`, CORS allows frontend origin, Supabase JWT/auth + migrations configured; then verify upload + “analyse” → message sent, deterministic agent pipeline + persisted SSE, HITL, refresh persistence, dashboard/report/regenerate flows (Scenarios 1–6).
 - [~] SSE cross-worker/reconnect live verification in deployed multi-process environment.
 
 ---
