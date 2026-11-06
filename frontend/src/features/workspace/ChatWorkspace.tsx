@@ -633,18 +633,31 @@ export function ChatWorkspace({
           <div className="border-t border-[#e3e3dd] bg-white px-5 py-4 sm:px-8">
             <div className="mx-auto w-full max-w-[900px]">
               {uploads.length > 0 ? (
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {uploads.slice(-6).map((upload) => (
-                    <span
-                      className="inline-flex items-center gap-1 rounded bg-[#efeee8] px-2 py-1 text-[11px] text-[#4f6356]"
-                      key={upload.id}
-                    >
-                      <span aria-hidden="true" className="home-icon text-[14px]">
-                        description
+                <div className="mb-2">
+                  <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-[#717973]">
+                    Documents in this conversation
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {uploads.slice(-8).map((upload) => (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] ${
+                          upload.status === "failed"
+                            ? "bg-[#ffdad6] text-[#932a22]"
+                            : "bg-[#efeee8] text-[#4f6356]"
+                        }`}
+                        key={upload.id}
+                        title={
+                          upload.error_code ? `Status: ${upload.status}` : upload.status
+                        }
+                      >
+                        <span aria-hidden="true" className="home-icon text-[14px]">
+                          description
+                        </span>
+                        {upload.original_filename}
+                        <span className="text-[10px] opacity-70">{upload.status}</span>
                       </span>
-                      {upload.original_filename}
-                    </span>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               ) : null}
 
@@ -764,6 +777,11 @@ function MessageBubble({
     message.metadata && typeof message.metadata.report_id === "string"
       ? message.metadata.report_id
       : null;
+  const attachments = Array.isArray(message.metadata?.attachments)
+    ? (message.metadata?.attachments as unknown[]).filter(
+        (item): item is string => typeof item === "string",
+      )
+    : [];
 
   return (
     <article className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
@@ -776,6 +794,23 @@ function MessageBubble({
               : "border border-[#e3e3dd] bg-white text-[#1b1c19]"
         }`}
       >
+        {attachments.length > 0 ? (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {attachments.map((name) => (
+              <span
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] ${
+                  isUser ? "bg-white/15 text-white" : "bg-[#efeee8] text-[#4f6356]"
+                }`}
+                key={`${message.id}-${name}`}
+              >
+                <span aria-hidden="true" className="home-icon text-[13px]">
+                  description
+                </span>
+                {name}
+              </span>
+            ))}
+          </div>
+        ) : null}
         <p className="whitespace-pre-line">{message.content}</p>
         {dashboardId || reportId ? (
           <div className="mt-2 flex flex-wrap gap-2">

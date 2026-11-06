@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** Scenario 7 memory mechanics verified; follow-up path now retrieves relevant long-term memory and records it in task state/message (deterministic, tested).
+- **Last completed in this session:** Chat UX/state fix — uploaded documents now shown in user message attachments and a labeled "Documents in this conversation" panel (with status); refresh restores conversation via localStorage key + server `getChatState` (messages, uploads, thoughts, task/HITL). Frontend gates green (40 tests). Live browser verification still env-dependent.
 - **Blockers / env gaps:** Live Postgres + pgvector extension verification; SSE cross-worker/reconnect live verification; authenticated browser screenshot/manual flows where noted.
 
 ---
