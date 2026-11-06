@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Delete chat option** — owner-scoped `DELETE /api/v1/projects/{project_id}/chat/sessions/{session_id}` (204, non-leaky `CONVERSATION_NOT_FOUND`); `ConversationRepository.delete`; session-scoped routes now return `CONVERSATION_NOT_FOUND` for missing/foreign sessions (aligned tests). Frontend: `deleteConversation` API + delete buttons with confirmation in sidebar and mobile **History** drawer; deleting the active chat stops stream, clears state, selects next or creates a fresh conversation safely (respects active-conversation guards). Backend chat API: **13 passed**; frontend: **44 passed** (11 files), gates clean. **Previously:** chat race/latency fix (`c086a1c`), conversation history UX (`ae725c3`), dashboard regenerate UI (`1ab8bef`).
+- **Last completed in this session:** **Focused acceptance-scenario API tests** (`backend/tests/test_acceptance_scenarios_api.py`) — Scenario 1: uploaded file/message persist and restore via chat state reload; Scenario 4: `waiting_human` decision/prompt/actions/active task restored via chat state. **2 passed** (ruff clean). **Previously:** delete chat option (`2f8671d`), chat race/latency fix (`c086a1c`), conversation history UX (`ae725c3`), dashboard regenerate UI (`1ab8bef`).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
@@ -29,7 +29,7 @@
 | Phase 5 | Memory architecture | [~] Mostly complete | Short-term context/summary; long-term Postgres memory CRUD/score/expire; pgvector embeddings + retrieval implemented and tested; **live pgvector/real-LLM-context wiring beyond deterministic follow-up still limited**. |
 | Phase 6 | Human-in-the-loop | [x] Completed | Analysis summary → dashboard/report/both/follow-up; pending decision persisted; actions resume checkpointed task; smoke verified. |
 | Phase 7 | Dashboards and reports | [x] Completed | Persisted dashboards/reports, list/detail routes, regenerate report, PDF export, `both` action; dashboard values from persisted analysis. |
-| Phase 8 | Testing and optimization | [~] In progress | Backend/frontend gates green; live uvicorn smoke passed; scenario tests strengthened (incl. Scenario 7). Remaining: multi-worker SSE live check, live Postgres/pgvector, dashboard regeneration (plan 5.240), full acceptance automation where practical, UX audits. |
+| Phase 8 | Testing and optimization | [~] In progress | Backend/frontend gates green; live uvicorn smoke passed; scenario tests strengthened (incl. Scenario 7). **Added focused acceptance API tests** for Scenario 1 (upload persists + state restore) and Scenario 4 (HITL state restore) in `backend/tests/test_acceptance_scenarios_api.py` (2 passed). Remaining: multi-worker SSE live check, live Postgres/pgvector, full acceptance automation where practical, targeted perf/observability, live UX audits. |
 
 ---
 

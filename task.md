@@ -159,11 +159,11 @@
 - [x] Backend unit/integration suites for workspace, chat, orchestrator, memory, reports, migrations, rate limiting (baseline 433 passed before latest cleanup commit verification).
 - [x] Frontend tests/gates green (tsc/eslint/prettier/vitest 40 passed baseline).
 - [~] Run full backend suite after latest working-tree commits and record final count.
-- [ ] Add focused acceptance-scenario API tests where practical:
-  - [ ] Scenario 1: upload → task started → state/messages/uploads restorable.
+- [~] Add focused acceptance-scenario API tests where practical:
+  - [x] Scenario 1: upload → task started → state/messages/uploads restorable (`tests/test_acceptance_scenarios_api.py`).
   - [ ] Scenario 2: checkpoint/resume after simulated interruption (beyond existing orchestrator tests where gaps remain).
   - [ ] Scenario 3: stream/replay contains real persisted thought/task events.
-  - [ ] Scenario 4: HITL waiting state restored; action resumes same task.
+  - [x] Scenario 4: HITL waiting state restored in chat state (`tests/test_acceptance_scenarios_api.py`; action-resume covered in `test_chat_api.py`).
   - [ ] Scenario 5: dashboard generation persists and is listable/openable.
   - [ ] Scenario 6: report generation persists, openable, PDF/export path works.
   - [x] Scenario 7 (core): cross-conversation memory retrieval + owner isolation; follow-up retrieval wiring tested.
