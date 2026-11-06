@@ -161,7 +161,7 @@
 - [~] Run full backend suite after latest working-tree commits and record final count.
 - [~] Add focused acceptance-scenario API tests where practical:
   - [x] Scenario 1: upload → task started → state/messages/uploads restorable (`tests/test_acceptance_scenarios_api.py`).
-  - [ ] Scenario 2: checkpoint/resume after simulated interruption (beyond existing orchestrator tests where gaps remain).
+  - [x] Scenario 2 (orchestrator): interrupted `running` task with expired lease and persisted `completed_steps`/`state_json` resumes from checkpoint without re-running completed stages (`tests/test_orchestrator_pipeline.py::test_interrupted_running_task_resumes_from_checkpoint_after_lease_expiry`). Full restart+DB recovery remains covered by unit-style recovery tests; live process restart verification is env-dependent.
   - [x] Scenario 3 (API replay): stream replays persisted `thought` + `task` events and reaches `human_input` when waiting (`tests/test_chat_api.py::test_stream_replays_persisted_thoughts_then_returns_at_hitl`). Live in-process tail/cross-worker SSE still needs env verification.
   - [x] Scenario 4: HITL waiting state restored in chat state (`tests/test_acceptance_scenarios_api.py`; action-resume covered in `test_chat_api.py`).
   - [ ] Scenario 5: dashboard generation persists and is listable/openable.

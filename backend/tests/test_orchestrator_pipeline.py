@@ -134,6 +134,36 @@ def test_resume_skips_completed_stages(
     assert refreshed.status == "waiting_human"
 
 
+def test_interrupted_running_task_resumes_from_checkpoint_after_lease_expiry(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Simulate a crash mid-pipeline: expired running task resumes without rework."""
+
+    from datetime import UTC, datetime, timedelta
+
+    session, engine = orchestrator_session
+    task = make_task(session)
+    task.completed_steps = ["ingest", "assess"]
+    task.status = "running"
+    task.lease_expires_at = datetime.now(UTC) - timedelta(seconds=30)
+    task.state_json = {"interrupted": True}
+    session.add(task)
+    session.commit()
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == ["clean", "validate", "analyze", "summarize"]
+    assert refreshed is not None
+    assert refreshed.completed_steps == list(orchestrator.PIPELINE_STAGES)
+    assert refreshed.status == "waiting_human"
+    assert refreshed.state_json.get("interrupted") is True
+
+
 def test_second_run_does_not_repeat_work(
     orchestrator_session: tuple[Session, Any],
     monkeypatch: pytest.MonkeyPatch,
