@@ -357,6 +357,8 @@ def test_stream_replays_persisted_thoughts_then_returns_at_hitl(
     assert response.headers["content-type"].startswith("text/event-stream")
     assert "event: thought" in response.text
     assert "Inspecting the uploaded file." in response.text
+    assert "event: task" in response.text
+    assert "waiting_human" in response.text
     assert "event: human_input" in response.text
     assert "What next?" in response.text
 

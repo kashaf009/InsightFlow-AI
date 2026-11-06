@@ -162,7 +162,7 @@
 - [~] Add focused acceptance-scenario API tests where practical:
   - [x] Scenario 1: upload → task started → state/messages/uploads restorable (`tests/test_acceptance_scenarios_api.py`).
   - [ ] Scenario 2: checkpoint/resume after simulated interruption (beyond existing orchestrator tests where gaps remain).
-  - [ ] Scenario 3: stream/replay contains real persisted thought/task events.
+  - [x] Scenario 3 (API replay): stream replays persisted `thought` + `task` events and reaches `human_input` when waiting (`tests/test_chat_api.py::test_stream_replays_persisted_thoughts_then_returns_at_hitl`). Live in-process tail/cross-worker SSE still needs env verification.
   - [x] Scenario 4: HITL waiting state restored in chat state (`tests/test_acceptance_scenarios_api.py`; action-resume covered in `test_chat_api.py`).
   - [ ] Scenario 5: dashboard generation persists and is listable/openable.
   - [ ] Scenario 6: report generation persists, openable, PDF/export path works.
