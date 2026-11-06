@@ -14,15 +14,23 @@ from fastapi import (
     File,
     Form,
     Request,
+    Response,
     UploadFile,
+    status,
 )
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ...config.settings import Settings, get_settings
 from ...core.auth import CurrentUser, get_current_user
-from ...core.errors import AppError, ProjectNotFoundError, UploadValidationError
+from ...core.errors import (
+    AppError,
+    ConversationNotFoundError,
+    ProjectNotFoundError,
+    UploadValidationError,
+)
 from ...core.ownership import owner_id_for
 from ...db.models import AgentTask, AgentThought
 from ...db.repositories.agent_tasks import AgentTaskRepository
@@ -140,6 +148,37 @@ def list_sessions(
     ]
 
 
+@router.delete(
+    "/api/v1/projects/{project_id}/chat/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_session(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+) -> Response:
+    """Delete a conversation and its persisted chat history for the owner."""
+
+    owner_id = owner_id_for(user)
+    if ProjectRepository.get_for_owner(session, project_id, owner_id) is None:
+        raise ProjectNotFoundError()
+    conversation = ConversationRepository.get_for_owner(session, session_id, owner_id)
+    if conversation is None or conversation.project_id != project_id:
+        raise ConversationNotFoundError()
+    try:
+        ConversationRepository.delete(session, conversation)
+    except SQLAlchemyError:
+        session.rollback()
+        raise AppError(
+            503,
+            "CONVERSATION_DELETE_FAILED",
+            "The conversation could not be deleted.",
+            "Try again in a moment.",
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/api/v1/projects/{project_id}/chat/sessions/{session_id}/messages")
 async def send_message(
     project_id: UUID,
@@ -158,7 +197,7 @@ async def send_message(
     owner_id = owner_id_for(user)
     conversation = ConversationRepository.get_for_owner(db_session, session_id, owner_id)
     if conversation is None or conversation.project_id != project_id:
-        raise ProjectNotFoundError()
+        raise ConversationNotFoundError()
     text = " ".join(content.split())
     if not text and not files:
         raise AppError(
@@ -319,7 +358,7 @@ async def chat_action(
     owner_id = owner_id_for(user)
     conversation = ConversationRepository.get_for_owner(session, session_id, owner_id)
     if conversation is None or conversation.project_id != project_id:
-        raise ProjectNotFoundError()
+        raise ConversationNotFoundError()
     task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
     if task is None or task.status != "waiting_human":
         raise AppError(
@@ -356,7 +395,7 @@ def get_chat_state(
     owner_id = owner_id_for(user)
     conversation = ConversationRepository.get_for_owner(db_session, session_id, owner_id)
     if conversation is None or conversation.project_id != project_id:
-        raise ProjectNotFoundError()
+        raise ConversationNotFoundError()
 
     messages = MessageRepository.list_for_conversation(db_session, session_id)
     uploads = UploadRepository.list_for_conversation(db_session, session_id, owner_id)
@@ -403,7 +442,7 @@ async def stream_chat(
     owner_id = owner_id_for(user)
     conversation = ConversationRepository.get_for_owner(db_session, session_id, owner_id)
     if conversation is None or conversation.project_id != project_id:
-        raise ProjectNotFoundError()
+        raise ConversationNotFoundError()
 
     async def event_generator():
         queue = event_bus.subscribe(conversation.id)

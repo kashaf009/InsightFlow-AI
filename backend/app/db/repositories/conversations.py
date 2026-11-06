@@ -73,3 +73,8 @@ class ConversationRepository:
             session.commit()
             session.refresh(conversation)
         return conversation
+
+    @staticmethod
+    def delete(session: Session, conversation: Conversation) -> None:
+        session.delete(conversation)
+        session.commit()

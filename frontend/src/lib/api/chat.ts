@@ -172,6 +172,20 @@ export function sendChatAction(
   );
 }
 
+export function deleteConversation(
+  accessToken: string,
+  projectId: string,
+  sessionId: string,
+): Promise<void> {
+  return apiRequest<void>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
+      sessionId,
+    )}`,
+    accessToken,
+    { method: "DELETE" },
+  );
+}
+
 export async function streamChatEvents({
   accessToken,
   onEvent,
