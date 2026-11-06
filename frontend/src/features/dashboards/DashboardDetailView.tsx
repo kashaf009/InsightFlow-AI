@@ -5,6 +5,7 @@ import React from "react";
 
 import type { DashboardDetail } from "@/lib/api/dashboards";
 import { WorkspaceShell } from "@/features/workspace/WorkspaceShell";
+import type { RequestFailure } from "@/features/workspace/States";
 
 import {
   DashboardChartCard,
@@ -18,7 +19,19 @@ import {
   summarizeDashboard,
 } from "./dashboard-detail-model";
 
-export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
+export function DashboardDetailView({
+  actionError,
+  detail,
+  isRegenerating = false,
+  onDismissActionError,
+  onRegenerate,
+}: {
+  actionError?: RequestFailure | null;
+  detail: DashboardDetail;
+  isRegenerating?: boolean;
+  onDismissActionError?: () => void;
+  onRegenerate?: () => void;
+}) {
   const metadata = summarizeDashboard(detail);
   const dashboardsHref = "/dashboards";
   const chatHref = "/chat";
@@ -92,6 +105,19 @@ export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
                 </span>
                 Ask follow-up
               </Link>
+              {onRegenerate ? (
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium leading-5 text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={isRegenerating}
+                  onClick={onRegenerate}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="home-icon text-[17px]">
+                    refresh
+                  </span>
+                  {isRegenerating ? "Regenerating…" : "Regenerate"}
+                </button>
+              ) : null}
               <Link
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
                 href={chatHref}
@@ -104,6 +130,33 @@ export function DashboardDetailView({ detail }: { detail: DashboardDetail }) {
             </div>
           </div>
         </header>
+
+        {actionError ? (
+          <div
+            aria-live="assertive"
+            className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-[#ffdad6] bg-white px-4 py-3 text-[13px] text-[#932a22]"
+            role="alert"
+          >
+            <div>
+              <p className="font-medium">{actionError.message}</p>
+              {actionError.nextStep ? (
+                <p className="mt-1 text-[#414943]">{actionError.nextStep}</p>
+              ) : null}
+            </div>
+            {onDismissActionError ? (
+              <button
+                aria-label="Dismiss error"
+                className="rounded p-1 text-[#932a22] hover:bg-[#fdf0ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                onClick={onDismissActionError}
+                type="button"
+              >
+                <span aria-hidden="true" className="home-icon text-[18px]">
+                  close
+                </span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <section
           aria-label="Dashboard details"

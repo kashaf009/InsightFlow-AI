@@ -14,7 +14,11 @@ import {
   type RequestFailure,
 } from "@/features/workspace/States";
 import { WorkspaceShell } from "@/features/workspace/WorkspaceShell";
-import { getDashboard, type DashboardDetail } from "@/lib/api/dashboards";
+import {
+  getDashboard,
+  regenerateDashboard,
+  type DashboardDetail,
+} from "@/lib/api/dashboards";
 
 import { DashboardDetailView } from "./DashboardDetailView";
 
@@ -26,6 +30,8 @@ export function DashboardDetailRoute() {
   const [detail, setDetail] = useState<DashboardDetail | null>(null);
   const [failure, setFailure] = useState<RequestFailure | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [actionError, setActionError] = useState<RequestFailure | null>(null);
 
   const nextPath = `/dashboards/${encodeURIComponent(dashboardId ?? "")}`;
 
@@ -61,6 +67,24 @@ export function DashboardDetailRoute() {
     }
   }, [dashboardId, handleSessionExpired, session?.access_token]);
 
+  const handleRegenerate = useCallback(async () => {
+    if (!dashboardId || !session?.access_token || isRegenerating) return;
+    setIsRegenerating(true);
+    setActionError(null);
+    try {
+      const response = await regenerateDashboard(session.access_token, dashboardId);
+      setDetail(response);
+    } catch (error) {
+      if (isSessionError(error)) {
+        handleSessionExpired();
+      } else {
+        setActionError(toRequestFailure(error));
+      }
+    } finally {
+      setIsRegenerating(false);
+    }
+  }, [dashboardId, handleSessionExpired, isRegenerating, session?.access_token]);
+
   useEffect(() => {
     if (status === "signed-in" && session && dashboardId) {
       void loadDashboard();
@@ -82,7 +106,16 @@ export function DashboardDetailRoute() {
     return <ProtectedStatus message="Redirecting you to sign in…" />;
   }
 
-  if (detail) return <DashboardDetailView detail={detail} />;
+  if (detail)
+    return (
+      <DashboardDetailView
+        actionError={actionError}
+        detail={detail}
+        isRegenerating={isRegenerating}
+        onDismissActionError={() => setActionError(null)}
+        onRegenerate={() => void handleRegenerate()}
+      />
+    );
 
   return (
     <DashboardLoadingFrame>

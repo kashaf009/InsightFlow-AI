@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Chat send/workspace-open fix** — `frontend/src/lib/api/client.ts` now wraps `fetch` network failures as `ApiError` (`NETWORK_ERROR`, status 0) with an actionable `nextStep` (preserves `AbortError`); `frontend/src/features/workspace/ChatWorkspace.tsx` surfaces init errors, adds Retry, blocks Send/Attach/composer until workspace is ready (fixes “upload + analyse + Send does nothing” when workspace failed), hardens `handleSend` (no silent returns; conversation creation inside `try/catch`; error + input restore), and improves placeholder/copy. Frontend tests: **42 passed** (11 files, incl. new `client.test.ts`).
+- **Last completed in this session:** **Dashboard regenerate UI (plan 5.240)** — added `Regenerate` action on dashboard detail (calls `POST /api/v1/dashboards/{id}/regenerate` via `regenerateDashboard`), with loading/error state and detail refresh; `DashboardDetailView`/route wired + tests updated. Frontend: **44 passed** (11 files), gates clean. **Previously this session:** chat send/workspace-open fix (committed/pushed as `121ef13`).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
@@ -41,7 +41,7 @@
 | 2. Agent recovery | [x] Completed | Checkpoints, lease/claim, `recover_stale_tasks`, orchestrator tests; live smoke continuity. |
 | 3. Real-time updates | [~] Needs live re-verification | Persisted thoughts + SSE replay/tail; frontend streaming; no fake progress. UI send fixed — **re-verify end-to-end streaming**. Cross-worker live verification pending. |
 | 4. Human-in-the-loop | [x] Completed | Pending decision persisted/restored; actions resume; smoke passed. |
-| 5. Dashboard persistence | [x] Completed | Dashboard saved in Postgres; list/detail routes; smoke passed. **Regenerate dashboard** API/tests added (plan 5.240); UI action can follow. |
+| 5. Dashboard persistence | [~] Needs live re-verification | Dashboard saved in Postgres; list/detail routes; smoke passed. **Regenerate dashboard** (plan 5.240) complete (API + UI + tests); verify in running env. |
 | 6. Report persistence | [x] Completed | Saved, listed, reopened, PDF export, regenerate; smoke passed. |
 | 7. Long-term memory across conversations | [~] Partially complete | **Retrieval/storage mechanics verified by tests** (same owner/project, cross-conversation, owner-isolated). **Follow-up path now retrieves relevant long-term memories** and stores snippets in task state + assistant message (deterministic). Full conversational use of retrieved memory by an LLM/orchestrator response generation remains limited by the deterministic architecture. |
 
@@ -75,7 +75,7 @@
 ### 5. Dashboards
 - [x] Dedicated dashboards page; open saved dashboards.
 - [x] Persisted specs/configuration; linked to analysis/project context.
-- [x] Regenerate dashboard API + frontend API client + tests (plan 5.240); UI button pending.
+- [x] Regenerate dashboard (plan 5.240): owner-scoped API + frontend client + UI action on dashboard detail + tests.
 
 ### 6. Reports
 - [x] Dedicated reports page; open saved reports.
@@ -106,7 +106,8 @@
 | P2 (follow-up memory) | Follow-up path retrieves relevant long-term memory into task state/message (deterministic). | `test_chat_api.py`/memory suites green (per session) | [x] Committed (`cfc1a77`) |
 | P3 (chat UX/state) | Uploads shown in chat; refresh restore via localStorage + server state. | Frontend gates green (40 passed at time) | [x] Committed (`dd05bb5`) |
 | P4 (dashboard regenerate) | Dashboard regenerate API + tests + frontend client (UI pending). | `test_dashboards_api.py` → 10 passed | [x] Committed (`a446d3c`) |
-| P5 (chat fix, this session) | Fixed “workspace could not be opened” / silent send no-op: network `ApiError` wrapping, actionable errors + Retry, composer disabled until ready, hardened `handleSend`. **Re-verify in running env** (backend/CORS/auth). | Frontend: vitest 42 passed (11 files), tsc/eslint/prettier clean | [x] Committed locally (see git log); **not pushed** |
+| P5 (chat fix, this session) | Fixed “workspace could not be opened” / silent send no-op: network `ApiError` wrapping, actionable errors + Retry, composer disabled until ready, hardened `handleSend`. **Re-verify in running env** (backend/CORS/auth). | Frontend: vitest 42 passed (11 files), tsc/eslint/prettier clean | [x] Committed/pushed (`121ef13`, `d1449be`) |
+| P6 (dashboard regenerate UI) | Plan 5.240 complete at UI level: `Regenerate` on dashboard detail, loading/error/detail refresh. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed locally (see git log); **not pushed** |
 | P2.1 (Scenario 7 wiring) | Chat follow-up retrieves `memory.retrieve()` results, stores `relevant_memories` in task state, and includes deterministic note in assistant message. Fixed helper to accept dict memory snippets. | `test_chat_api.py` + memory suites → 34 passed | [~] Implemented/tested in working tree; needs commit with this PROGRESS.md cleanup |
 
 ---
