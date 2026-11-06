@@ -10,6 +10,7 @@ workers from running the same task.
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -55,6 +56,8 @@ from ..services.parquet import table_to_parquet
 from ..services.profile import profile_parquet
 from ..services.report_content import build_report_content
 from ..services.storage import StorageAdapter
+
+logger = logging.getLogger(__name__)
 
 PIPELINE_STAGES = ("ingest", "assess", "clean", "validate", "analyze", "summarize")
 ACTION_STAGES: dict[str, tuple[str, ...]] = {
@@ -112,7 +115,10 @@ def recover_stale_tasks(
             tasks = AgentTaskRepository.list_recoverable(session)
             task_ids = [task.id for task in tasks]
     except Exception:
+        logger.debug("stale task recovery skipped", exc_info=False)
         return 0
+    if task_ids:
+        logger.info("recovering stale agent tasks count=%s", len(task_ids))
     for task_id in task_ids:
         start_task(task_id, settings, raw_storage, cleaned_storage)
     return len(task_ids)
@@ -962,6 +968,11 @@ def _enter_human_loop(
         },
     )
     event_bus.publish(conversation.id, {"type": "done", "task_id": str(task.id)})
+    logger.info(
+        "agent task waiting_human task_id=%s conversation_id=%s",
+        task.id,
+        conversation.id,
+    )
 
 
 def _complete_action(
@@ -985,6 +996,12 @@ def _complete_action(
         "action_errors": state.get("action_errors") or {},
     }
     AgentTaskRepository.complete(session, task, result, state_json={**state, "action": None})
+    logger.info(
+        "agent task action complete task_id=%s conversation_id=%s action=%s",
+        task.id,
+        conversation.id,
+        action,
+    )
     _update_conversation_metadata(
         conversation,
         {
@@ -1109,6 +1126,12 @@ def _fail_task(
     error = {"code": code, "message": message, "next_step": next_step}
     if detail:
         error["detail"] = detail[:300]
+    logger.warning(
+        "agent task failed task_id=%s conversation_id=%s code=%s",
+        task.id,
+        conversation.id,
+        code,
+    )
     AgentTaskRepository.fail(session, task, error, state_json=state)
     _emit(session, task, "observation", f"I couldn't complete the request. {message}")
     _append_message(
