@@ -13,7 +13,7 @@ import pytest
 from app.api.endpoints import chat as chat_module
 from app.config.settings import Settings, get_settings
 from app.db.base import Base
-from app.db.models import Conversation, Dataset, Project
+from app.db.models import AnalysisResult, Conversation, Dataset, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.db.repositories.reports import ReportRepository
 from app.db.session import get_db_session
@@ -190,6 +190,168 @@ def test_scenario4_hitl_state_is_restored_in_chat_state(
     assert "both" in payload["actions"]
     assert payload["active_task"]["id"] == str(task.id)
     assert payload["active_task"]["status"] == "waiting_human"
+
+
+def test_scenario5_dashboard_persists_and_is_listable_and_openable(
+    acceptance_client: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    """Persisted dashboard is listable/openable (refresh-safe persisted spec)."""
+
+    client, session, _started = acceptance_client
+    dataset_id = UUID("d5d5d5d5-d5d5-4d5d-8d5d-d5d5d5d5d5d5")
+    result_id = UUID("f5f5f5f5-f5f5-4f5f-8f5f-f5f5f5f5f5f5")
+    session.add(
+        Dataset(
+            id=dataset_id,
+            project_id=PROJECT_A,
+            name="Sales data",
+            source_filename="sales.csv",
+            original_storage_path="private/raw/dashboard-acceptance.csv",
+        )
+    )
+    session.add(
+        AnalysisResult(
+            id=result_id,
+            dataset_id=dataset_id,
+            result_type="metrics_query",
+            payload_json={
+                "result_id": str(result_id),
+                "dataset_id": str(dataset_id),
+                "dataset_version_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                "dataset_version": 1,
+                "version_kind": "raw",
+                "row_count": 12,
+                "metric_version": "1.0",
+                "computed_at": None,
+                "anchor_date": "2026-03-31",
+                "date_range": {
+                    "kind": "full",
+                    "start": "2026-01-01",
+                    "end": "2026-03-31",
+                    "unit": None,
+                    "count": None,
+                    "offset": None,
+                },
+                "filters": [],
+                "returns_policy": "net",
+                "metrics": [
+                    {
+                        "metric": "revenue",
+                        "value": 865.5,
+                        "unit": "currency",
+                        "available": True,
+                        "reason_code": None,
+                        "reason": None,
+                    }
+                ],
+                "groups": [
+                    {
+                        "metric": "revenue",
+                        "dimension": "category",
+                        "items": [
+                            {"value": "Home", "metric_value": 600.0},
+                            {"value": "Garden", "metric_value": 265.5},
+                        ],
+                        "other_group_count": 0,
+                    }
+                ],
+                "series": [
+                    {
+                        "metric": "revenue",
+                        "granularity": "month",
+                        "buckets": [
+                            {"start": "2026-01-01", "end": "2026-01-31", "value": 400.0},
+                            {"start": "2026-02-01", "end": "2026-02-28", "value": 465.5},
+                        ],
+                    }
+                ],
+                "comparison": {
+                    "period_a": {
+                        "kind": "absolute",
+                        "start": "2026-01-01",
+                        "end": "2026-01-31",
+                        "unit": None,
+                        "count": None,
+                        "offset": None,
+                    },
+                    "period_b": {
+                        "kind": "absolute",
+                        "start": "2026-02-01",
+                        "end": "2026-02-28",
+                        "unit": None,
+                        "count": None,
+                        "offset": None,
+                    },
+                    "metrics": [
+                        {
+                            "metric": "revenue",
+                            "unit": "currency",
+                            "period_a": 400.0,
+                            "period_b": 465.5,
+                            "delta": 65.5,
+                            "change_percent": 16.375,
+                            "change_reason": None,
+                        }
+                    ],
+                    "contribution": None,
+                },
+                "assumptions": ["Returns are net-included."],
+                "warnings": [],
+                "missing_fields": [],
+            },
+        )
+    )
+    session.commit()
+
+    create = client.post(
+        f"/api/v1/projects/{PROJECT_A}/dashboards",
+        json={
+            "title": "Executive revenue",
+            "dataset_id": str(dataset_id),
+            "spec": {
+                "spec_version": 1,
+                "widgets": [
+                    {
+                        "id": "revenue-kpi",
+                        "type": "kpi",
+                        "title": "Revenue",
+                        "result_id": str(result_id),
+                        "metric": "revenue",
+                    }
+                ],
+            },
+        },
+        headers=auth_header(),
+    )
+    assert create.status_code in (200, 201), create.text
+    dashboard = create.json()
+    dashboard_id = dashboard["id"]
+
+    listing = client.get(
+        f"/api/v1/projects/{PROJECT_A}/dashboards",
+        headers=auth_header(),
+    )
+    assert listing.status_code == 200
+    listed = listing.json()
+    items = listed.get("items", listed.get("dashboards", []))
+    assert any(item["id"] == dashboard_id for item in items)
+
+    detail = client.get(f"/api/v1/dashboards/{dashboard_id}", headers=auth_header())
+    assert detail.status_code == 200, detail.text
+    payload = detail.json()
+    assert payload["id"] == dashboard_id
+    assert payload.get("title") == "Executive revenue"
+    assert payload.get("spec") or payload.get("widgets") is not None
+
+    reopened = client.get(f"/api/v1/dashboards/{dashboard_id}", headers=auth_header())
+    assert reopened.status_code == 200
+    assert reopened.json()["id"] == dashboard_id
+
+    foreign = client.get(
+        f"/api/v1/dashboards/{dashboard_id}",
+        headers=auth_header(UUID("22222222-2222-4222-8222-222222222222")),
+    )
+    assert foreign.status_code in (403, 404)
 
 
 def test_scenario6_report_persists_is_openable_and_exports_pdf(
