@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Scenario 6 acceptance coverage** — added `test_scenario6_report_persists_is_openable_and_exports_pdf` to `backend/tests/test_acceptance_scenarios_api.py` (persisted report listable/openable, PDF export 200 + `%PDF`, owner isolation). `tests/test_acceptance_scenarios_api.py` **3 passed** (ruff clean). **Previously:** instant chat switching with local+`localStorage` cache (`f514810`), full suite recorded (442 backend / 44 frontend), live checklist (`17d0d5b`).
+- **Last completed in this session:** **Scenario 5 acceptance coverage** — added `test_scenario5_dashboard_persists_and_is_listable_and_openable` to `backend/tests/test_acceptance_scenarios_api.py` (API-created dashboard with valid spec+metrics result is listable, openable/reopenable, owner-isolated). `tests/test_acceptance_scenarios_api.py` **4 passed** (ruff clean). **Previously:** Scenario 6 acceptance (`06960d2`), instant chat switching cache (`f514810`), full suite recorded (442 backend / 44 frontend).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
