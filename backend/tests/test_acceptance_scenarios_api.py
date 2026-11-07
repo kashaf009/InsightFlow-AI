@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from time import time
 from typing import Any
 from uuid import UUID
@@ -12,10 +13,12 @@ import pytest
 from app.api.endpoints import chat as chat_module
 from app.config.settings import Settings, get_settings
 from app.db.base import Base
-from app.db.models import Conversation, Project
+from app.db.models import Conversation, Dataset, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
+from app.db.repositories.reports import ReportRepository
 from app.db.session import get_db_session
 from app.main import create_app
+from app.services.report_content import build_report_content
 from app.services.storage import get_cleaned_storage, get_storage
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -187,3 +190,98 @@ def test_scenario4_hitl_state_is_restored_in_chat_state(
     assert "both" in payload["actions"]
     assert payload["active_task"]["id"] == str(task.id)
     assert payload["active_task"]["status"] == "waiting_human"
+
+
+def test_scenario6_report_persists_is_openable_and_exports_pdf(
+    acceptance_client: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    """Persisted report is listable/openable and PDF export path works (owner-scoped)."""
+
+    client, session, _started = acceptance_client
+    dataset_id = UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    session.add(
+        Dataset(
+            id=dataset_id,
+            project_id=PROJECT_A,
+            name="Sales data",
+            source_filename="sales.csv",
+            original_storage_path="private/raw/acceptance.csv",
+        )
+    )
+    session.commit()
+
+    content = build_report_content(
+        project_id=PROJECT_A,
+        dataset_id=dataset_id,
+        dataset_name="Sales data",
+        conversation_id=CONVERSATION_A,
+        analysis_run_id=None,
+        dashboard_id=None,
+        analysis_summary={
+            "kind": "tabular",
+            "row_count": 120,
+            "column_count": 3,
+            "observations": ["Revenue was $865.50 across the period."],
+            "kpis": [
+                {
+                    "metric": "revenue",
+                    "label": "Revenue",
+                    "value": 865.5,
+                    "unit": "currency",
+                    "available": True,
+                    "reason": None,
+                }
+            ],
+        },
+        profile={
+            "row_count": 120,
+            "column_count": 3,
+            "missing_value_count": 0,
+            "missing_value_percent": 0.0,
+            "duplicate_row_count": 0,
+            "columns": [],
+            "anomalies": [],
+        },
+        cleaning={"applied": False, "reasons": []},
+        dashboard_spec=None,
+        widget_views=None,
+        generated_at=datetime.now(UTC),
+    )
+    report = ReportRepository.create(
+        session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        dataset_id=dataset_id,
+        conversation_id=CONVERSATION_A,
+        analysis_run_id=None,
+        dashboard_id=None,
+        title="Sales data analysis report",
+        content_json=content.model_dump(mode="json"),
+    )
+
+    listing = client.get(
+        f"/api/v1/projects/{PROJECT_A}/reports",
+        headers=auth_header(),
+    )
+    assert listing.status_code == 200
+    listed = listing.json()
+    items = listed.get("items", listed.get("reports", []))
+    assert any(item["id"] == str(report.id) for item in items)
+
+    detail = client.get(f"/api/v1/reports/{report.id}", headers=auth_header())
+    assert detail.status_code == 200
+    payload = detail.json()
+    assert payload["id"] == str(report.id)
+    assert payload.get("title") or payload.get("content")
+
+    pdf = client.get(f"/api/v1/reports/{report.id}/pdf", headers=auth_header())
+    assert pdf.status_code == 200
+    assert pdf.headers["content-type"].startswith("application/pdf")
+    assert pdf.content.startswith(b"%PDF")
+
+    # Owner isolation: another user cannot export/open.
+    foreign = client.get(
+        f"/api/v1/reports/{report.id}/pdf",
+        headers=auth_header(UUID("22222222-2222-4222-8222-222222222222")),
+    )
+    assert foreign.status_code in (403, 404)
