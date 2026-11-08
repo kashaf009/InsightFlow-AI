@@ -61,6 +61,9 @@ from ...services.storage import StorageAdapter, get_cleaned_storage, get_storage
 router = APIRouter(tags=["chat"])
 
 _ACTIONS = ["dashboard", "report", "both", "follow_up"]
+# The activity panel renders only recent thoughts; bounding the replay keeps
+# long conversations from returning megabytes of stale activity rows.
+_THOUGHT_REPLAY_LIMIT = 200
 
 
 def _conversation_response(conversation) -> ConversationResponse:
@@ -400,7 +403,11 @@ def get_chat_state(
     messages = MessageRepository.list_for_conversation(db_session, session_id)
     uploads = UploadRepository.list_for_conversation(db_session, session_id, owner_id)
     active_task = AgentTaskRepository.get_active_for_conversation(db_session, session_id)
-    thoughts = AgentThoughtRepository.list_for_conversation(db_session, session_id)
+    thoughts = AgentThoughtRepository.list_for_conversation(
+        db_session,
+        session_id,
+        limit=_THOUGHT_REPLAY_LIMIT,
+    )
     waiting = active_task is not None and active_task.status == "waiting_human"
     human_prompt = None
     if waiting and isinstance(active_task.state_json, dict):
@@ -448,12 +455,10 @@ async def stream_chat(
         queue = event_bus.subscribe(conversation.id)
         last_seen = datetime.min.replace(tzinfo=UTC)
         try:
-            thoughts = list(
-                db_session.scalars(
-                    select(AgentThought)
-                    .where(AgentThought.conversation_id == conversation.id)
-                    .order_by(AgentThought.created_at, AgentThought.id)
-                )
+            thoughts = AgentThoughtRepository.list_for_conversation(
+                db_session,
+                conversation.id,
+                limit=_THOUGHT_REPLAY_LIMIT,
             )
             for thought in thoughts:
                 yield _sse(
