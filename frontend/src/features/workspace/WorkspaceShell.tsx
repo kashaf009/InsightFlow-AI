@@ -34,7 +34,7 @@ export function WorkspaceShell({
 
   return (
     <div className="workspace-shell min-h-screen bg-[#faf9f3] font-sans text-[#1b1c19]">
-      <header className="sticky top-0 z-30 flex h-[70px] items-center justify-between border-b border-[#e3e3dd] bg-[#faf9f3]/95 px-5 backdrop-blur md:pl-24 lg:pl-72 lg:pr-8">
+      <header className="sticky top-0 z-30 flex h-[70px] items-center justify-between border-b border-[#e3e3dd] bg-[#faf9f3]/95 px-5 backdrop-blur lg:pr-8">
         <div className="flex min-w-0 items-center gap-3">
           <button
             aria-expanded={isMobileNavigationOpen}
@@ -125,6 +125,19 @@ function WorkspaceNavigation({
 }) {
   return (
     <nav aria-label="Workspace navigation" className="flex flex-col gap-1 p-3 lg:p-5">
+      <Link
+        className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] text-[#414943] transition-colors hover:bg-[#e9e8e2] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 lg:px-2.5 ${
+          mobile ? "justify-start" : "justify-center lg:justify-start"
+        }`}
+        href="/"
+        onClick={onNavigate}
+      >
+        <span aria-hidden="true" className="home-icon shrink-0 text-[19px]">
+          arrow_back
+        </span>
+        <span className={mobile ? "inline" : "hidden lg:inline"}>Back to home</span>
+      </Link>
+      <span aria-hidden="true" className="my-2 h-px bg-[#e3e3dd]" />
       <p className="mb-3 hidden px-2 text-[13px] font-medium uppercase tracking-[0.12em] text-[#717973] lg:block">
         Workspace
       </p>
