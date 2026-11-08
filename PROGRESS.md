@@ -1,7 +1,7 @@
 # Progress — InsightFlow AI (aligned to `docs/new_plan.md`)
 
 > Single progress record for the **AI Agent Platform refactoring: persistence, memory & unified chat** plan (`docs/new_plan.md`).  
-> Updated: 2026-11-06 (branch `feature/dev`).  
+> Updated: 2026-11-07 (branch `feature/dev`).  
 > Companion details: `new_workflow.md`. Baseline gates: backend **433 passed** (pre-P2.1 baseline), frontend **40 passed**.
 
 ## Status key
@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Scenario 5 acceptance coverage** — added `test_scenario5_dashboard_persists_and_is_listable_and_openable` to `backend/tests/test_acceptance_scenarios_api.py` (API-created dashboard with valid spec+metrics result is listable, openable/reopenable, owner-isolated). `tests/test_acceptance_scenarios_api.py` **4 passed** (ruff clean). **Previously:** Scenario 6 acceptance (`06960d2`), instant chat switching cache (`f514810`), full suite recorded (442 backend / 44 frontend).
+- **Last completed in this session:** **Targeted performance pass** — long-conversation probe (3,000 messages + 3,000 thoughts) measured 5 SELECTs / 2.26 MB / ~127 ms per state load; no ORM N+1 (models have no relationships). Bounded activity replay to the newest 200 thoughts for both `get_chat_state` and SSE replay → 1.47 MB / ~78 ms, same query count, newest-thought ordering preserved (`test_state_and_replay_bound_thoughts_for_long_conversations`). Added `supabase/migrations/0006_query_indexes.sql` for session/dashboard/report/upload list filters+sort and active-task lookup. **Previously:** Scenario 5/6 acceptance coverage, instant chat switching cache (`f514810`), full suite recorded (442 backend / 44 frontend).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
@@ -23,13 +23,13 @@
 | Plan phase | Scope (summary) | Status | Notes |
 |---|---|---|---|
 | Phase 1 | Existing architecture audit | [x] Completed | Audit performed; decisions locked (deterministic checkpointed pipeline, delete legacy pages, auto workspace, chat primary, SSE via fetch + replay). |
-| Phase 2 | Database and persistence | [x] Completed | Migrations `0001–0005`; conversations/messages/uploads/executions/tasks/events/analysis/dashboards/reports/memories persisted; checkpoints + recovery. |
+| Phase 2 | Database and persistence | [x] Completed | Migrations `0001–0006`; conversations/messages/uploads/executions/tasks/events/analysis/dashboards/reports/memories persisted; checkpoints + recovery; list-path indexes. |
 | Phase 3 | Agent workflow refactoring | [x] Completed | Centralized orchestrator, ingest/assess/clean/validate/analyze, HITL actions, persisted tracking, stale-task recovery, live smoke fixed real bugs. |
 | Phase 4 | Unified chat interface | [~] Mostly complete | `/chat` primary; legacy UI removed; multi-file upload; SSE streaming + replay; conversation restoration/state endpoints; upload visibility + refresh restore. **This session:** fixed workspace-open/network error surfacing and silent send-no-op when workspace not ready (Retry, disabled composer until ready). **Remaining:** live authenticated/browser re-verification in a running env (backend/CORS/auth), full session-history UX polish, cross-worker SSE live check. |
 | Phase 5 | Memory architecture | [~] Mostly complete | Short-term context/summary; long-term Postgres memory CRUD/score/expire; pgvector embeddings + retrieval implemented and tested; **live pgvector/real-LLM-context wiring beyond deterministic follow-up still limited**. |
 | Phase 6 | Human-in-the-loop | [x] Completed | Analysis summary → dashboard/report/both/follow-up; pending decision persisted; actions resume checkpointed task; smoke verified. |
 | Phase 7 | Dashboards and reports | [x] Completed | Persisted dashboards/reports, list/detail routes, regenerate report, PDF export, `both` action; dashboard values from persisted analysis. |
-| Phase 8 | Testing and optimization | [~] In progress | **Full backend suite green:** 442 passed, 1 warning (~598s). **Frontend gates green (2026-11-06 recheck):** prettier/tsc/eslint clean, vitest 44 passed (11 files). Scenario/acceptance tests added (1/2/3 replay/4), orchestrator logging+durations, live verification checklist (`docs/LIVE_VERIFICATION_CHECKLIST.md`). Remaining: live authenticated browser UX (Scenarios 1/3/4/5/regenerate/delete), multi-worker SSE/reconnect, live Postgres+pgvector, targeted perf/metrics export. |
+| Phase 8 | Testing and optimization | [~] In progress | **Full backend suite green:** 442 passed at last recorded run; re-run after acceptance/perf changes in progress. **Frontend gates green (2026-11-06 recheck):** prettier/tsc/eslint clean, vitest 44 passed (11 files). Scenario/acceptance tests added (1/2/3 replay/4/5/6), orchestrator logging+durations, targeted perf pass (bounded thought replay + indexes `0006`), live verification checklist (`docs/LIVE_VERIFICATION_CHECKLIST.md`). Remaining: live authenticated browser UX (Scenarios 1/3/4/5/regenerate/delete), multi-worker SSE/reconnect, live Postgres+pgvector, deduplicated operational metrics export. |
 
 ---
 

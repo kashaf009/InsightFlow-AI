@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from time import time
 from typing import Any
 from uuid import UUID, uuid4
@@ -13,7 +14,7 @@ import pytest
 from app.api.endpoints import chat as chat_module
 from app.config.settings import Settings, get_settings
 from app.db.base import Base
-from app.db.models import AgentTask, Conversation, Dataset, DatasetVersion, Project
+from app.db.models import AgentTask, AgentThought, Conversation, Dataset, DatasetVersion, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.db.repositories.agent_thoughts import AgentThoughtRepository
 from app.db.repositories.uploads import UploadRepository
@@ -251,6 +252,56 @@ def test_state_reports_a_pending_human_decision(
     assert body["actions"] == ["dashboard", "report", "both", "follow_up"]
     assert body["active_task"]["status"] == "waiting_human"
     assert body["thoughts"][0]["content"] == "Analysis complete."
+
+
+def test_state_and_replay_bound_thoughts_for_long_conversations(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    """A long activity history returns only the newest page, still oldest-first."""
+
+    client, session, _started, _storage = chat_client
+    task = AgentTaskRepository.create(
+        session,
+        CONVERSATION_A,
+        PROJECT_A,
+        USER_A,
+        "upload_process",
+        state_json={},
+    )
+    base = datetime.now(UTC) - timedelta(hours=1)
+    session.add_all(
+        [
+            AgentThought(
+                id=uuid4(),
+                task_id=task.id,
+                conversation_id=CONVERSATION_A,
+                thought_type="thought",
+                content=f"thought {index}",
+                metadata_json={},
+                created_at=base + timedelta(seconds=index),
+            )
+            for index in range(250)
+        ]
+    )
+    session.commit()
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/state",
+        headers=auth_header(),
+    )
+    assert response.status_code == 200
+    contents = [thought["content"] for thought in response.json()["thoughts"]]
+    assert len(contents) == 200
+    assert contents[0] == "thought 50"
+    assert contents[-1] == "thought 249"
+
+    stream = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/stream",
+        headers=auth_header(),
+    )
+    assert stream.status_code == 200
+    assert "thought 249" in stream.text
+    assert "thought 0\n" not in stream.text
 
 
 def test_action_requires_a_pending_decision(

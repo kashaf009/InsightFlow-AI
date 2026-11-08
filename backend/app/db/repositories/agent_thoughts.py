@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from ..models import AgentThought
@@ -33,13 +33,37 @@ class AgentThoughtRepository:
         return thought
 
     @staticmethod
-    def list_for_conversation(session: Session, conversation_id: UUID) -> list[AgentThought]:
+    def list_for_conversation(
+        session: Session,
+        conversation_id: UUID,
+        *,
+        limit: int | None = None,
+    ) -> list[AgentThought]:
+        """Return thoughts oldest-first; ``limit`` keeps only the newest rows.
+
+        Long conversations can accumulate thousands of activity rows, so callers
+        that only render recent activity should pass a bound. The limited query
+        reads newest-first (hitting the conversation/time index) and then reverses
+        the page so the result stays chronological.
+        """
+
+        if limit is None:
+            statement = (
+                select(AgentThought)
+                .where(AgentThought.conversation_id == conversation_id)
+                .order_by(AgentThought.created_at, AgentThought.id)
+            )
+            return list(session.scalars(statement))
+
         statement = (
             select(AgentThought)
             .where(AgentThought.conversation_id == conversation_id)
-            .order_by(AgentThought.created_at)
+            .order_by(desc(AgentThought.created_at), desc(AgentThought.id))
+            .limit(limit)
         )
-        return list(session.scalars(statement))
+        thoughts = list(session.scalars(statement))
+        thoughts.reverse()
+        return thoughts
 
     @staticmethod
     def list_for_task(session: Session, task_id: UUID) -> list[AgentThought]:
