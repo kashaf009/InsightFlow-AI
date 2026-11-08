@@ -179,7 +179,7 @@
 ### 8.3 Hardening & cleanup
 - [x] Rate limiting enabled by default; disabled under pytest.
 - [x] Legacy API client/test cleanup completed; active dashboard/metrics clients retained.
-- [ ] Performance pass (query/index review, N+1 checks, large-file/long-conversation behavior) — targeted, evidence-based.
+- [x] Performance pass (targeted): long-conversation probe measured **5 SELECTs / 2.26 MB / ~127 ms** for a state load with 3,000 messages + 3,000 thoughts. Bounded activity replay to the newest 200 thoughts (state + SSE replay) → **1.47 MB / ~78 ms**, same query count; no ORM relationship/N+1 hotspots found. Added migration `0006_query_indexes.sql` covering session/dashboard/report/upload list filters + sort, and active-task lookup.
 - [~] Observability: structured logging for agent task/stage start, completion, HITL, degraded actions, and failures (operational IDs/codes only; no content/PII/secrets) + per-stage `duration_ms`. Dedicated metrics/export still pending.
 
 ---
