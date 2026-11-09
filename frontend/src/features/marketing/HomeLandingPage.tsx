@@ -23,28 +23,99 @@ export function HomeLandingPage() {
       <HomeHeader isSignedIn={isSignedIn} startHref={startHref} />
 
       <main className="home-main">
-        <section className="home-hero" id="platform">
+        <section className="home-hero home-brief" id="platform">
           <p className="home-eyebrow">
             <span aria-hidden="true" className="home-status-dot" />
             Conversational data intelligence
           </p>
-          <h1 className="home-display">Ask your data anything.</h1>
+          <h1 className="home-display">Two agents. One source of truth.</h1>
           <p className="home-hero-copy">
-            Upload a spreadsheet, document, or export. One agent cleans it, validates it,
-            analyzes it, and turns the result into dashboards and reports you can trust.
+            Data Analysis turns raw files into cleaned, validated dashboards and reports.
+            Blog Generation writes from that same verified evidence.
           </p>
-          <div className="home-hero-actions">
-            <Link className="home-primary-button" href={startHref}>
-              {isSignedIn ? "Start" : "Get started"}
+          <ul className="home-brief-points">
+            <li>
+              <span aria-hidden="true" className="home-icon">
+                check_circle
+              </span>
+              Clean, validated data
+            </li>
+            <li>
+              <span aria-hidden="true" className="home-icon">
+                check_circle
+              </span>
+              Dashboards &amp; reports
+            </li>
+            <li>
+              <span aria-hidden="true" className="home-icon">
+                check_circle
+              </span>
+              Evidence-grounded writing
+            </li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="agents-title" className="home-agents" id="agents">
+          <div className="home-agents-header">
+            <p className="home-agents-eyebrow">Agents</p>
+            <h2 className="home-agents-title home-display" id="agents-title">
+              Pick an agent to get started
+            </h2>
+            <p className="home-agents-copy">
+              Every agent runs on the same evidence-first pipeline: your data is cleaned,
+              validated, and analyzed before anything is written.
+            </p>
+          </div>
+
+          <div className="home-agent-grid">
+            <Link
+              className="home-agent-card home-focus"
+              href={startHref}
+              aria-label="Open the Data Analysis workspace"
+            >
+              <span aria-hidden="true" className="home-agent-icon">
+                <span className="home-icon">query_stats</span>
+              </span>
+              <span className="home-agent-body">
+                <span className="home-agent-heading">
+                  <span className="home-agent-title">Data Analysis</span>
+                  <span className="home-agent-status home-agent-status--ready">
+                    Available
+                  </span>
+                </span>
+                <span className="home-agent-description">
+                  Upload a spreadsheet, document, or export. Get cleaned data, verified
+                  KPIs, dashboards, and reports.
+                </span>
+                <span className="home-agent-cta">
+                  Open workspace
+                  <span aria-hidden="true" className="home-icon">
+                    arrow_forward
+                  </span>
+                </span>
+              </span>
             </Link>
-            {isSignedIn ? null : (
-              <Link
-                className="home-sign-in-link home-hero-link"
-                href="/login?next=%2Fchat"
-              >
-                Sign in
-              </Link>
-            )}
+
+            <article className="home-agent-card home-agent-card--soon">
+              <span aria-hidden="true" className="home-agent-icon">
+                <span className="home-icon">edit_note</span>
+              </span>
+              <span className="home-agent-body">
+                <span className="home-agent-heading">
+                  <span className="home-agent-title">Blog Generation</span>
+                  <span className="home-agent-status home-agent-status--soon">
+                    Coming soon
+                  </span>
+                </span>
+                <span className="home-agent-description">
+                  Turn verified analysis into long-form articles and posts, grounded in
+                  the same evidence as your dashboards.
+                </span>
+                <span className="home-agent-cta home-agent-cta--muted">
+                  In development
+                </span>
+              </span>
+            </article>
           </div>
         </section>
 
@@ -170,6 +241,9 @@ function HomeHeader({
           <a aria-current="page" className="home-nav-link" href="#platform">
             Platform
           </a>
+          <a className="home-nav-link" href="#agents">
+            Agents
+          </a>
           <a className="home-nav-link" href="#benefits">
             Methodology
           </a>
@@ -179,19 +253,10 @@ function HomeHeader({
         </nav>
 
         <div className="home-header-actions">
-          {isSignedIn ? (
-            <Link className="home-primary-button" href={startHref}>
-              Start
+          {isSignedIn ? null : (
+            <Link className="home-sign-in-link" href="/login?next=%2Fchat">
+              Sign in
             </Link>
-          ) : (
-            <>
-              <Link className="home-sign-in-link" href="/login?next=%2Fchat">
-                Sign in
-              </Link>
-              <Link className="home-primary-button" href={startHref}>
-                Get started
-              </Link>
-            </>
           )}
           <Link aria-label="Open workspace" className="home-user-mark" href={startHref}>
             <span className="home-icon">person</span>
