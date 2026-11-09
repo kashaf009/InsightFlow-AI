@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 
 import { useAuth } from "@/features/auth/AuthProvider";
 
@@ -20,7 +21,7 @@ export function HomeLandingPage() {
 
   return (
     <div className="home-page">
-      <HomeHeader isSignedIn={isSignedIn} startHref={startHref} />
+      <HomeHeader isSignedIn={isSignedIn} />
 
       <main className="home-main">
         <section className="home-hero home-brief" id="platform">
@@ -223,13 +224,36 @@ export function HomeLandingPage() {
   );
 }
 
-function HomeHeader({
-  isSignedIn,
-  startHref,
-}: {
-  isSignedIn: boolean;
-  startHref: string;
-}) {
+function HomeHeader({ isSignedIn }: { isSignedIn: boolean }) {
+  const { session, signOut } = useAuth();
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isProfileOpen) return;
+
+    function handlePointerDown(event: MouseEvent) {
+      if (!profileRef.current?.contains(event.target as Node)) {
+        setIsProfileOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsProfileOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isProfileOpen]);
+
+  const displayName = getDisplayName(session);
+  const email = session?.user.email ?? "";
+
   return (
     <header className="home-header">
       <div className="home-header-inner">
@@ -258,13 +282,72 @@ function HomeHeader({
               Sign in
             </Link>
           )}
-          <Link aria-label="Open workspace" className="home-user-mark" href={startHref}>
-            <span className="home-icon">person</span>
-          </Link>
+          <div className="home-profile" ref={profileRef}>
+            <button
+              aria-expanded={isProfileOpen}
+              aria-label={isSignedIn ? "Open account menu" : "Account menu"}
+              className="home-user-mark home-profile-button"
+              onClick={() => setIsProfileOpen((current) => !current)}
+              type="button"
+            >
+              <span aria-hidden="true" className="home-icon">
+                person
+              </span>
+            </button>
+
+            {isProfileOpen ? (
+              <div className="home-profile-menu">
+                {isSignedIn && session ? (
+                  <>
+                    <div className="home-profile-identity">
+                      <span className="home-profile-name">{displayName}</span>
+                      <span className="home-profile-email">{email}</span>
+                    </div>
+                    <button
+                      className="home-profile-action"
+                      onClick={() => {
+                        setIsProfileOpen(false);
+                        void signOut();
+                      }}
+                      type="button"
+                    >
+                      <span aria-hidden="true" className="home-icon">
+                        logout
+                      </span>
+                      Sign out
+                    </button>
+                  </>
+                ) : (
+                  <Link className="home-profile-action" href="/login?next=%2Fchat">
+                    <span aria-hidden="true" className="home-icon">
+                      login
+                    </span>
+                    Sign in
+                  </Link>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
     </header>
   );
+}
+
+function getDisplayName(session: Session | null): string {
+  const metadata = session?.user.user_metadata as Record<string, unknown> | undefined;
+  const candidate = metadata?.full_name ?? metadata?.name ?? metadata?.display_name;
+  if (typeof candidate === "string" && candidate.trim()) {
+    return candidate.trim();
+  }
+
+  const localPart = session?.user.email?.split("@")[0] ?? "";
+  const words = localPart.split(/[._-]+/).filter(Boolean);
+  if (words.length === 0) {
+    return "Your account";
+  }
+
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
 function Kpi({
