@@ -133,6 +133,97 @@ body {
   color: #ffffff;
 }
 
+.home-profile {
+  position: relative;
+}
+
+.home-profile-button {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 180ms ease;
+}
+
+.home-profile-button:hover,
+.home-profile-button:focus-visible {
+  background: var(--home-primary-container);
+}
+
+.home-profile-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  width: 260px;
+  flex-direction: column;
+  border: 1px solid var(--home-divider);
+  border-radius: 12px;
+  background: var(--home-surface);
+  padding: 8px;
+  box-shadow: 0 16px 40px rgba(20, 32, 25, 0.14);
+}
+
+.home-profile-identity {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--home-divider);
+  padding: 10px 12px 12px;
+}
+
+.home-profile-name {
+  overflow: hidden;
+  color: var(--home-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-profile-email {
+  overflow: hidden;
+  color: var(--home-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-profile-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 10px 12px;
+  color: var(--home-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.home-profile-action:hover,
+.home-profile-action:focus-visible {
+  background: var(--home-container);
+  color: var(--home-ink);
+}
+
+.home-profile-action .home-icon {
+  font-size: 18px;
+}
+
 .home-icon {
   font-family: "Material Symbols Outlined";
   font-size: 18px;
