@@ -236,10 +236,7 @@ export function Chart3D() {
       const sinceEnter = enterAt < 0 ? 0 : Math.max(0, elapsed - enterAt);
 
       bars.forEach((bar, index) => {
-        const progress = Math.min(
-          1,
-          Math.max(0, (sinceEnter - index * 0.13) / 0.95),
-        );
+        const progress = Math.min(1, Math.max(0, (sinceEnter - index * 0.13) / 0.95));
         const eased = progress <= 0 ? 0 : easeOutBack(progress);
         bar.mesh.scale.y = Math.max(0.001, eased);
         bar.labelMaterial.opacity = Math.min(1, progress * 1.6);
@@ -253,8 +250,7 @@ export function Chart3D() {
       const array = attribute.array as Float32Array;
       for (let index = 0; index < particleCount; index += 1) {
         array[index * 3 + 1] += 0.004;
-        array[index * 3] +=
-          Math.sin(elapsed * 0.4 + particlePhases[index]) * 0.0009;
+        array[index * 3] += Math.sin(elapsed * 0.4 + particlePhases[index]) * 0.0009;
         if (array[index * 3 + 1] > 5.4) {
           array[index * 3 + 1] = 0;
         }
@@ -399,9 +395,7 @@ export function Chart3D() {
           object instanceof THREE.Points
         ) {
           object.geometry.dispose();
-          const material = object.material as
-            | THREE.Material
-            | THREE.Material[];
+          const material = object.material as THREE.Material | THREE.Material[];
           if (Array.isArray(material)) {
             material.forEach((entry) => entry.dispose());
           } else {
@@ -424,7 +418,5 @@ export function Chart3D() {
     };
   }, []);
 
-  return (
-    <div aria-hidden="true" className="home-chart-3d-host" ref={hostRef} />
-  );
+  return <div aria-hidden="true" className="home-chart-3d-host" ref={hostRef} />;
 }

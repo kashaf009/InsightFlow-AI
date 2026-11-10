@@ -430,9 +430,7 @@ export function HomeLandingPage() {
               {heroWords.map((word) => (
                 <span aria-hidden="true" className="home-word-mask" key={word.text}>
                   <span
-                    className={
-                      word.accent ? "home-word home-word--accent" : "home-word"
-                    }
+                    className={word.accent ? "home-word home-word--accent" : "home-word"}
                   >
                     {word.text}
                   </span>
@@ -502,8 +500,8 @@ export function HomeLandingPage() {
               Pick an agent to get started
             </h2>
             <p className="home-section-copy">
-              Every agent runs on the same evidence-first pipeline: your data is
-              cleaned, validated, and analyzed before anything is written.
+              Every agent runs on the same evidence-first pipeline: your data is cleaned,
+              validated, and analyzed before anything is written.
             </p>
           </div>
 
@@ -529,8 +527,8 @@ export function HomeLandingPage() {
                 <span className="home-agent-index">01</span>
               </span>
               <span className="home-agent-description">
-                Upload a spreadsheet, document, or export. Get cleaned data,
-                verified KPIs, dashboards, and reports from one traceable source.
+                Upload a spreadsheet, document, or export. Get cleaned data, verified
+                KPIs, dashboards, and reports from one traceable source.
               </span>
               <span className="home-agent-features">
                 {dataAnalysisFeatures.map((feature) => (
@@ -565,8 +563,8 @@ export function HomeLandingPage() {
                 <span className="home-agent-index">02</span>
               </span>
               <span className="home-agent-description">
-                Turn verified analysis into long-form articles and posts, grounded
-                in the same evidence as your dashboards — never invented numbers.
+                Turn verified analysis into long-form articles and posts, grounded in the
+                same evidence as your dashboards — never invented numbers.
               </span>
               <span className="home-agent-features">
                 {blogFeatures.map((feature) => (
@@ -602,8 +600,8 @@ export function HomeLandingPage() {
               One current carries every answer
             </h2>
             <p className="home-section-copy">
-              The same pipeline feeds the dashboard, the report, and the writing.
-              Nothing skips the evidence.
+              The same pipeline feeds the dashboard, the report, and the writing. Nothing
+              skips the evidence.
             </p>
           </div>
 
@@ -638,15 +636,12 @@ export function HomeLandingPage() {
         >
           <div className="home-section-head" data-reveal>
             <p className="home-section-kicker">03 — Live sample</p>
-            <h2
-              className="home-display home-section-title"
-              id="sample-preview-title"
-            >
+            <h2 className="home-display home-section-title" id="sample-preview-title">
               A dashboard with a paper trail
             </h2>
             <p className="home-section-copy">
-              This is the shape of a verified run: cleaned rows, measured KPIs,
-              and a chart you can trace back to the source file.
+              This is the shape of a verified run: cleaned rows, measured KPIs, and a
+              chart you can trace back to the source file.
             </p>
           </div>
 
@@ -696,9 +691,7 @@ export function HomeLandingPage() {
 
             <div className="home-visualization">
               <div className="home-visualization-header">
-                <span className="home-visualization-title">
-                  Revenue Progression
-                </span>
+                <span className="home-visualization-title">Revenue Progression</span>
                 <div
                   aria-label="Chart view"
                   className="home-view-toggle-group"
@@ -724,8 +717,8 @@ export function HomeLandingPage() {
               </div>
 
               <p className="sr-only">
-                Revenue by month: July $24,800; August $29,420; September
-                $36,130; October $38,100.
+                Revenue by month: July $24,800; August $29,420; September $36,130; October
+                $38,100.
               </p>
 
               {viewMode === "table" ? <RevenueTable /> : null}
@@ -753,10 +746,7 @@ export function HomeLandingPage() {
         >
           <div className="home-section-head" data-reveal>
             <p className="home-section-kicker">04 — Capabilities</p>
-            <h2
-              className="home-display home-section-title"
-              id="capabilities-title"
-            >
+            <h2 className="home-display home-section-title" id="capabilities-title">
               Everything the agents can do
             </h2>
             <p className="home-section-copy">
@@ -767,10 +757,7 @@ export function HomeLandingPage() {
 
           <div className="home-capability-grid" data-reveal-group>
             {capabilities.map((capability, index) => (
-              <article
-                className="home-capability home-tilt"
-                key={capability.title}
-              >
+              <article className="home-capability home-tilt" key={capability.title}>
                 <span className="home-capability-top">
                   <span aria-hidden="true" className="home-cap-3d">
                     <span className="home-cap-3d-glow" />
@@ -988,9 +975,7 @@ function HomeHeader({ isSignedIn }: { isSignedIn: boolean }) {
 }
 
 function getDisplayName(session: Session | null): string {
-  const metadata = session?.user.user_metadata as
-    | Record<string, unknown>
-    | undefined;
+  const metadata = session?.user.user_metadata as Record<string, unknown> | undefined;
   const candidate = metadata?.full_name ?? metadata?.name ?? metadata?.display_name;
   if (typeof candidate === "string" && candidate.trim()) {
     return candidate.trim();
@@ -1027,19 +1012,13 @@ function Kpi({
       <div className="home-kpi-label">{label}</div>
       <div className="home-kpi-value-row">
         <span className="home-kpi-value home-display">
-          <span
-            data-counter={counter}
-            data-decimals={decimals}
-            data-prefix={prefix}
-          >
+          <span data-counter={counter} data-decimals={decimals} data-prefix={prefix}>
             {prefix}
             {formatCounter(counter, decimals)}
           </span>
         </span>
         {badge ? <span className="home-kpi-badge">{badge}</span> : null}
-        {comparison ? (
-          <span className="home-kpi-comparison">{comparison}</span>
-        ) : null}
+        {comparison ? <span className="home-kpi-comparison">{comparison}</span> : null}
       </div>
       <div className="home-kpi-detail">{detail}</div>
     </div>

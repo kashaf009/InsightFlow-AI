@@ -157,8 +157,7 @@ export function AgentEmblem3D({ variant }: { variant: EmblemVariant }) {
         orbitRigs.forEach((rig) => {
           rig.spinner.rotation.z = elapsed * rig.speed;
         });
-        glowSprite.material.opacity =
-          0.28 + Math.sin(elapsed * 1.3) * 0.1;
+        glowSprite.material.opacity = 0.28 + Math.sin(elapsed * 1.3) * 0.1;
       };
     } else {
       const pageGeometry = new THREE.BoxGeometry(0.62, 0.05, 0.88);
@@ -178,19 +177,20 @@ export function AgentEmblem3D({ variant }: { variant: EmblemVariant }) {
       leftPage = new THREE.Mesh(pageGeometry, pageMaterial);
       leftPage.position.set(-0.27, 0, 0);
       leftPage.rotation.z = -0.34;
-      leftPage.add(new THREE.LineSegments(new THREE.EdgesGeometry(pageGeometry), edgeMaterial));
+      leftPage.add(
+        new THREE.LineSegments(new THREE.EdgesGeometry(pageGeometry), edgeMaterial),
+      );
       group.add(leftPage);
 
       rightPage = new THREE.Mesh(pageGeometry, pageMaterial);
       rightPage.position.set(0.27, 0, 0);
       rightPage.rotation.z = 0.34;
-      rightPage.add(new THREE.LineSegments(new THREE.EdgesGeometry(pageGeometry), edgeMaterial));
+      rightPage.add(
+        new THREE.LineSegments(new THREE.EdgesGeometry(pageGeometry), edgeMaterial),
+      );
       group.add(rightPage);
 
-      const spine = new THREE.Mesh(
-        new THREE.BoxGeometry(0.06, 0.09, 0.92),
-        pageMaterial,
-      );
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.92), pageMaterial);
       spine.position.set(0, -0.02, 0);
       group.add(spine);
 
@@ -209,8 +209,7 @@ export function AgentEmblem3D({ variant }: { variant: EmblemVariant }) {
       }
 
       animate = (elapsed, smoothX, smoothY) => {
-        group.rotation.y =
-          0.25 + Math.sin(elapsed * 0.35) * 0.4 + smoothX * 0.3;
+        group.rotation.y = 0.25 + Math.sin(elapsed * 0.35) * 0.4 + smoothX * 0.3;
         group.rotation.x = Math.sin(elapsed * 0.5) * 0.06 + smoothY * 0.18;
         group.position.y = Math.sin(elapsed * 0.9) * 0.05;
         if (leftPage) {
@@ -225,8 +224,7 @@ export function AgentEmblem3D({ variant }: { variant: EmblemVariant }) {
           rig.material.opacity = 1 - progress;
           rig.mesh.rotation.y = elapsed * 0.8 + rig.offset;
         });
-        glowSprite.material.opacity =
-          0.26 + Math.sin(elapsed * 1.1) * 0.08;
+        glowSprite.material.opacity = 0.26 + Math.sin(elapsed * 1.1) * 0.08;
       };
     }
 
@@ -335,9 +333,7 @@ export function AgentEmblem3D({ variant }: { variant: EmblemVariant }) {
           object instanceof THREE.Points
         ) {
           object.geometry.dispose();
-          const material = object.material as
-            | THREE.Material
-            | THREE.Material[];
+          const material = object.material as THREE.Material | THREE.Material[];
           if (Array.isArray(material)) {
             material.forEach((entry) => entry.dispose());
           } else {

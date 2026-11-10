@@ -255,10 +255,7 @@ export function UnderwaterScene() {
     }
 
     const snowGeometry = new THREE.BufferGeometry();
-    snowGeometry.setAttribute(
-      "position",
-      new THREE.BufferAttribute(snowPositions, 3),
-    );
+    snowGeometry.setAttribute("position", new THREE.BufferAttribute(snowPositions, 3));
     snowGeometry.setAttribute("color", new THREE.BufferAttribute(snowColors, 3));
 
     const snowTexture = createRadialTexture([
@@ -444,8 +441,7 @@ export function UnderwaterScene() {
     };
 
     const onScroll = () => {
-      const scrollable =
-        document.documentElement.scrollHeight - window.innerHeight;
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
       scrollTarget = scrollable > 0 ? window.scrollY / scrollable : 0;
     };
 
@@ -457,15 +453,12 @@ export function UnderwaterScene() {
       });
 
       /* marine snow */
-      const snowAttr = snowGeometry.getAttribute(
-        "position",
-      ) as THREE.BufferAttribute;
+      const snowAttr = snowGeometry.getAttribute("position") as THREE.BufferAttribute;
       const snowArray = snowAttr.array as Float32Array;
       for (let index = 0; index < snowCount; index += 1) {
         const yIndex = index * 3 + 1;
         snowArray[yIndex] += snowSpeeds[index] * 0.016;
-        snowArray[index * 3] +=
-          Math.sin(time * 0.35 + snowDrift[index]) * 0.0016;
+        snowArray[index * 3] += Math.sin(time * 0.35 + snowDrift[index]) * 0.0016;
         if (snowArray[yIndex] > 17) {
           snowArray[yIndex] = -17;
         }
@@ -476,8 +469,7 @@ export function UnderwaterScene() {
       bubbles.forEach((bubble, index) => {
         const data = bubbleData[index];
         bubble.position.y += data.speed * 0.016;
-        bubble.position.x +=
-          Math.sin(time * 0.6 + data.phase) * data.sway * 0.0025;
+        bubble.position.x += Math.sin(time * 0.6 + data.phase) * data.sway * 0.0025;
         if (bubble.position.y > 12) {
           bubble.position.y = data.resetY;
           bubble.position.x = (Math.random() - 0.5) * 24;
@@ -486,9 +478,7 @@ export function UnderwaterScene() {
 
       /* currents */
       currents.forEach((current) => {
-        const attr = current.geometry.getAttribute(
-          "position",
-        ) as THREE.BufferAttribute;
+        const attr = current.geometry.getAttribute("position") as THREE.BufferAttribute;
         const array = attr.array as Float32Array;
         for (let index = 0; index < currentCount; index += 1) {
           const ratio = index / (currentCount - 1);
@@ -498,8 +488,7 @@ export function UnderwaterScene() {
             current.baseY +
             Math.sin(x * 0.32 + time * current.speed + current.phase) * 0.55 +
             Math.sin(x * 0.12 - time * 0.4) * 0.85;
-          array[index * 3 + 2] =
-            current.depth + Math.sin(x * 0.2 + time * 0.3) * 0.5;
+          array[index * 3 + 2] = current.depth + Math.sin(x * 0.2 + time * 0.3) * 0.5;
         }
         attr.needsUpdate = true;
       });
@@ -509,8 +498,7 @@ export function UnderwaterScene() {
         const definition = orbDefinitions[index];
         const pulse = 1 + Math.sin(time * 0.5 + index * 1.8) * 0.06;
         orb.scale.setScalar(definition.scale * pulse);
-        orb.position.y =
-          definition.position.y + Math.sin(time * 0.28 + index) * 0.35;
+        orb.position.y = definition.position.y + Math.sin(time * 0.28 + index) * 0.35;
       });
 
       /* pointer + scroll dive */
