@@ -134,6 +134,11 @@ spacing:
   space-xl: 2rem
 ---
 
+> **Home page exception.** The marketing home page (`/`) uses the undersea
+> **Deep Current** theme documented in
+> [`DESIGN_HOME_UNDERSEA.md`](./DESIGN_HOME_UNDERSEA.md). This file continues to
+> govern the auth screens, chat workspace, dashboards, and reports.
+
 ## Brand & Style
 
 This design system is engineered for sophisticated sales and revenue teams who need clarity over sensory noise. The aesthetic bridges high-end financial journalism and modern computational precision—an antidote to over-saturated, hyper-stimulating enterprise dashboards.
