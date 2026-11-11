@@ -19,12 +19,12 @@ import {
 
 const tableWrapperClassName = "max-h-80 overflow-auto";
 const headerClassName =
-  "sticky top-0 z-10 border-b border-[#e3e3dd] bg-white text-[11px] uppercase tracking-[0.08em] text-[#717973]";
+  "sticky top-0 z-10 border-b border-[#1b3d6b] bg-[#071733]/85 text-[11px] uppercase tracking-[0.08em] text-[#7f9ab9]";
 const headCellClassName = "whitespace-nowrap px-2 py-2 font-medium";
-const bodyClassName = "divide-y divide-[#e3e3dd]/70 text-[12px]";
+const bodyClassName = "divide-y divide-[#1b3d6b]/70 text-[12px]";
 const cellClassName = "px-2 py-2";
 const numericClassName =
-  "whitespace-nowrap px-2 py-2 text-right font-mono tabular-nums text-[#414943]";
+  "whitespace-nowrap px-2 py-2 text-right font-mono tabular-nums text-[#b6c9e2]";
 
 export function DashboardMetricsTable({ metrics }: { metrics: MetricResult[] }) {
   if (metrics.length === 0) return <TableEmpty message="No stored metric totals." />;
@@ -52,16 +52,16 @@ export function DashboardMetricsTable({ metrics }: { metrics: MetricResult[] }) 
         <tbody className={bodyClassName}>
           {metrics.map((item) => (
             <tr key={item.metric}>
-              <th className="px-2 py-2 font-medium text-[#1b1c19]" scope="row">
+              <th className="px-2 py-2 font-medium text-[#eef7ff]" scope="row">
                 {metricLabel(item.metric)}
               </th>
               <td className={numericClassName}>
                 {item.available ? formatMetricValue(item.value, item.unit) : "—"}
               </td>
-              <td className={`${cellClassName} text-[#717973]`}>
+              <td className={`${cellClassName} text-[#7f9ab9]`}>
                 {unitLabel(item.unit)}
               </td>
-              <td className={`${cellClassName} text-[#717973]`}>
+              <td className={`${cellClassName} text-[#7f9ab9]`}>
                 {item.available ? "Available" : (item.reason_code ?? "Unavailable")}
               </td>
             </tr>
@@ -98,7 +98,7 @@ export function DashboardGroupsTable({
         <tbody className={bodyClassName}>
           {groups.items.map((item) => (
             <tr key={item.value}>
-              <th className="px-2 py-2 font-medium text-[#1b1c19]" scope="row">
+              <th className="px-2 py-2 font-medium text-[#eef7ff]" scope="row">
                 {item.value === "__other__" ? "Other groups" : item.value}
               </th>
               <td className={numericClassName}>
@@ -109,7 +109,7 @@ export function DashboardGroupsTable({
         </tbody>
       </table>
       {groups.other_group_count > 0 ? (
-        <p className="border-t border-[#e3e3dd] px-2 py-2 text-[11px] leading-4 text-[#717973]">
+        <p className="border-t border-[#1b3d6b] px-2 py-2 text-[11px] leading-4 text-[#7f9ab9]">
           {groups.other_group_count} further groups are stored in the other bucket.
         </p>
       ) : null}
@@ -148,12 +148,12 @@ export function DashboardSeriesTable({
           {series.buckets.map((bucket) => (
             <tr key={bucket.start}>
               <th
-                className="whitespace-nowrap px-2 py-2 font-medium text-[#1b1c19]"
+                className="whitespace-nowrap px-2 py-2 font-medium text-[#eef7ff]"
                 scope="row"
               >
                 {formatBucketLabel(bucket.start)}
               </th>
-              <td className={`${cellClassName} whitespace-nowrap text-[#717973]`}>
+              <td className={`${cellClassName} whitespace-nowrap text-[#7f9ab9]`}>
                 {formatBucketLabel(bucket.end)}
               </td>
               <td className={numericClassName}>
@@ -197,7 +197,7 @@ export function DashboardComparisonTable({
         <tbody className={bodyClassName}>
           {comparison.metrics.map((item) => (
             <tr key={item.metric}>
-              <th className="px-2 py-2 font-medium text-[#1b1c19]" scope="row">
+              <th className="px-2 py-2 font-medium text-[#eef7ff]" scope="row">
                 {metricLabel(item.metric)}
               </th>
               <td className={numericClassName}>
@@ -216,13 +216,13 @@ export function DashboardComparisonTable({
 
       {comparison.contribution ? (
         comparison.contribution.suppressed ? (
-          <p className="rounded-lg bg-[#f5f4ee] p-3 text-[12px] leading-5 text-[#717973]">
+          <p className="rounded-lg bg-[#0a1e3e] p-3 text-[12px] leading-5 text-[#7f9ab9]">
             Contribution is suppressed because the stored total change is below the
             reporting threshold.
           </p>
         ) : (
           <table className="w-full text-left text-[12px]">
-            <caption className="px-2 pb-2 text-left text-[11px] uppercase tracking-[0.08em] text-[#717973]">
+            <caption className="px-2 pb-2 text-left text-[11px] uppercase tracking-[0.08em] text-[#7f9ab9]">
               Group contribution
             </caption>
             <thead className={headerClassName}>
@@ -244,7 +244,7 @@ export function DashboardComparisonTable({
             <tbody className={bodyClassName}>
               {comparison.contribution.items.map((item) => (
                 <tr key={item.value}>
-                  <th className="px-2 py-2 font-medium text-[#1b1c19]" scope="row">
+                  <th className="px-2 py-2 font-medium text-[#eef7ff]" scope="row">
                     {item.value === "__other__" ? "Other groups" : item.value}
                   </th>
                   <td className={numericClassName}>
@@ -267,5 +267,5 @@ export function DashboardComparisonTable({
 }
 
 function TableEmpty({ message }: { message: string }) {
-  return <p className="py-4 text-[12px] text-[#717973]">{message}</p>;
+  return <p className="py-4 text-[12px] text-[#7f9ab9]">{message}</p>;
 }

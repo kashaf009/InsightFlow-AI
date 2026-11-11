@@ -89,15 +89,15 @@ export function ReportDetailRoute() {
       <section className="mx-auto flex w-full max-w-[1100px] flex-col gap-6 px-5 py-8 sm:px-6 lg:px-8 lg:py-10">
         <nav
           aria-label="Breadcrumb"
-          className="flex flex-wrap items-center gap-2 text-[12px] text-[#717973]"
+          className="flex flex-wrap items-center gap-2 text-[12px] text-[#7f9ab9]"
         >
-          <Link className="transition-colors hover:text-[#1b1c19]" href="/reports">
+          <Link className="transition-colors hover:text-[#eef7ff]" href="/reports">
             Reports
           </Link>
-          <span aria-hidden="true" className="text-[#c1c8c1]">
+          <span aria-hidden="true" className="text-[#2a5486]">
             /
           </span>
-          <span className="font-medium text-[#1b1c19]">{report?.title ?? "Report"}</span>
+          <span className="font-medium text-[#eef7ff]">{report?.title ?? "Report"}</span>
         </nav>
 
         {isLoading ? (

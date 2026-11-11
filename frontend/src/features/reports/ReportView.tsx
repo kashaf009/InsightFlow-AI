@@ -9,6 +9,7 @@ import {
   type ReportDetail,
   type ReportKpiItem,
 } from "@/lib/api/reports";
+import { WorkspaceEmblem3D } from "@/features/workspace/WorkspaceEmblem3D";
 
 export function ReportView({
   accessToken,
@@ -60,34 +61,40 @@ export function ReportView({
 
   return (
     <div className="flex flex-col gap-8 lg:gap-10">
-      <header className="flex flex-col gap-6 border-b border-[#e3e3dd] pb-8">
+      <header
+        className="flex flex-col gap-6 border-b border-[#1b3d6b] pb-8"
+        data-ws-reveal
+      >
         <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-[12px] font-medium uppercase tracking-[0.08em] text-[#4f6356]">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-[#2f5844]"
-              />
-              Persisted analysis report · v{content.content_version}
+          <div className="flex min-w-0 items-start gap-4">
+            <WorkspaceEmblem3D className="ws-emblem--header" variant="report" />
+            <div className="flex min-w-0 flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-[12px] font-medium uppercase tracking-[0.08em] text-[#93aac8]">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-[#7dd3fc]"
+                />
+                Persisted analysis report · v{content.content_version}
+              </div>
+              <h1 className="break-words font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#eef7ff] sm:text-[38px] sm:leading-[46px]">
+                {content.title}
+              </h1>
+              <p className="max-w-2xl text-[16px] leading-[26px] text-[#93aac8]">
+                {content.executive_summary}
+              </p>
+              <p className="flex flex-wrap items-center gap-2 text-[12px] leading-4 text-[#7f9ab9]">
+                <span>Generated {formatTimestamp(content.generated_at)}</span>
+                <span aria-hidden="true" className="text-[#2a5486]">
+                  ·
+                </span>
+                <span>Dataset {content.dataset_name}</span>
+              </p>
             </div>
-            <h1 className="break-words font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[38px] sm:leading-[46px]">
-              {content.title}
-            </h1>
-            <p className="max-w-2xl text-[16px] leading-[26px] text-[#4f6356]">
-              {content.executive_summary}
-            </p>
-            <p className="flex flex-wrap items-center gap-2 text-[12px] leading-4 text-[#717973]">
-              <span>Generated {formatTimestamp(content.generated_at)}</span>
-              <span aria-hidden="true" className="text-[#c1c8c1]">
-                ·
-              </span>
-              <span>Dataset {content.dataset_name}</span>
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium leading-5 text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
               href="/reports"
             >
               <span aria-hidden="true" className="home-icon text-[17px]">
@@ -97,7 +104,7 @@ export function ReportView({
             </Link>
             {content.dashboard_id ? (
               <Link
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium leading-5 text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                 href={`/dashboards/${encodeURIComponent(content.dashboard_id)}`}
               >
                 <span aria-hidden="true" className="home-icon text-[17px]">
@@ -107,7 +114,7 @@ export function ReportView({
               </Link>
             ) : null}
             <button
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium leading-5 text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
               disabled={isBusy !== null}
               onClick={() => void handleRegenerate()}
               type="button"
@@ -118,7 +125,7 @@ export function ReportView({
               {isBusy === "regenerate" ? "Regenerating…" : "Regenerate"}
             </button>
             <button
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold leading-5 text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold leading-5 text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
               disabled={isBusy !== null}
               onClick={() => void handlePdf()}
               type="button"
@@ -133,7 +140,7 @@ export function ReportView({
         {error ? (
           <p
             aria-live="assertive"
-            className="rounded-lg border border-[#ffdad6] bg-white px-4 py-3 text-[13px] text-[#932a22]"
+            className="rounded-lg border border-[#3a1620] bg-[#071733]/85 px-4 py-3 text-[13px] text-[#fca5a5]"
             role="alert"
           >
             {error}
@@ -142,8 +149,12 @@ export function ReportView({
       </header>
 
       {content.kpis.length > 0 ? (
-        <section aria-label="Report key indicators" className="flex flex-col gap-4">
-          <h2 className="font-display text-[22px] leading-7 text-[#1b1c19]">
+        <section
+          aria-label="Report key indicators"
+          className="flex flex-col gap-4"
+          data-ws-reveal
+        >
+          <h2 className="font-display text-[22px] leading-7 text-[#eef7ff]">
             Key indicators
           </h2>
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
@@ -157,14 +168,15 @@ export function ReportView({
       <section aria-label="Report sections" className="flex flex-col gap-5">
         {content.sections.map((section) => (
           <article
-            className="rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-6"
+            className="rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-5 shadow-[0_1px_3px_rgba(0,8,14,0.35)] sm:p-6"
+            data-ws-reveal
             key={section.key}
           >
-            <h2 className="font-display text-[21px] leading-7 text-[#1b1c19]">
+            <h2 className="font-display text-[21px] leading-7 text-[#eef7ff]">
               {section.title}
             </h2>
             {section.paragraphs.map((paragraph) => (
-              <p className="mt-2 text-[14px] leading-6 text-[#414943]" key={paragraph}>
+              <p className="mt-2 text-[14px] leading-6 text-[#b6c9e2]" key={paragraph}>
                 {paragraph}
               </p>
             ))}
@@ -172,12 +184,12 @@ export function ReportView({
               <ul className="mt-3 flex flex-col gap-2">
                 {section.bullets.map((bullet) => (
                   <li
-                    className="flex items-start gap-2 text-[14px] leading-6 text-[#414943]"
+                    className="flex items-start gap-2 text-[14px] leading-6 text-[#b6c9e2]"
                     key={bullet}
                   >
                     <span
                       aria-hidden="true"
-                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#47715b]"
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#38bdf8]"
                     />
                     <span>{bullet}</span>
                   </li>
@@ -191,20 +203,21 @@ export function ReportView({
       {content.limitations.length > 0 ? (
         <section
           aria-label="Limitations"
-          className="rounded-xl border border-[#e3e3dd] bg-[#f5f4ee] p-5 sm:p-6"
+          className="rounded-xl border border-[#1b3d6b] bg-[#0a1e3e] p-5 sm:p-6"
+          data-ws-reveal
         >
-          <h2 className="font-display text-[20px] leading-7 text-[#1b1c19]">
+          <h2 className="font-display text-[20px] leading-7 text-[#eef7ff]">
             Limitations
           </h2>
           <ul className="mt-2 flex flex-col gap-2">
             {content.limitations.map((limitation) => (
               <li
-                className="flex items-start gap-2 text-[13px] leading-5 text-[#4f6356]"
+                className="flex items-start gap-2 text-[13px] leading-5 text-[#93aac8]"
                 key={limitation}
               >
                 <span
                   aria-hidden="true"
-                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#717973]"
+                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#7f9ab9]"
                 />
                 <span>{limitation}</span>
               </li>
@@ -218,15 +231,19 @@ export function ReportView({
 
 function KpiCard({ kpi }: { kpi: ReportKpiItem }) {
   return (
-    <article className="rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)]">
-      <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-[#717973]">
+    <article
+      className="ws-card rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-5 shadow-[0_1px_3px_rgba(0,8,14,0.35)]"
+      data-ws-reveal
+      data-ws-tilt
+    >
+      <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-[#7f9ab9]">
         {kpi.label}
       </p>
-      <p className="mt-2 font-display text-[28px] leading-9 text-[#1b1c19]">
+      <p className="mt-2 font-display text-[28px] leading-9 text-[#eef7ff]">
         {kpi.available ? formatKpi(kpi) : "Unavailable"}
       </p>
       {!kpi.available && kpi.reason ? (
-        <p className="mt-1 text-[12px] leading-4 text-[#717973]">{kpi.reason}</p>
+        <p className="mt-1 text-[12px] leading-4 text-[#7f9ab9]">{kpi.reason}</p>
       ) : null}
     </article>
   );

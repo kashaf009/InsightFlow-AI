@@ -6,6 +6,7 @@ import type { DashboardSummary } from "@/lib/api/dashboards";
 import type { RequestFailure } from "@/features/workspace/States";
 
 import { EmptyState, ErrorState, SkeletonBlock } from "@/features/workspace/States";
+import { WorkspaceEmblem3D } from "@/features/workspace/WorkspaceEmblem3D";
 
 export function DashboardListView({
   dashboards,
@@ -26,19 +27,25 @@ export function DashboardListView({
 }) {
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-        <div className="max-w-2xl">
-          <h1 className="font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#1b1c19] sm:text-[38px] sm:leading-[46px]">
-            Dashboards
-          </h1>
-          <p className="mt-1 text-[16px] leading-[26px] text-[#4f6356]">
-            Dashboards created by your analyst from persisted metric results. Every widget
-            references a stored query, so reloaded values match the analysis.
-          </p>
+      <header
+        className="flex flex-col justify-between gap-5 md:flex-row md:items-end"
+        data-ws-reveal
+      >
+        <div className="flex min-w-0 items-center gap-4">
+          <WorkspaceEmblem3D className="ws-emblem--header" variant="dashboard" />
+          <div className="max-w-2xl">
+            <h1 className="font-display text-[32px] font-normal leading-10 tracking-[-0.02em] text-[#eef7ff] sm:text-[38px] sm:leading-[46px]">
+              Dashboards
+            </h1>
+            <p className="mt-1 text-[16px] leading-[26px] text-[#93aac8]">
+              Dashboards created by your analyst from persisted metric results. Every
+              widget references a stored query, so reloaded values match the analysis.
+            </p>
+          </div>
         </div>
         {!loading && !failure && dashboards.length > 0 ? (
           <button
-            className="inline-flex items-center gap-2 self-start rounded-lg bg-[#47715b] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 md:self-auto"
+            className="inline-flex items-center gap-2 self-start rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 md:self-auto"
             onClick={onCreate}
             type="button"
           >
@@ -75,7 +82,7 @@ export function DashboardListView({
             title="No dashboards yet"
           />
           <button
-            className="inline-flex items-center gap-2 rounded-lg bg-[#47715b] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-white shadow-sm transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
             onClick={onCreate}
             type="button"
           >
@@ -90,10 +97,10 @@ export function DashboardListView({
       {!loading && !failure && dashboards.length > 0 ? (
         <section aria-label="Saved dashboards" className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-[22px] leading-7 text-[#1b1c19]">
+            <h2 className="font-display text-[22px] leading-7 text-[#eef7ff]">
               Saved dashboards
             </h2>
-            <span className="rounded bg-[#efeee8] px-2 py-1 text-[12px] text-[#4f6356]">
+            <span className="rounded bg-[#10294f] px-2 py-1 text-[12px] text-[#93aac8]">
               {total} {total === 1 ? "dashboard" : "dashboards"}
             </span>
           </div>
@@ -107,14 +114,14 @@ export function DashboardListView({
             ))}
           </div>
           {total > dashboards.length ? (
-            <p className="text-[12px] text-[#717973]">
+            <p className="text-[12px] text-[#7f9ab9]">
               Showing {dashboards.length} of {total} dashboards.
             </p>
           ) : null}
         </section>
       ) : null}
 
-      <p className="rounded-xl border border-[#e3e3dd] bg-white/60 p-4 text-[12px] leading-5 text-[#717973]">
+      <p className="rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-4 text-[12px] leading-5 text-[#7f9ab9]">
         Dashboard widgets never recompute in the browser. Values, units, warnings, and
         unavailable reasons are resolved from persisted analysis results by FastAPI.
       </p>
@@ -130,27 +137,31 @@ function DashboardCard({
   onOpen: () => void;
 }) {
   return (
-    <article className="flex min-h-[210px] flex-col justify-between rounded-xl border border-[#e3e3dd] bg-white p-6 shadow-[0_1px_3px_rgba(20,32,25,0.04)] transition-shadow hover:shadow-md">
+    <article
+      className="ws-card flex min-h-[210px] flex-col justify-between rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-6 shadow-[0_1px_3px_rgba(0,8,14,0.35)] transition-shadow hover:shadow-md"
+      data-ws-reveal
+      data-ws-tilt
+    >
       <div>
         <div className="flex items-start justify-between gap-3">
-          <span className="rounded bg-[#d2e8d8] px-2 py-0.5 text-[12px] font-medium text-[#2f5844]">
+          <span className="rounded bg-[#0f3a63] px-2 py-0.5 text-[12px] font-medium text-[#7dd3fc]">
             {dashboard.widget_count} {dashboard.widget_count === 1 ? "widget" : "widgets"}
           </span>
-          <span className="text-[12px] text-[#717973]">
+          <span className="text-[12px] text-[#7f9ab9]">
             Updated {formatUpdated(dashboard.updated_at)}
           </span>
         </div>
-        <h3 className="mt-3 break-words font-display text-[20px] leading-7 text-[#1b1c19]">
+        <h3 className="mt-3 break-words font-display text-[20px] leading-7 text-[#eef7ff]">
           {dashboard.title}
         </h3>
-        <p className="mt-1 text-[12px] leading-4 text-[#717973]">
+        <p className="mt-1 text-[12px] leading-4 text-[#7f9ab9]">
           Source: {dashboard.dataset_name}
         </p>
       </div>
-      <div className="mt-5 flex items-center justify-between border-t border-[#e3e3dd] pt-4">
-        <span className="text-[12px] text-[#717973]">Spec v1</span>
+      <div className="mt-5 flex items-center justify-between border-t border-[#1b3d6b] pt-4">
+        <span className="text-[12px] text-[#7f9ab9]">Spec v1</span>
         <button
-          className="inline-flex items-center gap-1 text-[14px] font-semibold text-[#2f5844] transition-colors hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+          className="inline-flex items-center gap-1 text-[14px] font-semibold text-[#7dd3fc] transition-colors hover:text-[#eef7ff] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
           onClick={onOpen}
           type="button"
         >

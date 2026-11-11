@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0,0&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0,0&display=swap");
 
 @tailwind base;
 @tailwind components;
@@ -2755,4 +2755,295 @@ body {
 
 .eyebrow {
   letter-spacing: 0.18em;
+}
+
+/* ------------------------------------------------------------------ *
+ * Deep Current · authenticated workspace
+ *
+ * The app surfaces reuse the marketing palette but stay deliberately
+ * quieter: denser type, restrained glass, and motion that never competes
+ * with stored data. Home-page classes are not reused here.
+ * ------------------------------------------------------------------ */
+
+/* App type: Geist was drawn for dense product interfaces — crisp at 11–13px
+   on dark surfaces with rigorous numerals. Geist Mono carries tabular
+   metadata; marketing keeps Newsreader + Plus Jakarta Sans. */
+.workspace-shell {
+  font-family: "Geist", "Plus Jakarta Sans", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.workspace-shell .font-display {
+  font-family: "Geist", "Plus Jakarta Sans", Arial, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+.workspace-shell .font-mono {
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+}
+
+.workspace-shell {
+  --ws-abyss: #020a1a;
+  --ws-deep: #071733;
+  --ws-ocean: #0d2347;
+  --ws-horizon: #08204a;
+  --ws-aqua: #38bdf8;
+  --ws-glow: #7dd3fc;
+  --ws-ice: #bae6fd;
+  --ws-foam: #eef7ff;
+  --ws-mist: #93aac8;
+  --ws-line: rgba(125, 211, 252, 0.14);
+  --ws-line-strong: rgba(125, 211, 252, 0.26);
+
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  color-scheme: dark;
+  background:
+    radial-gradient(90% 60% at 50% -12%, #0d2a5e 0%, rgba(13, 42, 94, 0) 60%),
+    radial-gradient(70% 50% at 100% 30%, rgba(30, 64, 175, 0.24) 0%, transparent 65%),
+    linear-gradient(180deg, #030f24 0%, #071733 38%, #06142b 68%, #020a1a 100%);
+  background-attachment: fixed;
+}
+
+.workspace-shell,
+.workspace-shell * {
+  --tw-ring-offset-color: #020a1a;
+}
+
+.workspace-shell ::selection {
+  background: rgba(56, 189, 248, 0.32);
+  color: #eef7ff;
+}
+
+.workspace-shell ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.workspace-shell ::-webkit-scrollbar-track {
+  background: rgba(2, 10, 26, 0.6);
+}
+
+.workspace-shell ::-webkit-scrollbar-thumb {
+  border: 2px solid rgba(2, 10, 26, 0.6);
+  border-radius: 999px;
+  background: rgba(125, 211, 252, 0.28);
+}
+
+.workspace-shell ::-webkit-scrollbar-thumb:hover {
+  background: rgba(125, 211, 252, 0.44);
+}
+
+/* Ambient WebGL ocean ------------------------------------------------ */
+
+.workspace-ocean {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(80% 55% at 50% 0%, rgba(13, 42, 94, 0.55) 0%, transparent 70%),
+    radial-gradient(60% 45% at 82% 78%, rgba(30, 64, 175, 0.22) 0%, transparent 72%);
+  opacity: 0.9;
+}
+
+.workspace-ocean::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(125, 211, 252, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125, 211, 252, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(90% 70% at 50% 10%, #000 0%, transparent 78%);
+  pointer-events: none;
+}
+
+.workspace-ocean-canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.workspace-ocean[data-fallback="true"]::after {
+  opacity: 0.6;
+}
+
+/* Brand orb ---------------------------------------------------------- */
+
+.ws-brand-orb {
+  position: relative;
+  display: inline-flex;
+  height: 24px;
+  width: 24px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 32% 26%,
+    #eef7ff 0%,
+    #7dd3fc 26%,
+    #1e40af 64%,
+    #0b1f3d 100%
+  );
+  box-shadow:
+    0 0 14px rgba(56, 189, 248, 0.55),
+    inset 0 0 8px rgba(238, 247, 255, 0.5);
+  transform-style: preserve-3d;
+}
+
+.ws-brand-orb::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  border-top-color: rgba(238, 247, 255, 0.85);
+  animation: ws-orbit 7s linear infinite;
+}
+
+.ws-brand-orb::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.16);
+  transform: rotateX(68deg) rotateZ(18deg);
+  animation: ws-orbit-reverse 11s linear infinite;
+}
+
+.ws-brand-orb-core {
+  height: 5px;
+  width: 5px;
+  border-radius: 999px;
+  background: #eef7ff;
+  box-shadow: 0 0 8px rgba(238, 247, 255, 0.9);
+}
+
+@keyframes ws-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ws-orbit-reverse {
+  to {
+    transform: rotateX(68deg) rotateZ(378deg);
+  }
+}
+
+/* 3D emblems --------------------------------------------------------- */
+
+.ws-emblem {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  background:
+    radial-gradient(circle at 34% 22%, rgba(125, 211, 252, 0.28), transparent 58%),
+    linear-gradient(160deg, rgba(13, 35, 71, 0.9), rgba(2, 10, 26, 0.85));
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.16),
+    0 8px 26px rgba(2, 10, 26, 0.45);
+}
+
+.ws-emblem--header {
+  height: 46px;
+  width: 46px;
+}
+
+.ws-emblem--empty {
+  display: block;
+  height: 116px;
+  width: 116px;
+  margin: 0 auto 18px;
+  border-radius: 18px;
+}
+
+.ws-emblem-canvas {
+  display: block;
+  height: 100% !important;
+  width: 100% !important;
+}
+
+.ws-emblem[data-fallback="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 26%;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.45);
+}
+
+/* Tilt surfaces ------------------------------------------------------ */
+
+.ws-card {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.ws-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    220px circle at var(--ws-glow-x, 50%) var(--ws-glow-y, 0%),
+    rgba(125, 211, 252, 0.16),
+    transparent 62%
+  );
+  opacity: 0;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+
+.ws-card:hover::after,
+.ws-card:focus-within::after {
+  opacity: 1;
+}
+
+.ws-composer {
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.08),
+    0 12px 34px rgba(2, 10, 26, 0.35);
+}
+
+.ws-magnetic {
+  transform-style: preserve-3d;
+}
+
+/* Recharts on dark glass (tooltip container is portal-free, so it needs
+   explicit colours rather than inherited text). */
+.workspace-shell .recharts-default-tooltip {
+  background-color: #071733 !important;
+  border-color: #2a5486 !important;
+  color: #eef7ff !important;
+}
+
+.workspace-shell .recharts-tooltip-label,
+.workspace-shell .recharts-tooltip-item {
+  color: #eef7ff !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-brand-orb::before,
+  .ws-brand-orb::after {
+    animation: none !important;
+  }
+
+  .ws-card {
+    will-change: auto;
+  }
+
+  .ws-card::after {
+    display: none;
+  }
 }

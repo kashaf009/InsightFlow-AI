@@ -1,6 +1,6 @@
 ---
 name: Deep Current
-scope: Marketing home page (/)
+scope: Marketing home page (/) and authenticated app surfaces (/chat, /dashboards, /reports)
 status: Implemented
 colors:
   abyss: '#020a1a'
@@ -248,6 +248,84 @@ each has `aria-hidden="true"`, a CSS fallback, and no essential copy.
 page (scene + two emblems + chart). Do not add per-card canvases; use CSS 3D for
 repeated elements.
 
+## App Surfaces (Authenticated)
+
+The workspace, chat, dashboard, and report screens extend Deep Current without
+copying the marketing layout. They keep the same navy/blue material language at a
+denser, quieter intensity so stored data stays the focal point. Home-page classes
+(`.home-*`) are never reused here; app styling lives in a separate `.workspace-*`
+/ `.ws-*` block at the end of `globals.css`.
+
+### Type
+
+App surfaces use **Geist** for UI, data labels, body copy, and headings, with
+**Geist Mono** for tabular metadata and numeric cells. Geist is drawn for dense
+product interfaces: it stays crisp at 11–13px on dark surfaces, has rigorous
+numerals, and its slightly technical geometry matches the Deep Current precision
+better than a humanist UI face or an editorial serif. Display headings are Geist
+500 with −0.025em tracking. Material Symbols stay for icons. Marketing
+(`Newsreader` + Plus Jakarta Sans) and auth type are unchanged.
+
+### Palette mapping
+
+The former Calm Editorial values map one-to-one onto Deep Current so DOM
+structure, copy, and behaviour are untouched:
+
+| Editorial role | Old value | Deep Current value |
+| --- | --- | --- |
+| Page base | `#faf9f3` | `#020a1a` |
+| Raised surface | `#ffffff` / `#f5f4ee` | `#071733` / `#0a1e3e` |
+| Muted surface | `#efeee8` / `#e3e3dd` | `#10294f` / `#1b3d6b` |
+| Strong line | `#c1c8c1` | `#2a5486` |
+| Primary ink | `#1b1c19` | `#eef7ff` |
+| Body ink | `#414943` | `#b6c9e2` |
+| Secondary ink | `#4f6356` | `#93aac8` |
+| Metadata ink | `#717973` | `#7f9ab9` |
+| Action | `#47715b` / `#2f5844` | `#38bdf8` / `#7dd3fc` |
+| Action label | `#ffffff` | `#03202a` |
+| Error | `#932a22` / `#ffdad6` | `#fca5a5` / `#3a1620` |
+| Warning | `#7a5c1e` / `#fdf8ea` | `#fcd34d` / `#2a2312` |
+
+Primary buttons use `#38bdf8` with `#03202a` text (never white on blue). Ring
+offsets inside `.workspace-shell` are forced to `#020a1a` so focus rings read as
+a deliberate halo rather than a white box.
+
+### 3D layers
+
+- **`WorkspaceOcean`** — a fixed, `aria-hidden` Three.js backdrop behind the app.
+  Two current-line layers, marine snow (160 mobile / 380 desktop), bioluminescent
+  orb sprites, and a light `FogExp2(0x020a1a)`. DPR capped at 1.25; pauses when
+  hidden; renders one static frame under reduced motion; CSS gradient fallback if
+  WebGL is unavailable. Deliberately quieter than `UnderwaterScene`.
+- **`WorkspaceEmblem3D`** — one bounded 46px emblem in each section header and a
+  116px emblem in the chat empty state. Three variants share materials: `chat`
+  (wireframe data core + orbit nodes), `dashboard` (three extruded columns on a
+  glowing plate), `report` (stacked page slabs with rising glyph cubes). Each
+  instance owns a canvas, starts/stops with `IntersectionObserver`, and disposes
+  all geometry/material/texture.
+- **`ws-brand-orb`** — a pure-CSS 3D water bead in the shell header with two
+  counter-rotating orbit rings. No extra WebGL context.
+- **`ws-card`** — 2D tilt with a cursor-following radial glow written to
+  `--ws-glow-x` / `--ws-glow-y`. Applied to KPI cards, list cards, and the chat
+  empty state only; dense tables and report prose stay flat.
+
+### Motion
+
+`useWorkspaceMotion` lazy-imports GSAP so the server render and node tests never
+load browser-only code. Inside a `gsap.context()` scoped to the shell it runs a
+short header/rail/nav entrance, staggers `[data-ws-reveal]`, and binds
+fine-pointer tilt to `[data-ws-tilt]`. A `MutationObserver` reveals streamed chat
+messages and newly rendered widgets. Animation uses transform/opacity only,
+`clearProps` after each entrance, and every listener/observer is torn down on
+unmount. Reduced motion skips GSAP entirely and collapses transitions to 0.01ms.
+
+### Charts on dark glass
+
+Recharts grid lines use `#1b3d6b`, axes `#2a5486`, tick labels `#7f9ab9` /
+`#b6c9e2`, the line `#7dd3fc`, and bars `#38bdf8`. Tooltips set an explicit
+`#071733` background, `#2a5486` border, and `#eef7ff` text instead of inheriting
+light-theme defaults.
+
 ## Components
 
 ### Header / navigation
@@ -409,13 +487,18 @@ transitions collapse to 0.01ms.
 | Interactive 3D bar chart | `frontend/src/features/marketing/Chart3D.tsx` |
 | 3D agent emblems | `frontend/src/features/marketing/AgentEmblem3D.tsx` |
 | Theme tokens + `.home-*` CSS | `frontend/src/app/globals.css` (`.home-page` block) |
+| Workspace shell, nav, ocean mount | `frontend/src/features/workspace/WorkspaceShell.tsx` |
+| Workspace ambient ocean | `frontend/src/features/workspace/WorkspaceOcean.tsx` |
+| Workspace 3D emblems | `frontend/src/features/workspace/WorkspaceEmblem3D.tsx` |
+| Workspace GSAP choreography | `frontend/src/features/workspace/useWorkspaceMotion.ts` |
+| Theme tokens + `.workspace-*` / `.ws-*` CSS | `frontend/src/app/globals.css` (final block) |
 | Favicon / app icon | `frontend/src/app/icon.svg` |
 | Route entry | `frontend/src/app/page.tsx` |
 
-**Class naming.** All home styles are prefixed `.home-` and live between
-`.home-page` and `.auth-page` in `globals.css`. Auth and workspace styles are
-untouched. New home UI should extend `.home-*` rather than introduce a second
-namespace.
+**Class naming.** Home styles are prefixed `.home-` and live between `.home-page`
+and `.auth-page`; auth styles use `.auth-*`; app styles use `.workspace-*` /
+`.ws-*` in the final CSS block. Keep the three systems separate — new home UI
+extends `.home-*`, new app UI extends `.ws-*`, and neither borrows from auth.
 
 ## Do / Don't
 

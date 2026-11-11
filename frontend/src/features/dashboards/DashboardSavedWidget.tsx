@@ -36,8 +36,17 @@ import {
 } from "./dashboard-model";
 
 const cardClassName =
-  "flex flex-col rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:p-6";
-const metaClassName = "font-mono text-[10px] leading-4 text-[#717973]";
+  "flex flex-col rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-5 shadow-[0_1px_3px_rgba(0,8,14,0.35)] sm:p-6";
+const metaClassName = "font-mono text-[10px] leading-4 text-[#7f9ab9]";
+const tooltipContentStyle = {
+  backgroundColor: "#071733",
+  borderColor: "#2a5486",
+  borderRadius: 8,
+  color: "#eef7ff",
+  fontSize: 12,
+};
+const tooltipLabelStyle = { color: "#bae6fd" };
+const tooltipItemStyle = { color: "#eef7ff" };
 
 export function DashboardKpiCard({ widget }: { widget: DashboardWidgetView }) {
   const result =
@@ -45,30 +54,34 @@ export function DashboardKpiCard({ widget }: { widget: DashboardWidgetView }) {
   const available = widget.available && result?.available !== false;
 
   return (
-    <article className={`${cardClassName} justify-between gap-4`}>
+    <article
+      className={`${cardClassName} ws-card justify-between gap-4`}
+      data-ws-reveal
+      data-ws-tilt
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3
-            className="truncate font-display text-[19px] leading-6 text-[#1b1c19]"
+            className="truncate font-display text-[19px] leading-6 text-[#eef7ff]"
             title={widget.title}
           >
             {widget.title}
           </h3>
-          <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#717973]">
+          <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#7f9ab9]">
             {metricLabel(widget.metric)}
           </p>
         </div>
-        <span className="shrink-0 rounded bg-[#f5f4ee] px-2 py-0.5 text-[10px] uppercase tracking-[0.06em] text-[#4f6356]">
+        <span className="shrink-0 rounded bg-[#0a1e3e] px-2 py-0.5 text-[10px] uppercase tracking-[0.06em] text-[#93aac8]">
           KPI
         </span>
       </div>
 
       {available ? (
         <div>
-          <p className="font-display text-[38px] leading-[44px] tabular-nums tracking-[-0.02em] text-[#1b1c19]">
+          <p className="font-display text-[38px] leading-[44px] tabular-nums tracking-[-0.02em] text-[#eef7ff]">
             {formatMetricValue(result?.value ?? null, widget.unit)}
           </p>
-          <p className="mt-1 text-[12px] text-[#717973]">{unitLabel(widget.unit)}</p>
+          <p className="mt-1 text-[12px] text-[#7f9ab9]">{unitLabel(widget.unit)}</p>
         </div>
       ) : (
         <DashboardUnavailable widget={widget} />
@@ -76,7 +89,7 @@ export function DashboardKpiCard({ widget }: { widget: DashboardWidgetView }) {
 
       <WidgetWarnings widget={widget} />
 
-      <p className={`${metaClassName} border-t border-[#e3e3dd] pt-3`}>
+      <p className={`${metaClassName} border-t border-[#1b3d6b] pt-3`}>
         Dataset v{widget.dataset_version ?? "—"} · Stored result {widget.result_id}
       </p>
     </article>
@@ -89,28 +102,28 @@ export function DashboardChartCard({ widget }: { widget: DashboardWidgetView }) 
   const tableId = `table-${widget.widget_id}`;
 
   return (
-    <article className={`${cardClassName} gap-4`}>
+    <article className={`${cardClassName} gap-4`} data-ws-reveal>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="break-words font-display text-[21px] leading-7 text-[#1b1c19]">
+          <h3 className="break-words font-display text-[21px] leading-7 text-[#eef7ff]">
             {widget.title}
           </h3>
-          <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#717973]">
+          <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#7f9ab9]">
             {widgetTypeLabel(widget.widget_type)} · {widgetUnitText(widget)}
           </p>
         </div>
         <div
           aria-label={`${widget.title} view`}
-          className="inline-flex items-center rounded-lg bg-[#efeee8] p-0.5 text-[12px] font-medium"
+          className="inline-flex items-center rounded-lg bg-[#10294f] p-0.5 text-[12px] font-medium"
           role="group"
         >
           <button
             aria-controls={chartId}
             aria-pressed={mode === "chart"}
-            className={`rounded-md px-2.5 py-1 transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] ${
+            className={`rounded-md px-2.5 py-1 transition-colors focus:outline-none focus:ring-2 focus:ring-[#38bdf8] ${
               mode === "chart"
-                ? "bg-white text-[#2f5844] shadow-sm"
-                : "text-[#717973] hover:text-[#1b1c19]"
+                ? "bg-[#071733]/85 text-[#7dd3fc] shadow-sm"
+                : "text-[#7f9ab9] hover:text-[#eef7ff]"
             }`}
             onClick={() => setMode("chart")}
             type="button"
@@ -120,10 +133,10 @@ export function DashboardChartCard({ widget }: { widget: DashboardWidgetView }) 
           <button
             aria-controls={tableId}
             aria-pressed={mode === "table"}
-            className={`rounded-md px-2.5 py-1 transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] ${
+            className={`rounded-md px-2.5 py-1 transition-colors focus:outline-none focus:ring-2 focus:ring-[#38bdf8] ${
               mode === "table"
-                ? "bg-white text-[#2f5844] shadow-sm"
-                : "text-[#717973] hover:text-[#1b1c19]"
+                ? "bg-[#071733]/85 text-[#7dd3fc] shadow-sm"
+                : "text-[#7f9ab9] hover:text-[#eef7ff]"
             }`}
             onClick={() => setMode("table")}
             type="button"
@@ -152,7 +165,7 @@ export function DashboardChartCard({ widget }: { widget: DashboardWidgetView }) 
 
       <WidgetWarnings widget={widget} />
 
-      <p className={`${metaClassName} border-t border-[#e3e3dd] pt-3`}>
+      <p className={`${metaClassName} border-t border-[#1b3d6b] pt-3`}>
         Dataset v{widget.dataset_version ?? "—"} · Metric v{widget.metric_version ?? "—"}{" "}
         · Stored result {widget.result_id}
       </p>
@@ -162,18 +175,18 @@ export function DashboardChartCard({ widget }: { widget: DashboardWidgetView }) 
 
 export function DashboardTableCard({ widget }: { widget: DashboardWidgetView }) {
   return (
-    <article className={`${cardClassName} gap-4`}>
+    <article className={`${cardClassName} gap-4`} data-ws-reveal>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="break-words font-display text-[21px] leading-7 text-[#1b1c19]">
+          <h3 className="break-words font-display text-[21px] leading-7 text-[#eef7ff]">
             {widget.title}
           </h3>
-          <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#717973]">
+          <p className="mt-0.5 text-[11px] uppercase tracking-[0.08em] text-[#7f9ab9]">
             Data table · {tableSourceLabel(widget.table_source ?? "metrics")} ·{" "}
             {widgetUnitText(widget)}
           </p>
         </div>
-        <span className="rounded bg-[#f5f4ee] px-2 py-0.5 text-[10px] uppercase tracking-[0.06em] text-[#4f6356]">
+        <span className="rounded bg-[#0a1e3e] px-2 py-0.5 text-[10px] uppercase tracking-[0.06em] text-[#93aac8]">
           Stored
         </span>
       </div>
@@ -186,7 +199,7 @@ export function DashboardTableCard({ widget }: { widget: DashboardWidgetView }) 
 
       <WidgetWarnings widget={widget} />
 
-      <p className={`${metaClassName} border-t border-[#e3e3dd] pt-3`}>
+      <p className={`${metaClassName} border-t border-[#1b3d6b] pt-3`}>
         Dataset v{widget.dataset_version ?? "—"} · {widget.row_count} rows · Stored result{" "}
         {widget.result_id}
       </p>
@@ -230,7 +243,7 @@ function DashboardChartTable({ widget }: { widget: DashboardWidgetView }) {
 
 function TableUnavailable({ label }: { label: string }) {
   return (
-    <p className="rounded-lg bg-[#f5f4ee] p-3 text-[12px] leading-5 text-[#717973]">
+    <p className="rounded-lg bg-[#0a1e3e] p-3 text-[12px] leading-5 text-[#7f9ab9]">
       The stored result does not include {label}.
     </p>
   );
@@ -252,23 +265,25 @@ function LineChartView({ widget }: { widget: DashboardWidgetView }) {
           data={data}
           margin={{ bottom: 4, left: 0, right: 12, top: 8 }}
         >
-          <CartesianGrid stroke="#e3e3dd" strokeDasharray="3 3" vertical={false} />
+          <CartesianGrid stroke="#1b3d6b" strokeDasharray="3 3" vertical={false} />
           <XAxis
-            axisLine={{ stroke: "#c1c8c1" }}
+            axisLine={{ stroke: "#2a5486" }}
             dataKey="tick"
             minTickGap={24}
-            tick={{ fill: "#717973", fontSize: 11 }}
+            tick={{ fill: "#7f9ab9", fontSize: 11 }}
             tickLine={false}
           />
           <YAxis
             axisLine={false}
-            tick={{ fill: "#717973", fontSize: 11 }}
+            tick={{ fill: "#7f9ab9", fontSize: 11 }}
             tickFormatter={(value: number) => formatCompactValue(value, widget.unit)}
             tickLine={false}
             width={64}
           />
           <Tooltip
-            contentStyle={{ borderColor: "#e3e3dd", borderRadius: 8, fontSize: 12 }}
+            contentStyle={tooltipContentStyle}
+            itemStyle={tooltipItemStyle}
+            labelStyle={tooltipLabelStyle}
             formatter={(value) =>
               formatMetricValue(
                 typeof value === "number" ? value : Number(value),
@@ -282,7 +297,7 @@ function LineChartView({ widget }: { widget: DashboardWidgetView }) {
             dot={data.length <= 60 ? { r: 2.5 } : false}
             isAnimationActive={false}
             name={metricLabel(widget.metric)}
-            stroke="#2f5844"
+            stroke="#7dd3fc"
             strokeWidth={2}
             type="linear"
           />
@@ -309,10 +324,10 @@ function BarChartView({ widget }: { widget: DashboardWidgetView }) {
           layout="vertical"
           margin={{ bottom: 4, left: 0, right: 16, top: 8 }}
         >
-          <CartesianGrid horizontal={false} stroke="#e3e3dd" strokeDasharray="3 3" />
+          <CartesianGrid horizontal={false} stroke="#1b3d6b" strokeDasharray="3 3" />
           <XAxis
-            axisLine={{ stroke: "#c1c8c1" }}
-            tick={{ fill: "#717973", fontSize: 11 }}
+            axisLine={{ stroke: "#2a5486" }}
+            tick={{ fill: "#7f9ab9", fontSize: 11 }}
             tickFormatter={(value: number) => formatCompactValue(value, widget.unit)}
             tickLine={false}
             type="number"
@@ -320,13 +335,15 @@ function BarChartView({ widget }: { widget: DashboardWidgetView }) {
           <YAxis
             axisLine={false}
             dataKey="tick"
-            tick={{ fill: "#414943", fontSize: 11 }}
+            tick={{ fill: "#b6c9e2", fontSize: 11 }}
             tickLine={false}
             type="category"
             width={110}
           />
           <Tooltip
-            contentStyle={{ borderColor: "#e3e3dd", borderRadius: 8, fontSize: 12 }}
+            contentStyle={tooltipContentStyle}
+            itemStyle={tooltipItemStyle}
+            labelStyle={tooltipLabelStyle}
             formatter={(value) =>
               formatMetricValue(
                 typeof value === "number" ? value : Number(value),
@@ -336,7 +353,7 @@ function BarChartView({ widget }: { widget: DashboardWidgetView }) {
           />
           <Bar
             dataKey="value"
-            fill="#47715b"
+            fill="#38bdf8"
             isAnimationActive={false}
             name={metricLabel(widget.metric)}
             radius={[0, 4, 4, 0]}
@@ -349,11 +366,11 @@ function BarChartView({ widget }: { widget: DashboardWidgetView }) {
 
 function DashboardUnavailable({ widget }: { widget: DashboardWidgetView }) {
   return (
-    <div className="rounded-lg border border-[#f4b8b2] bg-[#fdf0ee] p-3" role="note">
-      <p className="text-[12px] font-semibold text-[#932a22]">
+    <div className="rounded-lg border border-[#5a2830] bg-[#2a1119] p-3" role="note">
+      <p className="text-[12px] font-semibold text-[#fca5a5]">
         {widget.reason_code ?? "METRIC_UNAVAILABLE"}
       </p>
-      <p className="mt-1 text-[13px] leading-5 text-[#414943]">
+      <p className="mt-1 text-[13px] leading-5 text-[#b6c9e2]">
         {widget.reason ?? "The stored result reports this metric as unavailable."}
       </p>
     </div>
@@ -365,11 +382,11 @@ function WidgetWarnings({ widget }: { widget: DashboardWidgetView }) {
   return (
     <ul
       aria-label={`Stored metric warnings for ${widget.title}`}
-      className="flex flex-col gap-1 rounded-lg bg-[#f5f4ee] p-3 text-[12px] leading-4 text-[#414943]"
+      className="flex flex-col gap-1 rounded-lg bg-[#0a1e3e] p-3 text-[12px] leading-4 text-[#b6c9e2]"
     >
       {widget.warnings.map((warning) => (
         <li key={`${warning.code}-${warning.message}`}>
-          <span className="font-mono text-[11px] text-[#717973]">{warning.code}</span>{" "}
+          <span className="font-mono text-[11px] text-[#7f9ab9]">{warning.code}</span>{" "}
           {warning.message}
         </li>
       ))}

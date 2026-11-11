@@ -28,6 +28,7 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { openWorkspace } from "@/lib/api/workspace";
 
+import { WorkspaceEmblem3D } from "./WorkspaceEmblem3D";
 import { WorkspaceShell } from "./WorkspaceShell";
 
 function formatError(caught: unknown, fallback: string): string {
@@ -760,14 +761,14 @@ export function ChatWorkspace({
   return (
     <WorkspaceShell activeSection="chat" onSignOut={onSignOut}>
       <div className="flex h-[calc(100vh-70px)] min-h-0">
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#e3e3dd] bg-[#f4f3ed] lg:flex">
-          <div className="flex items-center justify-between border-b border-[#e3e3dd] px-4 py-4">
-            <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#717973]">
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex">
+          <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7f9ab9]">
               Conversations
             </span>
             <button
               aria-label="Start a new conversation"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#7dd3fc] transition-colors hover:bg-[#12305c] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               disabled={!workspaceReady || isCreatingConversation}
               onClick={() => void handleNewConversation()}
               type="button"
@@ -785,30 +786,30 @@ export function ChatWorkspace({
                 <div
                   className={`mb-1 flex items-start gap-1 rounded-lg transition-colors ${
                     active
-                      ? "bg-white shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
-                      : "hover:bg-[#e9e8e2]"
+                      ? "bg-[#071733]/85 shadow-[0_1px_3px_rgba(0,8,14,0.35)]"
+                      : "hover:bg-[#12305c]"
                   }`}
                   key={conversation.id}
                 >
                   <button
-                    className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                    className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                     onClick={() => selectConversation(conversation)}
                     type="button"
                   >
                     <span
                       className={`w-full truncate text-[13px] font-medium ${
-                        active ? "text-[#1b1c19]" : "text-[#414943]"
+                        active ? "text-[#eef7ff]" : "text-[#b6c9e2]"
                       }`}
                     >
                       {conversation.title || "Untitled analysis"}
                     </span>
-                    <span className="text-[11px] text-[#717973]">
+                    <span className="text-[11px] text-[#7f9ab9]">
                       {formatTimestamp(conversation.updated_at)}
                     </span>
                   </button>
                   <button
                     aria-label={`Delete ${conversation.title || "Untitled analysis"}`}
-                    className="mr-1 mt-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#717973] transition-colors hover:bg-[#f0deda] hover:text-[#8d3530] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mr-1 mt-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#7f9ab9] transition-colors hover:bg-[#3a1620] hover:text-[#fca5a5] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={
                       isDeleting || isSwitchingConversation || isCreatingConversation
                     }
@@ -827,21 +828,25 @@ export function ChatWorkspace({
         </aside>
 
         <section className="flex min-w-0 flex-1 flex-col">
-          <header className="border-b border-[#e3e3dd] bg-[#faf9f3]/95 px-5 py-4 backdrop-blur sm:px-8">
+          <header className="border-b border-[#1b3d6b] bg-[#020a1a]/95 px-5 py-4 backdrop-blur sm:px-8">
             <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="font-display text-[24px] leading-8 text-[#1b1c19]">
-                    Data analyst
-                  </h1>
-                  <p className="text-[13px] leading-5 text-[#4f6356]">
-                    Upload a document and the agent will clean, validate, and analyze it.
-                  </p>
+                <div className="flex min-w-0 items-center gap-3">
+                  <WorkspaceEmblem3D className="ws-emblem--header" variant="chat" />
+                  <div>
+                    <h1 className="font-display text-[24px] leading-8 text-[#eef7ff]">
+                      Data analyst
+                    </h1>
+                    <p className="text-[13px] leading-5 text-[#93aac8]">
+                      Upload a document and the agent will clean, validate, and analyze
+                      it.
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2 lg:hidden">
                   <button
                     aria-label="Open conversation history"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady}
                     onClick={() => setIsHistoryOpen(true)}
                     type="button"
@@ -852,7 +857,7 @@ export function ChatWorkspace({
                     History
                   </button>
                   <button
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#c1c8c1] bg-white px-3 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady || isCreatingConversation}
                     onClick={() => void handleNewConversation()}
                     type="button"
@@ -866,15 +871,15 @@ export function ChatWorkspace({
               </div>
               {currentTask && currentTask.status !== "completed" ? (
                 <div>
-                  <div className="mb-1 flex items-center justify-between gap-3 text-[12px] text-[#4f6356]">
+                  <div className="mb-1 flex items-center justify-between gap-3 text-[12px] text-[#93aac8]">
                     <span className="truncate">
                       {currentTask.currentStep || "Working…"}
                     </span>
                     <span>{currentTask.progressPercent}%</span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#e3e3dd]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b3d6b]">
                     <div
-                      className="h-full rounded-full bg-[#47715b] transition-all duration-500"
+                      className="h-full rounded-full bg-[#38bdf8] transition-all duration-500"
                       style={{ width: `${currentTask.progressPercent}%` }}
                     />
                   </div>
@@ -890,12 +895,12 @@ export function ChatWorkspace({
               {isCreatingConversation ? (
                 <section
                   aria-live="polite"
-                  className="rounded-xl border border-[#e3e3dd] bg-white px-5 py-4"
+                  className="rounded-xl border border-[#1b3d6b] bg-[#071733]/85 px-5 py-4"
                 >
-                  <div className="flex items-center gap-3 text-[13px] text-[#4f6356]">
+                  <div className="flex items-center gap-3 text-[13px] text-[#93aac8]">
                     <span
                       aria-hidden="true"
-                      className="home-icon animate-pulse text-[18px] text-[#47715b]"
+                      className="home-icon animate-pulse text-[18px] text-[#38bdf8]"
                     >
                       forum
                     </span>
@@ -909,12 +914,12 @@ export function ChatWorkspace({
               thoughts.length === 0 ? (
                 <section
                   aria-live="polite"
-                  className="rounded-xl border border-[#e3e3dd] bg-white px-5 py-4"
+                  className="rounded-xl border border-[#1b3d6b] bg-[#071733]/85 px-5 py-4"
                 >
-                  <div className="flex items-center gap-3 text-[13px] text-[#4f6356]">
+                  <div className="flex items-center gap-3 text-[13px] text-[#93aac8]">
                     <span
                       aria-hidden="true"
-                      className="home-icon animate-pulse text-[18px] text-[#47715b]"
+                      className="home-icon animate-pulse text-[18px] text-[#38bdf8]"
                     >
                       sync
                     </span>
@@ -924,11 +929,11 @@ export function ChatWorkspace({
               ) : isSwitchingConversation ? (
                 <div
                   aria-live="polite"
-                  className="flex items-center gap-2 rounded-lg border border-[#e3e3dd] bg-[#f8f7f1] px-3 py-2 text-[12px] text-[#4f6356]"
+                  className="flex items-center gap-2 rounded-lg border border-[#1b3d6b] bg-[#0a1e3e] px-3 py-2 text-[12px] text-[#93aac8]"
                 >
                   <span
                     aria-hidden="true"
-                    className="home-icon animate-pulse text-[15px] text-[#47715b]"
+                    className="home-icon animate-pulse text-[15px] text-[#38bdf8]"
                   >
                     sync
                   </span>
@@ -939,18 +944,19 @@ export function ChatWorkspace({
               {showWorkspaceError ? (
                 <section
                   aria-live="assertive"
-                  className="rounded-xl border border-[#ffdad6] bg-white p-5"
+                  className="rounded-xl border border-[#3a1620] bg-[#071733]/85 p-5"
+                  data-ws-reveal
                   role="alert"
                 >
-                  <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#932a22]">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#fca5a5]">
                     Workspace unavailable
                   </p>
-                  <p className="mt-2 text-[14px] leading-6 text-[#414943]">
+                  <p className="mt-2 text-[14px] leading-6 text-[#b6c9e2]">
                     {error ||
                       "The workspace could not be opened. Check that the backend is running, your API URL is correct, and you are signed in."}
                   </p>
                   <button
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                     onClick={() => void initializeWorkspace()}
                     type="button"
                   >
@@ -972,15 +978,18 @@ export function ChatWorkspace({
               ) : null}
 
               {needsHumanInput ? (
-                <section className="rounded-xl border border-[#d8c9a8] bg-[#fdf8ea] p-5 shadow-[0_1px_3px_rgba(20,32,25,0.04)]">
-                  <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7a5c1e]">
+                <section
+                  className="rounded-xl border border-[#5a4a24] bg-[#2a2312]/80 p-5 shadow-[0_1px_3px_rgba(0,8,14,0.35)]"
+                  data-ws-reveal
+                >
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#fcd34d]">
                     Your decision
                   </p>
-                  <h2 className="mt-1 font-display text-[20px] leading-7 text-[#1b1c19]">
+                  <h2 className="mt-1 font-display text-[20px] leading-7 text-[#eef7ff]">
                     What should I create next?
                   </h2>
                   {humanPrompt ? (
-                    <p className="mt-2 whitespace-pre-line text-[14px] leading-6 text-[#414943]">
+                    <p className="mt-2 whitespace-pre-line text-[14px] leading-6 text-[#b6c9e2]">
                       {humanPrompt}
                     </p>
                   ) : null}
@@ -990,7 +999,7 @@ export function ChatWorkspace({
                       : (["dashboard", "report", "both", "follow_up"] as ChatAction[])
                     ).map((action) => (
                       <button
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#47715b] px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-3.5 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
                         disabled={isSending}
                         key={action}
                         onClick={() => void handleAction(action)}
@@ -1009,7 +1018,7 @@ export function ChatWorkspace({
               {error && workspaceReady ? (
                 <div
                   aria-live="assertive"
-                  className="rounded-lg border border-[#ffdad6] bg-white px-4 py-3 text-[13px] text-[#932a22]"
+                  className="rounded-lg border border-[#3a1620] bg-[#071733]/85 px-4 py-3 text-[13px] text-[#fca5a5]"
                   role="alert"
                 >
                   {error}
@@ -1020,11 +1029,11 @@ export function ChatWorkspace({
             </div>
           </div>
 
-          <div className="border-t border-[#e3e3dd] bg-white px-5 py-4 sm:px-8">
+          <div className="border-t border-[#1b3d6b] bg-[#071733]/85 px-5 py-4 sm:px-8">
             <div className="mx-auto w-full max-w-[900px]">
               {uploads.length > 0 ? (
                 <div className="mb-2">
-                  <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-[#717973]">
+                  <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-[#7f9ab9]">
                     Documents in this conversation
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -1032,8 +1041,8 @@ export function ChatWorkspace({
                       <span
                         className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] ${
                           upload.status === "failed"
-                            ? "bg-[#ffdad6] text-[#932a22]"
-                            : "bg-[#efeee8] text-[#4f6356]"
+                            ? "bg-[#3a1620] text-[#fca5a5]"
+                            : "bg-[#10294f] text-[#93aac8]"
                         }`}
                         key={upload.id}
                         title={
@@ -1055,13 +1064,13 @@ export function ChatWorkspace({
                 <div className="mb-2 flex flex-wrap gap-1.5">
                   {files.map((file) => (
                     <span
-                      className="inline-flex items-center gap-1 rounded bg-[#d2e8d8] px-2 py-1 text-[11px] text-[#2f5844]"
+                      className="inline-flex items-center gap-1 rounded bg-[#0f3a63] px-2 py-1 text-[11px] text-[#7dd3fc]"
                       key={`${file.name}-${file.size}`}
                     >
                       {file.name}
                       <button
                         aria-label={`Remove ${file.name}`}
-                        className="ml-1 rounded p-0.5 hover:bg-[#b9dcc2] focus:outline-none focus:ring-1 focus:ring-[#47715b]"
+                        className="ml-1 rounded p-0.5 hover:bg-[#1d4d78] focus:outline-none focus:ring-1 focus:ring-[#38bdf8]"
                         onClick={() =>
                           setFiles((current) => current.filter((item) => item !== file))
                         }
@@ -1076,7 +1085,7 @@ export function ChatWorkspace({
                 </div>
               ) : null}
 
-              <div className="flex items-end gap-2 rounded-xl border border-[#c1c8c1] bg-white p-2 focus-within:border-[#47715b] focus-within:ring-1 focus-within:ring-[#47715b]">
+              <div className="ws-composer flex items-end gap-2 rounded-xl border border-[#2a5486] bg-[#071733]/85 p-2 focus-within:border-[#38bdf8] focus-within:ring-1 focus-within:ring-[#38bdf8]">
                 <input
                   accept={ACCEPTED_FILES}
                   className="hidden"
@@ -1092,7 +1101,7 @@ export function ChatWorkspace({
                 />
                 <button
                   aria-label="Attach documents"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#4f6356] transition-colors hover:bg-[#efeee8] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#93aac8] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!canSend}
                   onClick={() => fileInputRef.current?.click()}
                   type="button"
@@ -1103,7 +1112,7 @@ export function ChatWorkspace({
                 </button>
                 <textarea
                   aria-label="Message the data analyst"
-                  className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#1b1c19] placeholder:text-[#717973] focus:outline-none disabled:cursor-not-allowed"
+                  className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#eef7ff] placeholder:text-[#7f9ab9] focus:outline-none disabled:cursor-not-allowed"
                   disabled={!workspaceReady || isSending || isConversationBusy}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -1128,7 +1137,7 @@ export function ChatWorkspace({
                   value={input}
                 />
                 <button
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#47715b] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!canSend || (!input.trim() && files.length === 0)}
                   onClick={() => void handleSend()}
                   type="button"
@@ -1139,7 +1148,7 @@ export function ChatWorkspace({
                   </span>
                 </button>
               </div>
-              <p className="mt-2 text-center text-[11px] text-[#717973]">
+              <p className="mt-2 text-center text-[11px] text-[#7f9ab9]">
                 Numbers come from deterministic analysis. Nothing is invented.
               </p>
             </div>
@@ -1156,28 +1165,28 @@ export function ChatWorkspace({
         >
           <button
             aria-label="Cancel delete"
-            className="absolute inset-0 bg-[#1b1c19]/35"
+            className="absolute inset-0 bg-[#eef7ff]/35"
             disabled={Boolean(deletingConversationId)}
             onClick={closeDeleteDialog}
             type="button"
           />
-          <div className="absolute left-1/2 top-1/2 w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-[#e3e3dd] bg-white p-5 shadow-[0_16px_40px_rgba(20,32,25,0.18)]">
+          <div className="absolute left-1/2 top-1/2 w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-5 shadow-[0_16px_40px_rgba(0,8,14,0.5)]">
             <div className="flex items-start gap-3">
               <span
                 aria-hidden="true"
-                className="home-icon mt-0.5 rounded-full bg-[#ffedea] p-2 text-[20px] text-[#8d3530]"
+                className="home-icon mt-0.5 rounded-full bg-[#3a1620] p-2 text-[20px] text-[#fca5a5]"
               >
                 delete
               </span>
               <div className="min-w-0 flex-1">
                 <h2
-                  className="text-[16px] font-semibold text-[#1b1c19]"
+                  className="text-[16px] font-semibold text-[#eef7ff]"
                   id="delete-conversation-title"
                 >
                   Delete conversation?
                 </h2>
-                <p className="mt-1.5 text-[13px] leading-5 text-[#414943]">
-                  <span className="font-medium text-[#1b1c19]">
+                <p className="mt-1.5 text-[13px] leading-5 text-[#b6c9e2]">
+                  <span className="font-medium text-[#eef7ff]">
                     {conversationToDelete.title?.trim() || "Untitled analysis"}
                   </span>{" "}
                   and its messages will be permanently removed. This can’t be undone.
@@ -1187,7 +1196,7 @@ export function ChatWorkspace({
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 autoFocus
-                className="rounded-lg border border-[#c1c8c1] bg-white px-4 py-2 text-[13px] font-medium text-[#414943] transition-colors hover:bg-[#f5f4ee] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-lg border border-[#2a5486] bg-[#071733]/85 px-4 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={Boolean(deletingConversationId)}
                 onClick={closeDeleteDialog}
                 type="button"
@@ -1195,7 +1204,7 @@ export function ChatWorkspace({
                 Cancel
               </button>
               <button
-                className="inline-flex items-center gap-2 rounded-lg bg-[#ba1a1a] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#a31515] focus:outline-none focus:ring-2 focus:ring-[#ba1a1a] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#ef4444] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#dc2626] focus:outline-none focus:ring-2 focus:ring-[#ef4444] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={Boolean(deletingConversationId)}
                 onClick={() => void confirmDeleteConversation()}
                 type="button"
@@ -1228,19 +1237,19 @@ export function ChatWorkspace({
         >
           <button
             aria-label="Close conversation history"
-            className="absolute inset-0 bg-[#1b1c19]/20"
+            className="absolute inset-0 bg-[#eef7ff]/20"
             onClick={() => setIsHistoryOpen(false)}
             type="button"
           />
-          <aside className="absolute inset-y-0 left-0 flex w-[min(20rem,100%)] flex-col border-r border-[#e3e3dd] bg-[#f4f3ed] shadow-[0_8px_30px_rgba(20,32,25,0.12)]">
-            <div className="flex items-center justify-between border-b border-[#e3e3dd] px-4 py-4">
-              <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#717973]">
+          <aside className="absolute inset-y-0 left-0 flex w-[min(20rem,100%)] flex-col border-r border-[#1b3d6b] bg-[#06142b] shadow-[0_8px_30px_rgba(0,8,14,0.45)]">
+            <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7f9ab9]">
                 Conversations
               </span>
               <div className="flex items-center gap-1">
                 <button
                   aria-label="Start a new conversation"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#2f5844] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#7dd3fc] transition-colors hover:bg-[#12305c] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!workspaceReady || isCreatingConversation}
                   onClick={() => void handleNewConversation()}
                   type="button"
@@ -1251,7 +1260,7 @@ export function ChatWorkspace({
                 </button>
                 <button
                   aria-label="Close history"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#414943] transition-colors hover:bg-[#e9e8e2] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#b6c9e2] transition-colors hover:bg-[#12305c] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                   onClick={() => setIsHistoryOpen(false)}
                   type="button"
                 >
@@ -1263,7 +1272,7 @@ export function ChatWorkspace({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {conversations.length === 0 ? (
-                <p className="px-3 py-4 text-[13px] text-[#717973]">
+                <p className="px-3 py-4 text-[13px] text-[#7f9ab9]">
                   No conversations yet.
                 </p>
               ) : (
@@ -1274,30 +1283,30 @@ export function ChatWorkspace({
                     <div
                       className={`mb-1 flex items-start gap-1 rounded-lg transition-colors ${
                         active
-                          ? "bg-white shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
-                          : "hover:bg-[#e9e8e2]"
+                          ? "bg-[#071733]/85 shadow-[0_1px_3px_rgba(0,8,14,0.35)]"
+                          : "hover:bg-[#12305c]"
                       }`}
                       key={conversation.id}
                     >
                       <button
-                        className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+                        className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-left focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                         onClick={() => selectConversation(conversation)}
                         type="button"
                       >
                         <span
                           className={`w-full truncate text-[13px] font-medium ${
-                            active ? "text-[#1b1c19]" : "text-[#414943]"
+                            active ? "text-[#eef7ff]" : "text-[#b6c9e2]"
                           }`}
                         >
                           {conversation.title || "Untitled analysis"}
                         </span>
-                        <span className="text-[11px] text-[#717973]">
+                        <span className="text-[11px] text-[#7f9ab9]">
                           {formatTimestamp(conversation.updated_at)}
                         </span>
                       </button>
                       <button
                         aria-label={`Delete ${conversation.title || "Untitled analysis"}`}
-                        className="mr-1 mt-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#717973] transition-colors hover:bg-[#f0deda] hover:text-[#8d3530] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="mr-1 mt-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#7f9ab9] transition-colors hover:bg-[#3a1620] hover:text-[#fca5a5] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                         disabled={
                           isDeleting || isSwitchingConversation || isCreatingConversation
                         }
@@ -1353,14 +1362,17 @@ function MessageBubble({
     : [];
 
   return (
-    <article className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <article
+      className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+      data-ws-reveal
+    >
       <div
-        className={`max-w-[85%] rounded-xl px-4 py-3 text-[14px] leading-6 shadow-[0_1px_3px_rgba(20,32,25,0.04)] sm:max-w-[75%] ${
+        className={`max-w-[85%] rounded-xl px-4 py-3 text-[14px] leading-6 shadow-[0_1px_3px_rgba(0,8,14,0.35)] sm:max-w-[75%] ${
           isUser
-            ? "bg-[#47715b] text-white"
+            ? "bg-[#38bdf8] text-[#03202a]"
             : error
-              ? "border border-[#ffdad6] bg-white text-[#932a22]"
-              : "border border-[#e3e3dd] bg-white text-[#1b1c19]"
+              ? "border border-[#3a1620] bg-[#071733]/85 text-[#fca5a5]"
+              : "border border-[#1b3d6b] bg-[#071733]/85 text-[#eef7ff]"
         }`}
       >
         {attachments.length > 0 ? (
@@ -1368,7 +1380,9 @@ function MessageBubble({
             {attachments.map((name) => (
               <span
                 className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] ${
-                  isUser ? "bg-white/15 text-white" : "bg-[#efeee8] text-[#4f6356]"
+                  isUser
+                    ? "bg-[#eef7ff]/15 text-[#03202a]"
+                    : "bg-[#10294f] text-[#93aac8]"
                 }`}
                 key={`${message.id}-${name}`}
               >
@@ -1385,7 +1399,7 @@ function MessageBubble({
           <div className="mt-2 flex flex-wrap gap-2">
             {dashboardId ? (
               <a
-                className="inline-flex items-center gap-1 rounded border border-[#c1c8c1] bg-[#f5f4ee] px-2 py-1 text-[12px] font-medium text-[#2f5844] hover:bg-[#e9e8e2]"
+                className="inline-flex items-center gap-1 rounded border border-[#2a5486] bg-[#0a1e3e] px-2 py-1 text-[12px] font-medium text-[#7dd3fc] hover:bg-[#12305c]"
                 href={`/dashboards/${encodeURIComponent(dashboardId)}`}
               >
                 Open dashboard
@@ -1393,7 +1407,7 @@ function MessageBubble({
             ) : null}
             {reportId ? (
               <a
-                className="inline-flex items-center gap-1 rounded border border-[#c1c8c1] bg-[#f5f4ee] px-2 py-1 text-[12px] font-medium text-[#2f5844] hover:bg-[#e9e8e2]"
+                className="inline-flex items-center gap-1 rounded border border-[#2a5486] bg-[#0a1e3e] px-2 py-1 text-[12px] font-medium text-[#7dd3fc] hover:bg-[#12305c]"
                 href={`/reports/${encodeURIComponent(reportId)}`}
               >
                 Open report
@@ -1401,7 +1415,9 @@ function MessageBubble({
             ) : null}
           </div>
         ) : null}
-        <p className={`mt-1 text-[10px] ${isUser ? "text-white/70" : "text-[#717973]"}`}>
+        <p
+          className={`mt-1 text-[10px] ${isUser ? "text-[#03202a]/70" : "text-[#7f9ab9]"}`}
+        >
           {formatTimestamp(message.createdAt)}
         </p>
       </div>
@@ -1421,12 +1437,15 @@ function AgentActivity({
   }>;
 }) {
   return (
-    <section className="rounded-xl border border-[#e3e3dd] bg-[#f5f4ee] p-4">
-      <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.1em] text-[#4f6356]">
+    <section
+      className="rounded-xl border border-[#1b3d6b] bg-[#0a1e3e]/80 p-4"
+      data-ws-reveal
+    >
+      <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.1em] text-[#93aac8]">
         <span
           aria-hidden="true"
           className={`h-1.5 w-1.5 rounded-full ${
-            isStreaming ? "animate-pulse bg-[#47715b]" : "bg-[#717973]"
+            isStreaming ? "animate-pulse bg-[#38bdf8]" : "bg-[#7f9ab9]"
           }`}
         />
         Agent activity
@@ -1434,12 +1453,12 @@ function AgentActivity({
       <ul className="mt-3 flex flex-col gap-2">
         {thoughts.map((thought) => (
           <li
-            className="flex items-start gap-2 text-[13px] leading-5 text-[#414943]"
+            className="flex items-start gap-2 text-[13px] leading-5 text-[#b6c9e2]"
             key={thought.id}
           >
             <span
               aria-hidden="true"
-              className="home-icon mt-0.5 shrink-0 text-[16px] text-[#4f6356]"
+              className="home-icon mt-0.5 shrink-0 text-[16px] text-[#93aac8]"
             >
               {thought.thoughtType === "action"
                 ? "play_arrow"
@@ -1454,7 +1473,7 @@ function AgentActivity({
         ))}
       </ul>
       {isStreaming ? (
-        <p className="mt-3 text-[12px] text-[#47715b]">Working on your data…</p>
+        <p className="mt-3 text-[12px] text-[#38bdf8]">Working on your data…</p>
       ) : null}
     </section>
   );
@@ -1462,23 +1481,22 @@ function AgentActivity({
 
 function EmptyConversation({ onAttach }: { onAttach: () => void }) {
   return (
-    <section className="rounded-2xl border border-dashed border-[#c1c8c1] bg-white/60 px-6 py-12 text-center">
-      <span
-        aria-hidden="true"
-        className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#d2e8d8]/70 text-[#2f5844]"
-      >
-        <span className="home-icon text-[32px]">upload_file</span>
-      </span>
-      <h2 className="font-display text-[26px] leading-8 text-[#1b1c19]">
+    <section
+      className="ws-empty rounded-2xl border border-dashed border-[#2a5486] bg-[#071733]/85 px-6 py-12 text-center"
+      data-ws-reveal
+      data-ws-tilt
+    >
+      <WorkspaceEmblem3D className="ws-emblem--empty" variant="chat" />
+      <h2 className="font-display text-[26px] leading-8 text-[#eef7ff]">
         Upload a document to begin
       </h2>
-      <p className="mx-auto mt-2 max-w-md text-[14px] leading-6 text-[#414943]">
+      <p className="mx-auto mt-2 max-w-md text-[14px] leading-6 text-[#b6c9e2]">
         Attach a CSV, Excel, JSON, PDF, TXT, or Markdown file. The agent will inspect it,
         clean it only when needed, validate it, analyze it, and then ask how you want the
         results delivered.
       </p>
       <button
-        className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#47715b] px-5 py-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2f5844] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+        className="ws-magnetic mt-5 inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-5 py-2.5 text-[14px] font-semibold text-[#03202a] shadow-[0_10px_30px_rgba(56,189,248,0.28)] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
         onClick={onAttach}
         type="button"
       >
@@ -1499,9 +1517,9 @@ function LoadingConversation() {
       className="flex flex-col gap-3"
       role="status"
     >
-      <div className="h-16 w-2/3 animate-pulse rounded-xl bg-[#efeee8]" />
-      <div className="ml-auto h-12 w-1/2 animate-pulse rounded-xl bg-[#efeee8]" />
-      <div className="h-20 w-3/4 animate-pulse rounded-xl bg-[#efeee8]" />
+      <div className="h-16 w-2/3 animate-pulse rounded-xl bg-[#10294f]" />
+      <div className="ml-auto h-12 w-1/2 animate-pulse rounded-xl bg-[#10294f]" />
+      <div className="h-20 w-3/4 animate-pulse rounded-xl bg-[#10294f]" />
     </div>
   );
 }
