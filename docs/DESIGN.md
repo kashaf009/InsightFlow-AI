@@ -134,10 +134,12 @@ spacing:
   space-xl: 2rem
 ---
 
-> **Home page exception.** The marketing home page (`/`) uses the undersea
+> **Deep Current exception.** The marketing home page (`/`) and the
+> authenticated app surfaces (`/chat`, `/dashboards`, `/reports`) use the undersea
 > **Deep Current** theme documented in
 > [`DESIGN_HOME_UNDERSEA.md`](./DESIGN_HOME_UNDERSEA.md). This file continues to
-> govern the auth screens, chat workspace, dashboards, and reports.
+> govern the auth screens (`/login`, `/signup`, `/forgot-password`,
+> `/auth/callback`) and the underlying editorial type system.
 
 ## Brand & Style
 

@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+
+import { WorkspaceOcean } from "./WorkspaceOcean";
+import { useWorkspaceMotion } from "./useWorkspaceMotion";
 
 export type WorkspaceSection = "chat" | "dashboards" | "reports";
 
@@ -31,15 +34,24 @@ export function WorkspaceShell({
   onSignOut?: () => void;
 }) {
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  useWorkspaceMotion(shellRef);
 
   return (
-    <div className="workspace-shell min-h-screen bg-[#faf9f3] font-sans text-[#1b1c19]">
-      <header className="sticky top-0 z-30 flex h-[70px] items-center justify-between border-b border-[#e3e3dd] bg-[#faf9f3]/95 px-5 backdrop-blur lg:pr-8">
+    <div
+      className="workspace-shell relative min-h-screen bg-[#020a1a] font-sans text-[#eef7ff]"
+      ref={shellRef}
+    >
+      <WorkspaceOcean />
+      <header
+        className="sticky top-0 z-30 flex h-[70px] items-center justify-between border-b border-[#1b3d6b] bg-[#020a1a]/95 px-5 backdrop-blur lg:pr-8"
+        data-ws-header
+      >
         <div className="flex min-w-0 items-center gap-3">
           <button
             aria-expanded={isMobileNavigationOpen}
             aria-label="Toggle workspace navigation"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[#4f6356] hover:bg-[#efeee8] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 md:hidden"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[#93aac8] hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 md:hidden"
             onClick={() => setIsMobileNavigationOpen((current) => !current)}
             type="button"
           >
@@ -47,38 +59,41 @@ export function WorkspaceShell({
               menu
             </span>
           </button>
+          <span aria-hidden="true" className="ws-brand-orb">
+            <span className="ws-brand-orb-core" />
+          </span>
           <Link
-            className="shrink-0 font-display text-[20px] font-medium tracking-[-0.01em] text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+            className="shrink-0 font-display text-[20px] font-medium tracking-[-0.01em] text-[#eef7ff] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
             href="/chat"
           >
             InsightFlow AI
           </Link>
-          <div className="hidden items-center gap-2 text-[13px] text-[#4f6356] lg:flex">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#2f5844]" />
+          <div className="hidden items-center gap-2 text-[13px] text-[#93aac8] lg:flex">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#7dd3fc]" />
             Analysis agent ready
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-[14px] text-[#414943] lg:gap-4">
+        <div className="flex items-center gap-3 text-[14px] text-[#b6c9e2] lg:gap-4">
           <Link
-            className="hidden rounded-md px-3 py-1.5 text-[13px] font-medium text-[#4f6356] transition-colors hover:bg-[#efeee8] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 lg:inline-flex"
+            className="hidden rounded-md px-3 py-1.5 text-[13px] font-medium text-[#93aac8] transition-colors hover:bg-[#10294f] hover:text-[#eef7ff] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 lg:inline-flex"
             href="/chat"
           >
             New analysis
           </Link>
           {onSignOut ? (
             <button
-              className="rounded-md px-3 py-1.5 text-[13px] font-medium text-[#4f6356] transition-colors hover:bg-[#efeee8] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2"
+              className="rounded-md px-3 py-1.5 text-[13px] font-medium text-[#93aac8] transition-colors hover:bg-[#10294f] hover:text-[#eef7ff] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
               onClick={onSignOut}
               type="button"
             >
               Sign out
             </button>
           ) : null}
-          <span aria-hidden="true" className="h-8 w-px bg-[#e3e3dd]" />
+          <span aria-hidden="true" className="h-8 w-px bg-[#1b3d6b]" />
           <span
             aria-label="Signed-in workspace"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#2f5844] text-white"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#7dd3fc] text-[#03202a]"
             role="img"
           >
             <span aria-hidden="true" className="home-icon text-[18px]">
@@ -88,19 +103,25 @@ export function WorkspaceShell({
         </div>
       </header>
 
-      <aside className="fixed inset-y-[70px] left-0 z-20 hidden w-16 flex-col border-r border-[#e3e3dd] bg-[#f4f3ed] md:flex lg:w-60">
+      <aside
+        className="fixed inset-y-[70px] left-0 z-20 hidden w-16 flex-col border-r border-[#1b3d6b] bg-[#06142b]/90 backdrop-blur md:flex lg:w-60"
+        data-ws-rail
+      >
         <WorkspaceNavigation activeSection={activeSection} mobile={false} />
-        <div className="mt-auto border-t border-[#e3e3dd] px-4 py-4 text-[12px] text-[#717973] lg:px-5">
+        <div className="mt-auto border-t border-[#1b3d6b] px-4 py-4 text-[12px] text-[#7f9ab9] lg:px-5">
           <span className="hidden lg:inline">Unified workspace</span>
           <span className="flex items-center gap-2 lg:mt-1">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#2f5844]" />
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-[#7dd3fc] shadow-[0_0_8px_rgba(125,211,252,0.8)]"
+            />
             <span className="hidden lg:inline">PostgreSQL synced</span>
           </span>
         </div>
       </aside>
 
       {isMobileNavigationOpen ? (
-        <div className="border-b border-[#e3e3dd] bg-[#f4f3ed] px-5 py-4 md:hidden">
+        <div className="relative z-10 border-b border-[#1b3d6b] bg-[#06142b]/95 px-5 py-4 md:hidden">
           <WorkspaceNavigation
             activeSection={activeSection}
             mobile
@@ -109,7 +130,7 @@ export function WorkspaceShell({
         </div>
       ) : null}
 
-      <main className="md:pl-16 lg:pl-60">{children}</main>
+      <main className="relative z-10 md:pl-16 lg:pl-60">{children}</main>
     </div>
   );
 }
@@ -126,9 +147,10 @@ function WorkspaceNavigation({
   return (
     <nav aria-label="Workspace navigation" className="flex flex-col gap-1 p-3 lg:p-5">
       <Link
-        className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] text-[#414943] transition-colors hover:bg-[#e9e8e2] hover:text-[#1b1c19] focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 lg:px-2.5 ${
+        className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] text-[#b6c9e2] transition-colors hover:bg-[#12305c] hover:text-[#eef7ff] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 lg:px-2.5 ${
           mobile ? "justify-start" : "justify-center lg:justify-start"
         }`}
+        data-ws-nav-item
         href="/"
         onClick={onNavigate}
       >
@@ -137,22 +159,23 @@ function WorkspaceNavigation({
         </span>
         <span className={mobile ? "inline" : "hidden lg:inline"}>Back to home</span>
       </Link>
-      <span aria-hidden="true" className="my-2 h-px bg-[#e3e3dd]" />
-      <p className="mb-3 hidden px-2 text-[13px] font-medium uppercase tracking-[0.12em] text-[#717973] lg:block">
+      <span aria-hidden="true" className="my-2 h-px bg-[#1b3d6b]" />
+      <p className="mb-3 hidden px-2 text-[13px] font-medium uppercase tracking-[0.12em] text-[#7f9ab9] lg:block">
         Workspace
       </p>
       {navigation.map((item) => {
         const isActive = item.section === activeSection;
-        const className = `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] transition-colors focus:outline-none focus:ring-2 focus:ring-[#47715b] focus:ring-offset-2 lg:px-2.5 ${
+        const className = `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] transition-colors focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 lg:px-2.5 ${
           isActive
-            ? "bg-white font-semibold text-[#2f5844] shadow-[0_1px_3px_rgba(20,32,25,0.04)]"
-            : "text-[#414943] hover:bg-[#e9e8e2] hover:text-[#1b1c19]"
+            ? "bg-[#071733]/85 font-semibold text-[#7dd3fc] shadow-[0_1px_3px_rgba(0,8,14,0.35)]"
+            : "text-[#b6c9e2] hover:bg-[#12305c] hover:text-[#eef7ff]"
         } ${mobile ? "justify-start" : "justify-center lg:justify-start"}`;
 
         return (
           <Link
             aria-current={isActive ? "page" : undefined}
             className={className}
+            data-ws-nav-item
             href={item.href}
             key={item.section}
             onClick={onNavigate}
@@ -164,7 +187,7 @@ function WorkspaceNavigation({
             {isActive ? (
               <span
                 aria-hidden="true"
-                className="ml-auto h-1.5 w-1.5 rounded-full bg-[#2f5844]"
+                className="ml-auto h-1.5 w-1.5 rounded-full bg-[#7dd3fc]"
               />
             ) : null}
           </Link>
