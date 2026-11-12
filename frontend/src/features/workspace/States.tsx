@@ -49,7 +49,7 @@ export function ErrorState({
     >
       <div className="flex items-start gap-4">
         <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#3a1620]/70 text-[#fca5a5]">
-          <span aria-hidden="true" className="home-icon text-[24px]">
+          <span aria-hidden="true" className="ws-icon text-[24px]">
             error_outline
           </span>
         </span>
@@ -73,11 +73,11 @@ export function ErrorState({
       ) : null}
       <div className="mt-6 flex justify-end border-t border-[#1b3d6b] pt-5">
         <button
-          className="inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-5 py-2.5 text-[14px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+          className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-5 py-2.5 text-[14px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
           onClick={onRetry}
           type="button"
         >
-          <span aria-hidden="true" className="home-icon text-[18px]">
+          <span aria-hidden="true" className="ws-icon text-[18px]">
             refresh
           </span>
           Try again
@@ -102,7 +102,7 @@ export function EmptyState({
         aria-hidden="true"
         className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#0f3a63]/60 text-[#7dd3fc]"
       >
-        <span className="home-icon text-[28px]">{icon}</span>
+        <span className="ws-icon text-[28px]">{icon}</span>
       </span>
       <h2 className="font-display text-[24px] leading-8 text-[#eef7ff]">{title}</h2>
       <p className="mt-2 max-w-md text-[14px] leading-6 text-[#b6c9e2]">{message}</p>

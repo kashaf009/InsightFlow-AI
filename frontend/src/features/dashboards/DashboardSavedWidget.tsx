@@ -282,6 +282,7 @@ function LineChartView({ widget }: { widget: DashboardWidgetView }) {
           />
           <Tooltip
             contentStyle={tooltipContentStyle}
+            cursor={{ stroke: "#2a5486", strokeDasharray: "4 4" }}
             itemStyle={tooltipItemStyle}
             labelStyle={tooltipLabelStyle}
             formatter={(value) =>
@@ -342,6 +343,7 @@ function BarChartView({ widget }: { widget: DashboardWidgetView }) {
           />
           <Tooltip
             contentStyle={tooltipContentStyle}
+            cursor={{ fill: "rgba(125, 211, 252, 0.06)" }}
             itemStyle={tooltipItemStyle}
             labelStyle={tooltipLabelStyle}
             formatter={(value) =>

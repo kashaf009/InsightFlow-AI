@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, type RefObject } from "react";
 
 type GsapModule = typeof import("gsap");
+
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /**
  * Workspace choreography: a short header/rail entrance, staggered reveals for
@@ -13,7 +16,7 @@ type GsapModule = typeof import("gsap");
  * entirely when the visitor prefers reduced motion.
  */
 export function useWorkspaceMotion(rootRef: RefObject<HTMLElement | null>) {
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || typeof window === "undefined") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -21,9 +24,18 @@ export function useWorkspaceMotion(rootRef: RefObject<HTMLElement | null>) {
     let disposed = false;
     let cleanup: (() => void) | undefined;
 
+    // Hold entrance targets at opacity 0 from the first paint. The class is
+    // removed in the same task that GSAP sets its own start values, so there is
+    // no flash of visible content before the animation rewinds.
+    root.classList.add("ws-motion-pending");
+
     void import("gsap")
       .then((module) => {
-        if (disposed) return;
+        if (disposed) {
+          root.classList.remove("ws-motion-pending");
+          return;
+        }
+        root.classList.remove("ws-motion-pending");
         const gsap = (module.default ?? module) as GsapModule["default"];
 
         const context = gsap.context(() => {
@@ -54,18 +66,51 @@ export function useWorkspaceMotion(rootRef: RefObject<HTMLElement | null>) {
             clearProps: "transform,opacity",
           });
 
+          // Route arrival: a short dive out of the water rather than a hard cut.
+          // The shell remounts per route, so this also plays when moving from
+          // chat to a dashboard or report.
+          const page = root.querySelector("[data-ws-page]");
+          if (page) {
+            gsap.fromTo(
+              page,
+              {
+                transformPerspective: 1200,
+                rotationX: 2.4,
+                y: 16,
+                scale: 0.992,
+                opacity: 0,
+                filter: "blur(7px)",
+              },
+              {
+                rotationX: 0,
+                y: 0,
+                scale: 1,
+                opacity: 1,
+                filter: "blur(0px)",
+                duration: 0.62,
+                delay: 0.04,
+                ease: "power3.out",
+                clearProps: "transform,opacity,filter",
+              },
+            );
+          }
+
           const seen = new WeakSet<Element>();
           const reveal = (element: Element, index = 0) => {
             if (!(element instanceof HTMLElement) || seen.has(element)) return;
             seen.add(element);
-            gsap.from(element, {
-              y: 18,
-              opacity: 0,
-              duration: 0.5,
-              delay: Math.min(index, 7) * 0.035,
-              ease: "power3.out",
-              clearProps: "transform,opacity",
-            });
+            gsap.fromTo(
+              element,
+              { y: 18, opacity: 0 },
+              {
+                y: 0,
+                opacity: 1,
+                duration: 0.5,
+                delay: Math.min(index, 7) * 0.035,
+                ease: "power3.out",
+                clearProps: "transform,opacity",
+              },
+            );
           };
 
           root
@@ -157,11 +202,13 @@ export function useWorkspaceMotion(rootRef: RefObject<HTMLElement | null>) {
         };
       })
       .catch(() => {
-        // Motion is decorative; leave the static layout in place.
+        // Motion is decorative; reveal the static layout if the chunk fails.
+        root.classList.remove("ws-motion-pending");
       });
 
     return () => {
       disposed = true;
+      root.classList.remove("ws-motion-pending");
       cleanup?.();
     };
   }, [rootRef]);

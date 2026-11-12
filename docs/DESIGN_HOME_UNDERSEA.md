@@ -305,6 +305,17 @@ a deliberate halo rather than a white box.
   all geometry/material/texture.
 - **`ws-brand-orb`** — a pure-CSS 3D water bead in the shell header with two
   counter-rotating orbit rings. No extra WebGL context.
+- **`ws-orb`** — a CSS-only 3D bead used as the agent avatar beside assistant
+  messages and as the live activity lamp. Cyan for the agent, glacial blue for
+  the user; rings and glow animate only while the tab is visible.
+- **`ws-artifact`** — a CSS 3D result card rendered inside chat when a message
+  carries a `dashboard_id` or `report_id`. The whole card is a link, so one click
+  dives from chat into the saved dashboard or report; its layered icon stage
+  tilts in perspective and the arrow lifts on hover/focus.
+- **`ws-btn3d`** — a shared button depth system (`--primary`, `--ghost`,
+  `--danger`, `--icon`). Solid bottom edge, inset highlight, hover lift, press
+  compression, and a one-shot light sweep. Applied to primary and secondary app
+  actions; disabled states drop the lift and desaturate.
 - **`ws-card`** — 2D tilt with a cursor-following radial glow written to
   `--ws-glow-x` / `--ws-glow-y`. Applied to KPI cards, list cards, and the chat
   empty state only; dense tables and report prose stay flat.
@@ -313,11 +324,17 @@ a deliberate halo rather than a white box.
 
 `useWorkspaceMotion` lazy-imports GSAP so the server render and node tests never
 load browser-only code. Inside a `gsap.context()` scoped to the shell it runs a
-short header/rail/nav entrance, staggers `[data-ws-reveal]`, and binds
-fine-pointer tilt to `[data-ws-tilt]`. A `MutationObserver` reveals streamed chat
-messages and newly rendered widgets. Animation uses transform/opacity only,
-`clearProps` after each entrance, and every listener/observer is torn down on
-unmount. Reduced motion skips GSAP entirely and collapses transitions to 0.01ms.
+short header/rail/nav entrance, a route-arrival dive on `[data-ws-page]`
+(perspective, small rise, blur clear), staggers `[data-ws-reveal]`, and binds
+fine-pointer tilt to `[data-ws-tilt]`. Because each workspace route mounts its
+own shell, that arrival animation also plays when moving from chat to a
+dashboard or report. `ws-route-sweep` adds one CSS pressure ring per arrival.
+A `MutationObserver` reveals streamed chat messages and newly rendered widgets.
+The entrance class `ws-motion-pending` holds targets at opacity 0 until GSAP is
+ready, so content never flashes and re-animates. Animation uses transform,
+opacity, and a short filter fade, `clearProps` after each entrance, and every
+listener/observer is torn down on unmount. Reduced motion skips GSAP entirely,
+hides the sweep, and collapses transitions to 0.01ms.
 
 ### Charts on dark glass
 

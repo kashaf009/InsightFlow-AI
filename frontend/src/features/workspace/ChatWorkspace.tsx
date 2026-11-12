@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -760,7 +761,7 @@ export function ChatWorkspace({
 
   return (
     <WorkspaceShell activeSection="chat" onSignOut={onSignOut}>
-      <div className="flex h-[calc(100vh-70px)] min-h-0">
+      <div className="flex h-[calc(100dvh-70px)] min-h-0">
         <aside className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex">
           <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
             <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7f9ab9]">
@@ -773,7 +774,7 @@ export function ChatWorkspace({
               onClick={() => void handleNewConversation()}
               type="button"
             >
-              <span aria-hidden="true" className="home-icon text-[18px]">
+              <span aria-hidden="true" className="ws-icon text-[18px]">
                 add
               </span>
             </button>
@@ -786,7 +787,7 @@ export function ChatWorkspace({
                 <div
                   className={`mb-1 flex items-start gap-1 rounded-lg transition-colors ${
                     active
-                      ? "bg-[#071733]/85 shadow-[0_1px_3px_rgba(0,8,14,0.35)]"
+                      ? "bg-[#0f3a63]/55 shadow-[inset_2px_0_0_#38bdf8]"
                       : "hover:bg-[#12305c]"
                   }`}
                   key={conversation.id}
@@ -817,7 +818,7 @@ export function ChatWorkspace({
                     title="Delete conversation"
                     type="button"
                   >
-                    <span aria-hidden="true" className="home-icon text-[16px]">
+                    <span aria-hidden="true" className="ws-icon text-[16px]">
                       {isDeleting ? "hourglass_top" : "delete"}
                     </span>
                   </button>
@@ -846,23 +847,23 @@ export function ChatWorkspace({
                 <div className="flex items-center gap-2 lg:hidden">
                   <button
                     aria-label="Open conversation history"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady}
                     onClick={() => setIsHistoryOpen(true)}
                     type="button"
                   >
-                    <span aria-hidden="true" className="home-icon text-[17px]">
+                    <span aria-hidden="true" className="ws-icon text-[17px]">
                       history
                     </span>
                     History
                   </button>
                   <button
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady || isCreatingConversation}
                     onClick={() => void handleNewConversation()}
                     type="button"
                   >
-                    <span aria-hidden="true" className="home-icon text-[17px]">
+                    <span aria-hidden="true" className="ws-icon text-[17px]">
                       add
                     </span>
                     New
@@ -900,7 +901,7 @@ export function ChatWorkspace({
                   <div className="flex items-center gap-3 text-[13px] text-[#93aac8]">
                     <span
                       aria-hidden="true"
-                      className="home-icon animate-pulse text-[18px] text-[#38bdf8]"
+                      className="ws-icon animate-pulse text-[18px] text-[#38bdf8]"
                     >
                       forum
                     </span>
@@ -919,7 +920,7 @@ export function ChatWorkspace({
                   <div className="flex items-center gap-3 text-[13px] text-[#93aac8]">
                     <span
                       aria-hidden="true"
-                      className="home-icon animate-pulse text-[18px] text-[#38bdf8]"
+                      className="ws-icon animate-pulse text-[18px] text-[#38bdf8]"
                     >
                       sync
                     </span>
@@ -933,7 +934,7 @@ export function ChatWorkspace({
                 >
                   <span
                     aria-hidden="true"
-                    className="home-icon animate-pulse text-[15px] text-[#38bdf8]"
+                    className="ws-icon animate-pulse text-[15px] text-[#38bdf8]"
                   >
                     sync
                   </span>
@@ -956,7 +957,7 @@ export function ChatWorkspace({
                       "The workspace could not be opened. Check that the backend is running, your API URL is correct, and you are signed in."}
                   </p>
                   <button
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+                    className="ws-btn3d ws-btn3d--primary mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                     onClick={() => void initializeWorkspace()}
                     type="button"
                   >
@@ -999,13 +1000,13 @@ export function ChatWorkspace({
                       : (["dashboard", "report", "both", "follow_up"] as ChatAction[])
                     ).map((action) => (
                       <button
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-3.5 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
+                        className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-3.5 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
                         disabled={isSending}
                         key={action}
                         onClick={() => void handleAction(action)}
                         type="button"
                       >
-                        <span aria-hidden="true" className="home-icon text-[17px]">
+                        <span aria-hidden="true" className="ws-icon text-[17px]">
                           {ACTION_ICONS[action]}
                         </span>
                         {ACTION_LABELS[action]}
@@ -1049,7 +1050,7 @@ export function ChatWorkspace({
                           upload.error_code ? `Status: ${upload.status}` : upload.status
                         }
                       >
-                        <span aria-hidden="true" className="home-icon text-[14px]">
+                        <span aria-hidden="true" className="ws-icon text-[14px]">
                           description
                         </span>
                         {upload.original_filename}
@@ -1076,7 +1077,7 @@ export function ChatWorkspace({
                         }
                         type="button"
                       >
-                        <span aria-hidden="true" className="home-icon text-[13px]">
+                        <span aria-hidden="true" className="ws-icon text-[13px]">
                           close
                         </span>
                       </button>
@@ -1101,12 +1102,12 @@ export function ChatWorkspace({
                 />
                 <button
                   aria-label="Attach documents"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#93aac8] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="ws-btn3d ws-btn3d--ghost ws-btn3d--icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#93aac8] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!canSend}
                   onClick={() => fileInputRef.current?.click()}
                   type="button"
                 >
-                  <span aria-hidden="true" className="home-icon text-[20px]">
+                  <span aria-hidden="true" className="ws-icon text-[20px]">
                     attach_file
                   </span>
                 </button>
@@ -1137,13 +1138,13 @@ export function ChatWorkspace({
                   value={input}
                 />
                 <button
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="ws-btn3d ws-btn3d--primary inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!canSend || (!input.trim() && files.length === 0)}
                   onClick={() => void handleSend()}
                   type="button"
                 >
                   {isSending ? "Sending…" : "Send"}
-                  <span aria-hidden="true" className="home-icon text-[17px]">
+                  <span aria-hidden="true" className="ws-icon text-[17px]">
                     arrow_upward
                   </span>
                 </button>
@@ -1174,7 +1175,7 @@ export function ChatWorkspace({
             <div className="flex items-start gap-3">
               <span
                 aria-hidden="true"
-                className="home-icon mt-0.5 rounded-full bg-[#3a1620] p-2 text-[20px] text-[#fca5a5]"
+                className="ws-icon mt-0.5 rounded-full bg-[#3a1620] p-2 text-[20px] text-[#fca5a5]"
               >
                 delete
               </span>
@@ -1196,7 +1197,7 @@ export function ChatWorkspace({
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 autoFocus
-                className="rounded-lg border border-[#2a5486] bg-[#071733]/85 px-4 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="ws-btn3d ws-btn3d--ghost rounded-lg border border-[#2a5486] bg-[#071733]/85 px-4 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={Boolean(deletingConversationId)}
                 onClick={closeDeleteDialog}
                 type="button"
@@ -1204,7 +1205,7 @@ export function ChatWorkspace({
                 Cancel
               </button>
               <button
-                className="inline-flex items-center gap-2 rounded-lg bg-[#ef4444] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#dc2626] focus:outline-none focus:ring-2 focus:ring-[#ef4444] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                className="ws-btn3d ws-btn3d--danger inline-flex items-center gap-2 rounded-lg bg-[#ef4444] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#dc2626] focus:outline-none focus:ring-2 focus:ring-[#ef4444] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={Boolean(deletingConversationId)}
                 onClick={() => void confirmDeleteConversation()}
                 type="button"
@@ -1213,7 +1214,7 @@ export function ChatWorkspace({
                   <>
                     <span
                       aria-hidden="true"
-                      className="home-icon animate-pulse text-[16px]"
+                      className="ws-icon animate-pulse text-[16px]"
                     >
                       hourglass_top
                     </span>
@@ -1254,7 +1255,7 @@ export function ChatWorkspace({
                   onClick={() => void handleNewConversation()}
                   type="button"
                 >
-                  <span aria-hidden="true" className="home-icon text-[18px]">
+                  <span aria-hidden="true" className="ws-icon text-[18px]">
                     add
                   </span>
                 </button>
@@ -1264,7 +1265,7 @@ export function ChatWorkspace({
                   onClick={() => setIsHistoryOpen(false)}
                   type="button"
                 >
-                  <span aria-hidden="true" className="home-icon text-[18px]">
+                  <span aria-hidden="true" className="ws-icon text-[18px]">
                     close
                   </span>
                 </button>
@@ -1314,7 +1315,7 @@ export function ChatWorkspace({
                         title="Delete conversation"
                         type="button"
                       >
-                        <span aria-hidden="true" className="home-icon text-[16px]">
+                        <span aria-hidden="true" className="ws-icon text-[16px]">
                           {isDeleting ? "hourglass_top" : "delete"}
                         </span>
                       </button>
@@ -1363,11 +1364,18 @@ function MessageBubble({
 
   return (
     <article
-      className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+      className={`ws-message flex items-start gap-2.5 ${
+        isUser ? "justify-end" : "justify-start"
+      }`}
       data-ws-reveal
     >
+      {!isUser ? (
+        <span aria-hidden="true" className="ws-orb ws-orb--sm mt-0.5">
+          <span className="ws-orb-core" />
+        </span>
+      ) : null}
       <div
-        className={`max-w-[85%] rounded-xl px-4 py-3 text-[14px] leading-6 shadow-[0_1px_3px_rgba(0,8,14,0.35)] sm:max-w-[75%] ${
+        className={`ws-bubble min-w-0 max-w-[calc(100%-42px)] rounded-xl px-4 py-3 text-[14px] leading-6 shadow-[0_1px_3px_rgba(0,8,14,0.35)] sm:max-w-[75%] ${
           isUser
             ? "bg-[#38bdf8] text-[#03202a]"
             : error
@@ -1386,7 +1394,7 @@ function MessageBubble({
                 }`}
                 key={`${message.id}-${name}`}
               >
-                <span aria-hidden="true" className="home-icon text-[13px]">
+                <span aria-hidden="true" className="ws-icon text-[13px]">
                   description
                 </span>
                 {name}
@@ -1396,23 +1404,9 @@ function MessageBubble({
         ) : null}
         <p className="whitespace-pre-line">{message.content}</p>
         {dashboardId || reportId ? (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {dashboardId ? (
-              <a
-                className="inline-flex items-center gap-1 rounded border border-[#2a5486] bg-[#0a1e3e] px-2 py-1 text-[12px] font-medium text-[#7dd3fc] hover:bg-[#12305c]"
-                href={`/dashboards/${encodeURIComponent(dashboardId)}`}
-              >
-                Open dashboard
-              </a>
-            ) : null}
-            {reportId ? (
-              <a
-                className="inline-flex items-center gap-1 rounded border border-[#2a5486] bg-[#0a1e3e] px-2 py-1 text-[12px] font-medium text-[#7dd3fc] hover:bg-[#12305c]"
-                href={`/reports/${encodeURIComponent(reportId)}`}
-              >
-                Open report
-              </a>
-            ) : null}
+          <div className="flex flex-col">
+            {dashboardId ? <ChatArtifactCard id={dashboardId} kind="dashboard" /> : null}
+            {reportId ? <ChatArtifactCard id={reportId} kind="report" /> : null}
           </div>
         ) : null}
         <p
@@ -1421,7 +1415,43 @@ function MessageBubble({
           {formatTimestamp(message.createdAt)}
         </p>
       </div>
+      {isUser ? (
+        <span aria-hidden="true" className="ws-orb ws-orb--sm ws-orb--user mt-0.5">
+          <span className="ws-orb-core" />
+        </span>
+      ) : null}
     </article>
+  );
+}
+
+function ChatArtifactCard({ id, kind }: { id: string; kind: "dashboard" | "report" }) {
+  const isDashboard = kind === "dashboard";
+  const href = `/${isDashboard ? "dashboards" : "reports"}/${encodeURIComponent(id)}`;
+
+  return (
+    <Link
+      aria-label={isDashboard ? "Open the saved dashboard" : "Open the saved report"}
+      className="ws-artifact"
+      href={href}
+    >
+      <span aria-hidden="true" className="ws-artifact__stage">
+        <span className="ws-icon text-[22px]">
+          {isDashboard ? "dashboard" : "description"}
+        </span>
+      </span>
+      <span className="ws-artifact__body">
+        <span className="ws-artifact__eyebrow">
+          {isDashboard ? "Dashboard saved" : "Report saved"}
+        </span>
+        <span className="ws-artifact__title">
+          {isDashboard ? "Open your dashboard" : "Open your report"}
+        </span>
+        <span className="ws-artifact__hint">Stored results · click to dive in</span>
+      </span>
+      <span aria-hidden="true" className="ws-artifact__arrow ws-icon text-[18px]">
+        arrow_forward
+      </span>
+    </Link>
   );
 }
 
@@ -1441,13 +1471,15 @@ function AgentActivity({
       className="rounded-xl border border-[#1b3d6b] bg-[#0a1e3e]/80 p-4"
       data-ws-reveal
     >
-      <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.1em] text-[#93aac8]">
+      <div className="flex items-center gap-2.5 text-[12px] font-semibold uppercase tracking-[0.1em] text-[#93aac8]">
         <span
           aria-hidden="true"
-          className={`h-1.5 w-1.5 rounded-full ${
-            isStreaming ? "animate-pulse bg-[#38bdf8]" : "bg-[#7f9ab9]"
+          className={`ws-orb ws-orb--activity shrink-0 ${
+            isStreaming ? "ws-orb--processing" : ""
           }`}
-        />
+        >
+          <span className="ws-orb-core" />
+        </span>
         Agent activity
       </div>
       <ul className="mt-3 flex flex-col gap-2">
@@ -1458,7 +1490,7 @@ function AgentActivity({
           >
             <span
               aria-hidden="true"
-              className="home-icon mt-0.5 shrink-0 text-[16px] text-[#93aac8]"
+              className="ws-icon mt-0.5 shrink-0 text-[16px] text-[#93aac8]"
             >
               {thought.thoughtType === "action"
                 ? "play_arrow"
@@ -1496,11 +1528,11 @@ function EmptyConversation({ onAttach }: { onAttach: () => void }) {
         results delivered.
       </p>
       <button
-        className="ws-magnetic mt-5 inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-5 py-2.5 text-[14px] font-semibold text-[#03202a] shadow-[0_10px_30px_rgba(56,189,248,0.28)] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+        className="ws-btn3d ws-btn3d--primary mt-5 inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-5 py-2.5 text-[14px] font-semibold text-[#03202a] shadow-[0_10px_30px_rgba(56,189,248,0.28)] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
         onClick={onAttach}
         type="button"
       >
-        <span aria-hidden="true" className="home-icon text-[18px]">
+        <span aria-hidden="true" className="ws-icon text-[18px]">
           attach_file
         </span>
         Choose a document

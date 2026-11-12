@@ -95,41 +95,41 @@ export function DashboardDetailView({
 
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+                className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                 href={dashboardsHref}
               >
-                <span aria-hidden="true" className="home-icon text-[17px]">
+                <span aria-hidden="true" className="ws-icon text-[17px]">
                   arrow_back
                 </span>
                 All dashboards
               </Link>
               <Link
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+                className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                 href={chatHref}
               >
-                <span aria-hidden="true" className="home-icon text-[17px]">
+                <span aria-hidden="true" className="ws-icon text-[17px]">
                   forum
                 </span>
                 Ask follow-up
               </Link>
               {onRegenerate ? (
                 <button
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={isRegenerating}
                   onClick={onRegenerate}
                   type="button"
                 >
-                  <span aria-hidden="true" className="home-icon text-[17px]">
+                  <span aria-hidden="true" className="ws-icon text-[17px]">
                     refresh
                   </span>
                   {isRegenerating ? "Regenerating…" : "Regenerate"}
                 </button>
               ) : null}
               <Link
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold leading-5 text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+                className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold leading-5 text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                 href={chatHref}
               >
-                <span aria-hidden="true" className="home-icon text-[17px]">
+                <span aria-hidden="true" className="ws-icon text-[17px]">
                   forum
                 </span>
                 Continue in chat
@@ -157,7 +157,7 @@ export function DashboardDetailView({
                 onClick={onDismissActionError}
                 type="button"
               >
-                <span aria-hidden="true" className="home-icon text-[18px]">
+                <span aria-hidden="true" className="ws-icon text-[18px]">
                   close
                 </span>
               </button>
@@ -263,7 +263,7 @@ export function DashboardDetailView({
               Ask the analyst to rebuild this dashboard from stored metric results.
             </p>
             <Link
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold leading-5 text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+              className="ws-btn3d ws-btn3d--primary mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold leading-5 text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
               href={chatHref}
             >
               Continue in chat

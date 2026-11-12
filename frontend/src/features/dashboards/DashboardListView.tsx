@@ -45,11 +45,11 @@ export function DashboardListView({
         </div>
         {!loading && !failure && dashboards.length > 0 ? (
           <button
-            className="inline-flex items-center gap-2 self-start rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 md:self-auto"
+            className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-2 self-start rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 md:self-auto"
             onClick={onCreate}
             type="button"
           >
-            <span aria-hidden="true" className="home-icon text-[18px]">
+            <span aria-hidden="true" className="ws-icon text-[18px]">
               forum
             </span>
             Create with chat
@@ -82,11 +82,11 @@ export function DashboardListView({
             title="No dashboards yet"
           />
           <button
-            className="inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+            className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
             onClick={onCreate}
             type="button"
           >
-            <span aria-hidden="true" className="home-icon text-[18px]">
+            <span aria-hidden="true" className="ws-icon text-[18px]">
               forum
             </span>
             Create with chat
@@ -166,7 +166,7 @@ function DashboardCard({
           type="button"
         >
           Open dashboard
-          <span aria-hidden="true" className="home-icon text-[16px]">
+          <span aria-hidden="true" className="ws-icon text-[16px]">
             arrow_forward
           </span>
         </button>

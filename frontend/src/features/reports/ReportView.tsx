@@ -94,43 +94,43 @@ export function ReportView({
 
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+              className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
               href="/reports"
             >
-              <span aria-hidden="true" className="home-icon text-[17px]">
+              <span aria-hidden="true" className="ws-icon text-[17px]">
                 arrow_back
               </span>
               All reports
             </Link>
             {content.dashboard_id ? (
               <Link
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+                className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
                 href={`/dashboards/${encodeURIComponent(content.dashboard_id)}`}
               >
-                <span aria-hidden="true" className="home-icon text-[17px]">
+                <span aria-hidden="true" className="ws-icon text-[17px]">
                   dashboard
                 </span>
                 Open dashboard
               </Link>
             ) : null}
             <button
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
+              className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium leading-5 text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
               disabled={isBusy !== null}
               onClick={() => void handleRegenerate()}
               type="button"
             >
-              <span aria-hidden="true" className="home-icon text-[17px]">
+              <span aria-hidden="true" className="ws-icon text-[17px]">
                 refresh
               </span>
               {isBusy === "regenerate" ? "Regenerating…" : "Regenerate"}
             </button>
             <button
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold leading-5 text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
+              className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold leading-5 text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
               disabled={isBusy !== null}
               onClick={() => void handlePdf()}
               type="button"
             >
-              <span aria-hidden="true" className="home-icon text-[17px]">
+              <span aria-hidden="true" className="ws-icon text-[17px]">
                 download
               </span>
               {isBusy === "pdf" ? "Preparing…" : "Download PDF"}
