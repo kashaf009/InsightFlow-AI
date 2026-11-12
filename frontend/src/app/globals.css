@@ -3037,7 +3037,6 @@ body:has(.workspace-shell) {
 }
 
 .ws-composer {
-  transform-style: preserve-3d;
   box-shadow:
     inset 0 1px 0 rgba(186, 230, 253, 0.08),
     0 12px 34px rgba(2, 10, 26, 0.35);
@@ -3055,53 +3054,36 @@ body:has(.workspace-shell) {
     0 0 0 1px rgba(56, 189, 248, 0.28);
 }
 
-.ws-magnetic {
-  transform-style: preserve-3d;
-}
-
-/* 3D buttons --------------------------------------------------------- */
+/* 3D buttons ---------------------------------------------------------
+ *
+ * Depth here is painted, not extruded. A previous version rotated the button
+ * in 3D on hover; because the composer used to be a preserve-3d container,
+ * half the button sank behind the composer's own background plane and
+ * vanished. Keep the button flat, lift it in 2D, and run the light sweep as
+ * a background layer so it can never cover the label.
+ * ------------------------------------------------------------------- */
 
 .ws-btn3d {
   position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  transform-style: preserve-3d;
+  background-repeat: no-repeat;
+  background-position:
+    190% 0,
+    0 0;
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 180ms ease,
-    background-color 180ms ease,
-    color 180ms ease;
-}
-
-.ws-btn3d::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  z-index: -1;
-  border-radius: inherit;
-  background: linear-gradient(
-    115deg,
-    transparent 24%,
-    rgba(238, 247, 255, 0.38) 45%,
-    rgba(186, 230, 253, 0.18) 54%,
-    transparent 72%
-  );
-  transform: translateX(-145%) skewX(-14deg);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.ws-btn3d:hover:not(:disabled)::before {
-  animation: ws-btn-sheen 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    color 200ms ease;
 }
 
 .ws-btn3d:hover:not(:disabled) {
-  transform: translateY(-1.5px) rotateX(5deg);
+  animation: ws-btn-sheen 820ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateY(-2px);
 }
 
 .ws-btn3d:active:not(:disabled) {
-  transform: translateY(1.5px) rotateX(0deg) scale(0.988);
+  transform: translateY(1px) scale(0.985);
+  transition-duration: 90ms;
 }
 
 .ws-btn3d:focus-visible {
@@ -3111,7 +3093,19 @@ body:has(.workspace-shell) {
 
 .ws-btn3d--primary {
   border: 1px solid rgba(186, 230, 253, 0.45);
-  background: linear-gradient(180deg, #8bdcff 0%, #38bdf8 48%, #1d9fdd 100%);
+  background-color: #38bdf8;
+  background-image:
+    linear-gradient(
+      100deg,
+      rgba(238, 247, 255, 0) 34%,
+      rgba(238, 247, 255, 0.62) 47%,
+      rgba(186, 230, 253, 0.3) 55%,
+      rgba(238, 247, 255, 0) 68%
+    ),
+    linear-gradient(180deg, #8bdcff 0%, #38bdf8 48%, #1d9fdd 100%);
+  background-size:
+    240% 100%,
+    100% 100%;
   color: #03202a;
   box-shadow:
     inset 0 1px 0 rgba(238, 247, 255, 0.7),
@@ -3140,11 +3134,19 @@ body:has(.workspace-shell) {
 
 .ws-btn3d--ghost {
   border: 1px solid rgba(125, 211, 252, 0.28);
-  background: linear-gradient(
-    180deg,
-    rgba(16, 41, 79, 0.96) 0%,
-    rgba(7, 23, 51, 0.96) 100%
-  );
+  background-color: #071733;
+  background-image:
+    linear-gradient(
+      100deg,
+      rgba(125, 211, 252, 0) 32%,
+      rgba(186, 230, 253, 0.34) 47%,
+      rgba(125, 211, 252, 0.16) 55%,
+      rgba(125, 211, 252, 0) 69%
+    ),
+    linear-gradient(180deg, rgba(16, 41, 79, 0.96) 0%, rgba(7, 23, 51, 0.96) 100%);
+  background-size:
+    240% 100%,
+    100% 100%;
   color: #d7e7fa;
   box-shadow:
     inset 0 1px 0 rgba(186, 230, 253, 0.16),
@@ -3154,12 +3156,16 @@ body:has(.workspace-shell) {
 }
 
 .ws-btn3d--ghost:hover:not(:disabled) {
-  border-color: rgba(125, 211, 252, 0.55);
-  background: linear-gradient(
-    180deg,
-    rgba(23, 58, 105, 0.98) 0%,
-    rgba(10, 30, 62, 0.98) 100%
-  );
+  border-color: rgba(125, 211, 252, 0.6);
+  background-image:
+    linear-gradient(
+      100deg,
+      rgba(125, 211, 252, 0) 32%,
+      rgba(186, 230, 253, 0.34) 47%,
+      rgba(125, 211, 252, 0.16) 55%,
+      rgba(125, 211, 252, 0) 69%
+    ),
+    linear-gradient(180deg, rgba(23, 58, 105, 0.98) 0%, rgba(10, 30, 62, 0.98) 100%);
   color: #eef7ff;
   box-shadow:
     inset 0 1px 0 rgba(186, 230, 253, 0.24),
@@ -3170,7 +3176,19 @@ body:has(.workspace-shell) {
 
 .ws-btn3d--danger {
   border: 1px solid rgba(251, 146, 146, 0.42);
-  background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+  background-color: #dc2626;
+  background-image:
+    linear-gradient(
+      100deg,
+      rgba(255, 228, 228, 0) 34%,
+      rgba(255, 228, 228, 0.5) 47%,
+      rgba(251, 146, 146, 0.24) 55%,
+      rgba(255, 228, 228, 0) 68%
+    ),
+    linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+  background-size:
+    240% 100%,
+    100% 100%;
   color: #2a0606;
   box-shadow:
     inset 0 1px 0 rgba(255, 228, 228, 0.55),
@@ -3200,22 +3218,25 @@ body:has(.workspace-shell) {
 }
 
 .ws-btn3d:disabled {
+  animation: none;
+  background-position:
+    190% 0,
+    0 0;
   transform: none;
   cursor: not-allowed;
   filter: saturate(0.7);
 }
 
 @keyframes ws-btn-sheen {
-  0% {
-    opacity: 0;
-    transform: translateX(-145%) skewX(-14deg);
+  from {
+    background-position:
+      190% 0,
+      0 0;
   }
-  30% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(145%) skewX(-14deg);
+  to {
+    background-position:
+      -90% 0,
+      0 0;
   }
 }
 
@@ -3590,9 +3611,14 @@ body:has(.workspace-shell) {
     transition: none !important;
   }
 
-  .ws-btn3d:hover:not(:disabled)::before,
-  .ws-artifact::after {
+  .ws-btn3d:hover:not(:disabled) {
     animation: none !important;
+    background-position:
+      190% 0,
+      0 0;
+  }
+
+  .ws-artifact::after {
     display: none;
   }
 

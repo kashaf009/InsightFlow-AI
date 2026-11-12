@@ -313,9 +313,14 @@ a deliberate halo rather than a white box.
   dives from chat into the saved dashboard or report; its layered icon stage
   tilts in perspective and the arrow lifts on hover/focus.
 - **`ws-btn3d`** — a shared button depth system (`--primary`, `--ghost`,
-  `--danger`, `--icon`). Solid bottom edge, inset highlight, hover lift, press
-  compression, and a one-shot light sweep. Applied to primary and secondary app
-  actions; disabled states drop the lift and desaturate.
+  `--danger`, `--icon`). Solid bottom edge, inset highlight, 2D hover lift,
+  press compression, and a one-shot light sweep. The sweep is an extra
+  background layer driven by `background-position`, so it always paints behind
+  the label. The buttons deliberately stay flat: an earlier version rotated them
+  in 3D on hover, and inside the `preserve-3d` composer half the button sank
+  behind the composer's own background plane and disappeared. The composer is no
+  longer `preserve-3d`. Applied to primary and secondary app actions; disabled
+  states drop the lift and desaturate.
 - **`ws-card`** — 2D tilt with a cursor-following radial glow written to
   `--ws-glow-x` / `--ws-glow-y`. Applied to KPI cards, list cards, and the chat
   empty state only; dense tables and report prose stay flat.
