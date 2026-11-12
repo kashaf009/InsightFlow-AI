@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import React, { useRef, useState } from "react";
 
 import { WorkspaceOcean } from "./WorkspaceOcean";
@@ -34,6 +35,7 @@ export function WorkspaceShell({
   onSignOut?: () => void;
 }) {
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
+  const pathname = usePathname();
   const shellRef = useRef<HTMLDivElement | null>(null);
   useWorkspaceMotion(shellRef);
 
@@ -43,6 +45,7 @@ export function WorkspaceShell({
       ref={shellRef}
     >
       <WorkspaceOcean />
+      <span aria-hidden="true" className="ws-route-sweep" />
       <header
         className="sticky top-0 z-30 flex h-[70px] items-center justify-between border-b border-[#1b3d6b] bg-[#020a1a]/95 px-5 backdrop-blur lg:pr-8"
         data-ws-header
@@ -55,7 +58,7 @@ export function WorkspaceShell({
             onClick={() => setIsMobileNavigationOpen((current) => !current)}
             type="button"
           >
-            <span aria-hidden="true" className="home-icon text-[20px]">
+            <span aria-hidden="true" className="ws-icon text-[20px]">
               menu
             </span>
           </button>
@@ -96,7 +99,7 @@ export function WorkspaceShell({
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#7dd3fc] text-[#03202a]"
             role="img"
           >
-            <span aria-hidden="true" className="home-icon text-[18px]">
+            <span aria-hidden="true" className="ws-icon text-[18px]">
               person
             </span>
           </span>
@@ -130,7 +133,11 @@ export function WorkspaceShell({
         </div>
       ) : null}
 
-      <main className="relative z-10 md:pl-16 lg:pl-60">{children}</main>
+      <main className="relative z-10 md:pl-16 lg:pl-60">
+        <div className="ws-page" data-ws-page key={pathname}>
+          {children}
+        </div>
+      </main>
     </div>
   );
 }
@@ -154,7 +161,7 @@ function WorkspaceNavigation({
         href="/"
         onClick={onNavigate}
       >
-        <span aria-hidden="true" className="home-icon shrink-0 text-[19px]">
+        <span aria-hidden="true" className="ws-icon shrink-0 text-[19px]">
           arrow_back
         </span>
         <span className={mobile ? "inline" : "hidden lg:inline"}>Back to home</span>
@@ -167,7 +174,7 @@ function WorkspaceNavigation({
         const isActive = item.section === activeSection;
         const className = `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] transition-colors focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 lg:px-2.5 ${
           isActive
-            ? "bg-[#071733]/85 font-semibold text-[#7dd3fc] shadow-[0_1px_3px_rgba(0,8,14,0.35)]"
+            ? "bg-[#0f3a63]/70 font-semibold text-[#7dd3fc] shadow-[inset_2px_0_0_#38bdf8]"
             : "text-[#b6c9e2] hover:bg-[#12305c] hover:text-[#eef7ff]"
         } ${mobile ? "justify-start" : "justify-center lg:justify-start"}`;
 
@@ -180,7 +187,7 @@ function WorkspaceNavigation({
             key={item.section}
             onClick={onNavigate}
           >
-            <span aria-hidden="true" className="home-icon shrink-0 text-[19px]">
+            <span aria-hidden="true" className="ws-icon shrink-0 text-[19px]">
               {item.icon}
             </span>
             <span className={mobile ? "inline" : "hidden lg:inline"}>{item.label}</span>

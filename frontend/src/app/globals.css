@@ -2784,6 +2784,32 @@ body {
   font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
 }
 
+.workspace-shell .ws-icon {
+  font-family: "Material Symbols Outlined";
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1;
+  font-style: normal;
+  font-feature-settings: "liga";
+  -webkit-font-feature-settings: "liga";
+}
+
+/* Avoid a warm-paper flash on macOS overscroll while the app is mounted. */
+html:has(.workspace-shell),
+body:has(.workspace-shell) {
+  background: #020a1a;
+}
+
+/* Entrance targets stay hidden only until GSAP is ready, so content never
+   paints visible, jumps to opacity 0, and re-animates. */
+.workspace-shell.ws-motion-pending [data-ws-header],
+.workspace-shell.ws-motion-pending [data-ws-rail],
+.workspace-shell.ws-motion-pending [data-ws-nav-item],
+.workspace-shell.ws-motion-pending [data-ws-page],
+.workspace-shell.ws-motion-pending [data-ws-reveal] {
+  opacity: 0;
+}
+
 .workspace-shell {
   --ws-abyss: #020a1a;
   --ws-deep: #071733;
@@ -3011,13 +3037,512 @@ body {
 }
 
 .ws-composer {
+  transform-style: preserve-3d;
   box-shadow:
     inset 0 1px 0 rgba(186, 230, 253, 0.08),
     0 12px 34px rgba(2, 10, 26, 0.35);
+  transition:
+    border-color 180ms ease,
+    box-shadow 220ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ws-composer:focus-within {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.16),
+    0 18px 42px rgba(2, 10, 26, 0.45),
+    0 0 0 1px rgba(56, 189, 248, 0.28);
 }
 
 .ws-magnetic {
   transform-style: preserve-3d;
+}
+
+/* 3D buttons --------------------------------------------------------- */
+
+.ws-btn3d {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.ws-btn3d::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(238, 247, 255, 0.38) 45%,
+    rgba(186, 230, 253, 0.18) 54%,
+    transparent 72%
+  );
+  transform: translateX(-145%) skewX(-14deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ws-btn3d:hover:not(:disabled)::before {
+  animation: ws-btn-sheen 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ws-btn3d:hover:not(:disabled) {
+  transform: translateY(-1.5px) rotateX(5deg);
+}
+
+.ws-btn3d:active:not(:disabled) {
+  transform: translateY(1.5px) rotateX(0deg) scale(0.988);
+}
+
+.ws-btn3d:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.9);
+  outline-offset: 3px;
+}
+
+.ws-btn3d--primary {
+  border: 1px solid rgba(186, 230, 253, 0.45);
+  background: linear-gradient(180deg, #8bdcff 0%, #38bdf8 48%, #1d9fdd 100%);
+  color: #03202a;
+  box-shadow:
+    inset 0 1px 0 rgba(238, 247, 255, 0.7),
+    inset 0 -1px 0 rgba(3, 32, 42, 0.28),
+    0 5px 0 #0a5f92,
+    0 12px 26px rgba(2, 10, 26, 0.5),
+    0 0 24px rgba(56, 189, 248, 0.22);
+}
+
+.ws-btn3d--primary:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(238, 247, 255, 0.8),
+    inset 0 -1px 0 rgba(3, 32, 42, 0.28),
+    0 7px 0 #0a5f92,
+    0 17px 34px rgba(2, 10, 26, 0.55),
+    0 0 34px rgba(56, 189, 248, 0.34);
+}
+
+.ws-btn3d--primary:active:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(238, 247, 255, 0.55),
+    inset 0 -1px 0 rgba(3, 32, 42, 0.3),
+    0 2px 0 #0a5f92,
+    0 6px 16px rgba(2, 10, 26, 0.45);
+}
+
+.ws-btn3d--ghost {
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: linear-gradient(
+    180deg,
+    rgba(16, 41, 79, 0.96) 0%,
+    rgba(7, 23, 51, 0.96) 100%
+  );
+  color: #d7e7fa;
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.16),
+    inset 0 -1px 0 rgba(2, 10, 26, 0.5),
+    0 4px 0 rgba(2, 10, 26, 0.9),
+    0 10px 22px rgba(2, 10, 26, 0.36);
+}
+
+.ws-btn3d--ghost:hover:not(:disabled) {
+  border-color: rgba(125, 211, 252, 0.55);
+  background: linear-gradient(
+    180deg,
+    rgba(23, 58, 105, 0.98) 0%,
+    rgba(10, 30, 62, 0.98) 100%
+  );
+  color: #eef7ff;
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.24),
+    inset 0 -1px 0 rgba(2, 10, 26, 0.5),
+    0 6px 0 rgba(2, 10, 26, 0.9),
+    0 14px 28px rgba(2, 10, 26, 0.42);
+}
+
+.ws-btn3d--danger {
+  border: 1px solid rgba(251, 146, 146, 0.42);
+  background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+  color: #2a0606;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 228, 0.55),
+    inset 0 -1px 0 rgba(42, 6, 6, 0.3),
+    0 5px 0 #7f1d1d,
+    0 12px 26px rgba(2, 10, 26, 0.5);
+}
+
+.ws-btn3d--danger:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 228, 0.65),
+    inset 0 -1px 0 rgba(42, 6, 6, 0.3),
+    0 7px 0 #7f1d1d,
+    0 16px 30px rgba(2, 10, 26, 0.52);
+}
+
+.ws-btn3d--danger:active:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 228, 0.4),
+    inset 0 -1px 0 rgba(42, 6, 6, 0.32),
+    0 2px 0 #7f1d1d,
+    0 6px 16px rgba(2, 10, 26, 0.45);
+}
+
+.ws-btn3d--icon {
+  padding: 0;
+}
+
+.ws-btn3d:disabled {
+  transform: none;
+  cursor: not-allowed;
+  filter: saturate(0.7);
+}
+
+@keyframes ws-btn-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-145%) skewX(-14deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(145%) skewX(-14deg);
+  }
+}
+
+/* Chat 3D orbs ------------------------------------------------------- */
+
+.ws-orb {
+  position: relative;
+  display: inline-flex;
+  height: 32px;
+  width: 32px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 32% 26%,
+    #eef7ff 0%,
+    #bae6fd 18%,
+    #38bdf8 46%,
+    #1e40af 74%,
+    #071733 100%
+  );
+  box-shadow:
+    inset -5px -7px 12px rgba(2, 10, 26, 0.7),
+    inset 4px 4px 9px rgba(238, 247, 255, 0.4),
+    0 0 18px rgba(56, 189, 248, 0.4);
+  transform-style: preserve-3d;
+}
+
+.ws-orb::before,
+.ws-orb::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  border-top-color: rgba(238, 247, 255, 0.85);
+  pointer-events: none;
+}
+
+.ws-orb::before {
+  animation: ws-orb-spin 6.5s linear infinite;
+}
+
+.ws-orb::after {
+  inset: -9px;
+  border-color: rgba(56, 189, 248, 0.18);
+  transform: rotateX(66deg) rotateZ(18deg);
+  animation: ws-orb-tilt 10s linear infinite;
+}
+
+.ws-orb-core {
+  height: 6px;
+  width: 6px;
+  border-radius: 999px;
+  background: #eef7ff;
+  box-shadow: 0 0 10px rgba(238, 247, 255, 0.95);
+}
+
+.ws-orb--user {
+  background: radial-gradient(
+    circle at 32% 26%,
+    #eef7ff 0%,
+    #bae6fd 22%,
+    #0ea5e9 56%,
+    #075985 82%,
+    #020a1a 100%
+  );
+  box-shadow:
+    inset -5px -7px 12px rgba(2, 10, 26, 0.65),
+    inset 4px 4px 9px rgba(238, 247, 255, 0.45),
+    0 0 16px rgba(14, 165, 233, 0.4);
+}
+
+.ws-orb--sm {
+  height: 30px;
+  width: 30px;
+}
+
+.ws-orb--activity {
+  height: 22px;
+  width: 22px;
+}
+
+.ws-orb--activity::before,
+.ws-orb--activity::after {
+  inset: -3px;
+}
+
+.ws-orb--activity::after {
+  inset: -5px;
+}
+
+.ws-orb--processing {
+  animation: ws-orb-pulse 1.6s ease-in-out infinite;
+}
+
+/* Message avatars stay calm at rest: dozens of orbs in one thread should not
+   keep four ring animations alive each. Rings only spin while hovered. */
+.ws-message .ws-orb::before {
+  animation: none;
+  transform: rotate(28deg);
+}
+
+.ws-message .ws-orb::after {
+  animation: none;
+  transform: rotateX(66deg) rotateZ(18deg);
+}
+
+.ws-message:hover .ws-orb::before {
+  animation: ws-orb-spin 6.5s linear infinite;
+}
+
+@keyframes ws-orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ws-orb-tilt {
+  to {
+    transform: rotateX(66deg) rotateZ(378deg);
+  }
+}
+
+@keyframes ws-orb-pulse {
+  0%,
+  100% {
+    box-shadow:
+      inset -5px -7px 12px rgba(2, 10, 26, 0.7),
+      inset 4px 4px 9px rgba(238, 247, 255, 0.4),
+      0 0 14px rgba(56, 189, 248, 0.35);
+  }
+  50% {
+    box-shadow:
+      inset -5px -7px 12px rgba(2, 10, 26, 0.7),
+      inset 4px 4px 9px rgba(238, 247, 255, 0.55),
+      0 0 26px rgba(56, 189, 248, 0.7);
+  }
+}
+
+.ws-bubble {
+  position: relative;
+  transform-style: preserve-3d;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease;
+}
+
+.ws-bubble:hover {
+  transform: translateY(-1px);
+}
+
+/* Chat artifact cards ------------------------------------------------ */
+
+.ws-artifact {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 14px 12px 12px;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.26);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(56, 189, 248, 0.16), transparent 58%),
+    linear-gradient(155deg, rgba(13, 35, 71, 0.96), rgba(2, 10, 26, 0.94));
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.16),
+    0 14px 30px rgba(2, 10, 26, 0.48);
+  transform-style: preserve-3d;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.ws-artifact::after {
+  content: "";
+  position: absolute;
+  inset: -40% -10%;
+  background: linear-gradient(
+    115deg,
+    transparent 38%,
+    rgba(186, 230, 253, 0.14) 50%,
+    transparent 62%
+  );
+  transform: translateX(-60%);
+  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.ws-artifact:hover,
+.ws-artifact:focus-visible {
+  transform: translateY(-2px) rotateX(3deg);
+  border-color: rgba(125, 211, 252, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.24),
+    0 20px 40px rgba(2, 10, 26, 0.58),
+    0 0 26px rgba(56, 189, 248, 0.18);
+}
+
+.ws-artifact:hover::after {
+  transform: translateX(60%);
+}
+
+.ws-artifact:active {
+  transform: translateY(0) scale(0.99) rotateX(0deg);
+  transition-duration: 90ms;
+}
+
+.ws-artifact:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.9);
+  outline-offset: 3px;
+}
+
+.ws-artifact__stage {
+  position: relative;
+  display: grid;
+  height: 46px;
+  width: 46px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  background:
+    radial-gradient(circle at 34% 24%, rgba(238, 247, 255, 0.35), transparent 55%),
+    linear-gradient(160deg, #14335f 0%, #071733 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 247, 255, 0.24),
+    0 6px 14px rgba(2, 10, 26, 0.5);
+  transform: perspective(320px) rotateY(-14deg) rotateX(9deg);
+  transform-style: preserve-3d;
+}
+
+.ws-artifact__stage > .ws-icon {
+  color: #bae6fd;
+  transform: translateZ(14px);
+  filter: drop-shadow(0 2px 4px rgba(2, 10, 26, 0.6));
+}
+
+.ws-artifact__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.ws-artifact__eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.ws-artifact__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: #eef7ff;
+}
+
+.ws-artifact__hint {
+  font-size: 11px;
+  line-height: 15px;
+  color: #7f9ab9;
+}
+
+.ws-artifact__arrow {
+  transform: translateZ(10px);
+  color: #7dd3fc;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ws-artifact:hover .ws-artifact__arrow,
+.ws-artifact:focus-visible .ws-artifact__arrow {
+  transform: translateX(3px) translateZ(14px);
+  color: #eef7ff;
+}
+
+/* Route transition --------------------------------------------------- */
+
+.ws-page {
+  transform-origin: 50% 24%;
+}
+
+.ws-route-sweep {
+  position: fixed;
+  left: 50%;
+  top: 44%;
+  z-index: 15;
+  height: 150vmax;
+  width: 150vmax;
+  margin-top: -75vmax;
+  margin-left: -75vmax;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0) 42%,
+    rgba(56, 189, 248, 0.14) 56%,
+    rgba(125, 211, 252, 0.08) 64%,
+    rgba(125, 211, 252, 0) 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+  animation: ws-route-sweep 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ws-route-sweep {
+  0% {
+    transform: scale(0.32);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
 }
 
 /* Recharts on dark glass (tooltip container is portal-free, so it needs
@@ -3035,15 +3560,43 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .ws-brand-orb::before,
-  .ws-brand-orb::after {
+  .ws-brand-orb::after,
+  .ws-orb::before,
+  .ws-orb::after,
+  .ws-orb--processing,
+  .ws-route-sweep {
     animation: none !important;
   }
 
-  .ws-card {
+  .ws-card,
+  .ws-btn3d,
+  .ws-page {
     will-change: auto;
   }
 
   .ws-card::after {
+    display: none;
+  }
+
+  .ws-btn3d,
+  .ws-btn3d:hover:not(:disabled),
+  .ws-btn3d:active:not(:disabled),
+  .ws-artifact,
+  .ws-artifact:hover,
+  .ws-artifact:focus-visible,
+  .ws-bubble:hover,
+  .ws-composer:focus-within {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .ws-btn3d:hover:not(:disabled)::before,
+  .ws-artifact::after {
+    animation: none !important;
+    display: none;
+  }
+
+  .ws-route-sweep {
     display: none;
   }
 }

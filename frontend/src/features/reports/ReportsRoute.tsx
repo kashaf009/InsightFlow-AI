@@ -114,10 +114,10 @@ export function ReportsRoute() {
             </div>
           </div>
           <Link
-            className="inline-flex items-center gap-2 self-start rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 md:self-auto"
+            className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-2 self-start rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 md:self-auto"
             href="/chat"
           >
-            <span aria-hidden="true" className="home-icon text-[18px]">
+            <span aria-hidden="true" className="ws-icon text-[18px]">
               forum
             </span>
             Create with chat
@@ -153,10 +153,10 @@ export function ReportsRoute() {
               title="No reports yet"
             />
             <Link
-              className="inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+              className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-2 rounded-lg bg-[#38bdf8] px-4 py-2.5 text-[14px] font-semibold leading-[22px] text-[#03202a] shadow-sm transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
               href="/chat"
             >
-              <span aria-hidden="true" className="home-icon text-[18px]">
+              <span aria-hidden="true" className="ws-icon text-[18px]">
                 upload_file
               </span>
               Start an analysis
@@ -207,7 +207,7 @@ export function ReportsRoute() {
                       href={`/reports/${encodeURIComponent(report.id)}`}
                     >
                       Open report
-                      <span aria-hidden="true" className="home-icon text-[16px]">
+                      <span aria-hidden="true" className="ws-icon text-[16px]">
                         arrow_forward
                       </span>
                     </Link>
