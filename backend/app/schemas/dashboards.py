@@ -21,6 +21,7 @@ from .analytics import (
     ResolvedRange,
     ReturnsPolicy,
 )
+from .dashboard_presentation import DashboardPresentation
 
 WidgetType = Literal["kpi", "line", "bar", "table"]
 TableSource = Literal["metrics", "groups", "series", "comparison"]
@@ -205,5 +206,6 @@ class DashboardDetail(BaseModel):
     title: str
     spec: DashboardSpec
     widgets: list[DashboardWidgetView]
+    presentation: DashboardPresentation | None = None
     created_at: datetime
     updated_at: datetime

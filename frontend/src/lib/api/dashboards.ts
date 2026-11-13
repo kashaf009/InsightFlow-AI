@@ -81,6 +81,163 @@ export type DashboardWidgetView = {
   comparison: ComparisonResult | null;
 };
 
+export type DeltaDirection = "improved" | "declined" | "flat" | "unknown";
+
+export type PresentationScope = {
+  dataset_name: string;
+  row_count: number;
+  filters: MetricFilter[];
+  returns_policy: "net" | "exclude";
+  date_ranges: string[];
+  anchor_date: string | null;
+  dataset_versions: number[];
+  metric_versions: string[];
+  computed_at: string | null;
+  currency: string | null;
+  mode: "stored" | "live";
+  note: string;
+};
+
+export type DashboardKpiCard = {
+  id: string;
+  metric: MetricName;
+  label: string;
+  unit: MetricUnit;
+  unit_label: string;
+  available: boolean;
+  value: number | null;
+  value_text: string;
+  direction: DeltaDirection;
+  comparison: {
+    label_a: string;
+    label_b: string;
+    period_a: number | null;
+    period_b: number | null;
+    delta: number | null;
+    change_percent: number | null;
+    direction: DeltaDirection;
+  } | null;
+  explanation: string;
+  reason_code: string | null;
+  reason: string | null;
+  accent: string;
+  result_id: string;
+  widget_ids: string[];
+};
+
+export type DashboardInsight = {
+  id: string;
+  kind: string;
+  severity: "positive" | "negative" | "caution" | "neutral" | "risk";
+  headline: string;
+  evidence: string;
+  explanation: string;
+  implication: string;
+  action: string | null;
+  accent: string;
+  widget_ids: string[];
+  result_ids: string[];
+  impact: number;
+};
+
+export type DashboardChartSeries = {
+  key: string;
+  label: string;
+  color: string;
+  values: Array<number | null>;
+  dash: "solid" | "dashed" | "dotted";
+};
+
+export type DashboardChartSpec = {
+  id: string;
+  section: "trend" | "category" | "distribution" | "comparative" | "advanced";
+  type: "line" | "bar" | "donut" | "comparison" | "waterfall" | "box";
+  accent: string;
+  title: string;
+  subtitle: string;
+  unit: MetricUnit;
+  value_format: "currency" | "number" | "percent";
+  orientation: "horizontal" | "vertical";
+  categories: string[];
+  series: DashboardChartSeries[];
+  legend: {
+    visible: boolean;
+    position: "bottom" | "right";
+    items: Array<{ key: string; label: string; color: string }>;
+  };
+  x_axis: { label: string; ticks: string[] };
+  y_axis: { label: string; ticks: string[] };
+  annotation: {
+    label: string;
+    detail: string | null;
+    kind: "peak" | "low" | "delta" | "scope";
+  } | null;
+  distribution: {
+    minimum: number;
+    p25: number;
+    median: number;
+    p75: number;
+    maximum: number;
+  } | null;
+  table: { columns: string[]; rows: string[][] };
+  widget_ids: string[];
+  result_ids: string[];
+};
+
+export type DashboardPresentationSection = {
+  key: "trend" | "category" | "distribution" | "comparative" | "advanced";
+  title: string;
+  subtitle: string;
+  accent: string;
+  charts: DashboardChartSpec[];
+};
+
+export type DashboardRecommendation = {
+  id: string;
+  priority: "high" | "medium" | "low";
+  title: string;
+  detail: string;
+  rationale: string;
+  next_step: string;
+  accent: string;
+  widget_ids: string[];
+};
+
+export type DashboardPresentation = {
+  presentation_version: "1.0";
+  mode: "stored" | "live";
+  generated_at: string;
+  title: string;
+  dataset_name: string;
+  scope: PresentationScope;
+  executive: {
+    headline: string;
+    narrative: string[];
+    highlights: string[];
+    scope_line: string;
+  };
+  kpis: DashboardKpiCard[];
+  insights: DashboardInsight[];
+  sections: DashboardPresentationSection[];
+  recommendations: DashboardRecommendation[];
+  quality: {
+    row_count: number;
+    column_count: number | null;
+    missing_value_percent: number | null;
+    duplicate_row_count: number | null;
+    anomaly_count: number;
+    unavailable_metrics: number;
+    warnings: string[];
+    note: string;
+  };
+  method: {
+    assumptions: string[];
+    notes: string[];
+    result_ids: string[];
+    excluded_charts: string[];
+  };
+};
+
 export type DashboardDetail = {
   id: string;
   project_id: string;
@@ -89,6 +246,7 @@ export type DashboardDetail = {
   title: string;
   spec: DashboardSpec;
   widgets: DashboardWidgetView[];
+  presentation?: DashboardPresentation | null;
   created_at: string;
   updated_at: string;
 };

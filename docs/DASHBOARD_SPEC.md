@@ -104,6 +104,52 @@ Schema-shape failures (unknown field, wrong type, too many widgets, invalid ID)
 use the standard `VALIDATION_ERROR` 422 envelope. Semantic failures use the
 specific stable codes above.
 
+## Presentation contract
+
+`DashboardDetail.presentation` is an optional, additive payload that the server
+derives from the same persisted results as `widgets`. It is present for newly
+saved and regenerated dashboards; dashboards stored before it existed omit it,
+and the frontend keeps the legacy widget renderer as the fallback.
+
+| Field | Content |
+|---|---|
+| `presentation_version` | Presentation schema version (`1.0`) |
+| `mode` | `stored` (today); `live` is reserved for the deferred query endpoint |
+| `generated_at` | Dashboard update timestamp, so create/reload responses match |
+| `executive` | Headline, short narrative, highlight chips, scope line |
+| `kpis` | Metric label/value, unit, availability, plain-language explanation, period-over-period comparison, direction, accent, provenance |
+| `insights` | Up to eight evidence-gated observations ordered by impact; each has headline, evidence, explanation, implication, optional action, severity, accent and `result_ids` |
+| `sections` | Ordered conditional groups (`trend`, `category`, `distribution`, `comparative`) containing `ChartSpec` objects |
+| `recommendations` | Advisory next steps tied to insights; no financial outcome is promised |
+| `quality` | Rows, columns, missing/duplicate counts, anomalies, unavailable KPIs, warnings |
+| `method` | Persisted assumptions, method notes, excluded chart types, source `result_ids` |
+| `scope` | Dataset versions, metric versions, filters, returns policy, date ranges, currency token |
+
+Contract rules:
+
+- One deterministic snapshot feeds KPIs, insights, charts, quality and method.
+  The browser never recomputes a value and never substitutes one for an
+  unavailable metric.
+- Currency comes from the persisted currency-token assumption. When no token is
+  stored, numbers render without a symbol; `$` is never assumed.
+- Every chart carries a server-assigned accent from the Deep Current spectrum.
+  Warm hues are reserved for emphasis and negative signals. A chart's series use
+  tints of its own accent.
+- Supported chart types are `line`, `bar`, `donut`, `comparison`, `waterfall`
+  and `box`. Scatter, histogram, correlation heatmap, true stacked bar and funnel
+  have no persisted data foundation and are listed under "Charts not shown".
+- A box plot is emitted only when the dataset profile and its `result_ids` are
+  both available; the chart is labelled "full dataset, not filter-scoped".
+- The sanity gate rejects duplicate KPIs, non-finite series, negative donut
+  values, repeated accents (up to six charts), empty sections and charts without
+  a table alternative or source result.
+- Depth is decorative: the header emblem and the executive depth field are the
+  only WebGL contexts (two per dashboard). All other depth is CSS layered plates.
+  Reduced motion and print remove the animation and WebGL field.
+
+Live filtering (`POST /dashboards/{id}/query`) is **not implemented**. Until it
+is, the UI shows the stored scope and does not offer filter controls.
+
 ## Reload contract
 
 Saving a dashboard stores only the spec. Loading it resolves the same persisted

@@ -32,6 +32,10 @@ from ...schemas.dashboards import (
     DashboardUpdate,
     DashboardWidgetView,
 )
+from ...services.dashboard_presentation import (
+    build_dashboard_presentation,
+    load_dataset_profile,
+)
 from ...services.dashboards import (
     resolve_dashboard_widgets,
     unavailable_dashboard_widgets,
@@ -47,11 +51,48 @@ def _stored_spec(dashboard: Dashboard) -> DashboardSpec:
         raise DashboardSpecInvalidError() from None
 
 
+def _presentation(
+    session: Session,
+    *,
+    dashboard: Dashboard,
+    dataset: Dataset,
+    widgets: list[DashboardWidgetView],
+    owner_id: UUID,
+):
+    version_id = next(
+        (widget.dataset_version_id for widget in widgets if widget.dataset_version_id),
+        None,
+    )
+    profile = None
+    profile_result_id = None
+    if version_id is not None:
+        try:
+            loaded = load_dataset_profile(
+                session,
+                dataset_id=dashboard.dataset_id,
+                owner_id=owner_id,
+                version_id=version_id,
+            )
+        except SQLAlchemyError:
+            loaded = None
+        if loaded is not None:
+            profile, profile_result_id = loaded
+    return build_dashboard_presentation(
+        widgets,
+        title=dashboard.title,
+        dataset_name=dataset.name,
+        generated_at=dashboard.updated_at,
+        profile=profile,
+        profile_result_id=profile_result_id,
+    )
+
+
 def _detail(
     dashboard: Dashboard,
     dataset: Dataset,
     spec: DashboardSpec,
     widgets: list[DashboardWidgetView],
+    presentation=None,
 ) -> DashboardDetail:
     return DashboardDetail(
         id=dashboard.id,
@@ -61,6 +102,7 @@ def _detail(
         title=dashboard.title,
         spec=spec,
         widgets=widgets,
+        presentation=presentation,
         created_at=dashboard.created_at,
         updated_at=dashboard.updated_at,
     )
@@ -131,7 +173,19 @@ def create_dashboard(
     except SQLAlchemyError:
         session.rollback()
         raise DashboardPersistenceError() from None
-    return _detail(dashboard, dataset, validation.spec, widgets)
+    return _detail(
+        dashboard,
+        dataset,
+        validation.spec,
+        widgets,
+        _presentation(
+            session,
+            dashboard=dashboard,
+            dataset=dataset,
+            widgets=widgets,
+            owner_id=owner_id,
+        ),
+    )
 
 
 @router.get(
@@ -191,7 +245,19 @@ def get_dashboard(
         )
     except AnalysisResultNotFoundError:
         widgets = unavailable_dashboard_widgets(spec)
-    return _detail(dashboard, dataset, spec, widgets)
+    return _detail(
+        dashboard,
+        dataset,
+        spec,
+        widgets,
+        _presentation(
+            session,
+            dashboard=dashboard,
+            dataset=dataset,
+            widgets=widgets,
+            owner_id=owner_id,
+        ),
+    )
 
 
 @router.put("/api/v1/dashboards/{dashboard_id}", response_model=DashboardDetail)
@@ -231,7 +297,19 @@ def update_dashboard(
     except SQLAlchemyError:
         session.rollback()
         raise DashboardPersistenceError() from None
-    return _detail(dashboard, dataset, validation.spec, widgets)
+    return _detail(
+        dashboard,
+        dataset,
+        validation.spec,
+        widgets,
+        _presentation(
+            session,
+            dashboard=dashboard,
+            dataset=dataset,
+            widgets=widgets,
+            owner_id=owner_id,
+        ),
+    )
 
 
 @router.post("/api/v1/dashboards/{dashboard_id}/regenerate", response_model=DashboardDetail)
@@ -273,7 +351,19 @@ def regenerate_dashboard(
     except SQLAlchemyError:
         session.rollback()
         raise DashboardPersistenceError() from None
-    return _detail(dashboard, dataset, normalized_spec, widgets)
+    return _detail(
+        dashboard,
+        dataset,
+        normalized_spec,
+        widgets,
+        _presentation(
+            session,
+            dashboard=dashboard,
+            dataset=dataset,
+            widgets=widgets,
+            owner_id=owner_id,
+        ),
+    )
 
 
 @router.delete("/api/v1/dashboards/{dashboard_id}", status_code=status.HTTP_204_NO_CONTENT)

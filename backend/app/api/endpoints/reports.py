@@ -37,6 +37,7 @@ from ...services.dashboards import resolve_dashboard_widgets
 from ...services.pdf import build_report_pdf
 from ...services.report_content import build_report_content
 from ...services.reports import build_owned_report
+from ...services.xlsx_report import build_legacy_report_xlsx, build_report_xlsx
 
 router = APIRouter(tags=["reports"])
 
@@ -86,16 +87,18 @@ def _owned_report(session: Session, report_id: UUID, owner_id: UUID) -> ReportMo
     return report
 
 
-def _latest_profile(session: Session, dataset_id: UUID, owner_id: UUID) -> dict[str, Any] | None:
+def _latest_profile(
+    session: Session, dataset_id: UUID, owner_id: UUID
+) -> tuple[dict[str, Any] | None, UUID | None]:
     run = ProfileRepository.get_latest_run(session, dataset_id=dataset_id, owner_id=owner_id)
     if run is None:
-        return None
+        return None, None
     result = ProfileRepository.get_result_for_run(
         session, dataset_id=dataset_id, run_id=run.id, owner_id=owner_id
     )
     if result is None or not isinstance(result.payload_json, dict):
-        return None
-    return result.payload_json
+        return None, None
+    return result.payload_json, result.id
 
 
 def _analysis_summary(
@@ -161,6 +164,7 @@ def _rebuild(session: Session, report: ReportModel, owner_id: UUID) -> ReportCon
         raise ReportContentInvalidError()
     metadata = existing.metadata if isinstance(existing.metadata, dict) else {}
     spec_json, widget_views = _dashboard_spec(session, report, owner_id)
+    profile, profile_result_id = _latest_profile(session, report.dataset_id, owner_id)
     return build_report_content(
         project_id=report.project_id,
         dataset_id=report.dataset_id,
@@ -169,11 +173,13 @@ def _rebuild(session: Session, report: ReportModel, owner_id: UUID) -> ReportCon
         analysis_run_id=report.analysis_run_id,
         dashboard_id=report.dashboard_id,
         analysis_summary=_analysis_summary(session, report, existing),
-        profile=_latest_profile(session, report.dataset_id, owner_id),
+        profile=profile,
         cleaning=metadata.get("cleaning"),
         dashboard_spec=spec_json,
         widget_views=widget_views,
         generated_at=datetime.now(UTC),
+        profile_result_id=profile_result_id,
+        mapping=dataset.column_mapping,
     )
 
 
@@ -235,6 +241,16 @@ def regenerate_report(
     return _detail(report)
 
 
+def _safe_filename(title: str) -> str:
+    return (
+        "".join(
+            character if character.isalnum() or character in {"-", "_"} else "-"
+            for character in title.lower()
+        ).strip("-")
+        or "report"
+    )
+
+
 @router.get("/api/v1/reports/{report_id}/pdf")
 def export_report_pdf(
     report_id: UUID,
@@ -245,17 +261,34 @@ def export_report_pdf(
 
     report = _owned_report(session, report_id, owner_id_for(user))
     payload = build_report_pdf(_content(report))
-    safe_name = (
-        "".join(
-            character if character.isalnum() or character in {"-", "_"} else "-"
-            for character in report.title.lower()
-        ).strip("-")
-        or "report"
-    )
+    safe_name = _safe_filename(report.title)
     return Response(
         content=payload,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{safe_name}.pdf"'},
+    )
+
+
+@router.get("/api/v1/reports/{report_id}/xlsx")
+def export_report_xlsx(
+    report_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+) -> Response:
+    """Render the persisted report as a styled Excel workbook."""
+
+    report = _owned_report(session, report_id, owner_id_for(user))
+    content = _content(report)
+    payload = (
+        build_report_xlsx(content.document)
+        if content.document is not None
+        else build_legacy_report_xlsx(content)
+    )
+    safe_name = _safe_filename(report.title)
+    return Response(
+        content=payload,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.xlsx"'},
     )
 
 

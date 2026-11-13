@@ -899,6 +899,18 @@ def _stage_dashboard(
     return state
 
 
+def _profile_result_id(session: Session, dataset_id: UUID, owner_id: UUID) -> UUID | None:
+    """Return the stored profile result id so reports can cite their source."""
+
+    run = ProfileRepository.get_latest_run(session, dataset_id=dataset_id, owner_id=owner_id)
+    if run is None:
+        return None
+    result = ProfileRepository.get_result_for_run(
+        session, dataset_id=dataset_id, run_id=run.id, owner_id=owner_id
+    )
+    return result.id if result is not None else None
+
+
 def _stage_report(
     session: Session,
     task: AgentTask,
@@ -943,6 +955,8 @@ def _stage_report(
         dashboard_spec=state.get("dashboard_spec"),
         widget_views=widget_views,
         generated_at=datetime.now(UTC),
+        profile_result_id=_profile_result_id(session, dataset.id, task.owner_id),
+        mapping=dataset.column_mapping,
     )
     report = ReportRepository.create(
         session,

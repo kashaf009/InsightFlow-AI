@@ -32,6 +32,7 @@ from ..schemas.dashboards import DashboardSpec, DashboardWidget
 from ..schemas.mapping import ConfirmedMapping
 from ..schemas.profiles import DatasetProfile
 from ..services.analytics import build_metrics_response, normalize_table
+from ..services.formatting import resolve_currency
 from ..services.mapping import (
     MappingCandidate,
     mapping_to_json,
@@ -113,18 +114,33 @@ def auto_mapping(profile: DatasetProfile) -> ConfirmedMapping:
     return ConfirmedMapping(**values)
 
 
-def _format_value(value: float | None, unit: str) -> str:
+def _format_value(value: float | None, unit: str, currency: str | None = None) -> str:
     if value is None:
         return "unavailable"
     if unit == "currency":
-        return f"${value:,.2f}"
+        return _money(value, currency)
     if unit == "currency_per_order":
-        return f"${value:,.2f} per order"
+        return f"{_money(value, currency)} per order"
     if unit == "units":
         return f"{value:,.0f} units"
     if unit == "orders":
         return f"{value:,.0f} orders"
     return f"{value:,.2f}"
+
+
+def _money(value: float, currency: str | None) -> str:
+    token = currency or ""
+    return f"-{token}{abs(value):,.2f}" if value < 0 else f"{token}{value:,.2f}"
+
+
+def _currency_from(
+    responses: dict[str, tuple[UUID, MetricsQueryResponse]],
+) -> str | None:
+    for _result_id, payload in responses.values():
+        currency = resolve_currency(payload.assumptions)
+        if currency is not None:
+            return currency
+    return None
 
 
 def _queries(mapping: ConfirmedMapping) -> list[tuple[str, MetricQueryRequest]]:
@@ -141,20 +157,38 @@ def _queries(mapping: ConfirmedMapping) -> list[tuple[str, MetricQueryRequest]]:
             (
                 "trend",
                 MetricQueryRequest(
-                    metrics=["revenue", "units_sold"],
+                    metrics=["revenue", "units_sold", "order_count"],
                     granularity="month",
                 ),
             )
+        )
+        # Ask for every supported metric, plus a grouped contribution block for
+        # revenue, so KPI deltas, the contributor insights and the waterfall all
+        # have a persisted foundation. The analytics engine is untouched.
+        dimension = next(
+            (
+                candidate
+                for candidate in ("category", "region", "product")
+                if getattr(mapping, candidate) is not None
+            ),
+            None,
         )
         queries.append(
             (
                 "comparison",
                 MetricQueryRequest(
-                    metrics=["revenue", "units_sold"],
+                    metrics=[
+                        "revenue",
+                        "units_sold",
+                        "order_count",
+                        "average_order_value",
+                    ],
                     compare=ComparisonRequest(
                         period_a=RelativeDateRange(unit="month", count=1, offset=1),
                         period_b=RelativeDateRange(unit="month", count=1, offset=0),
                     ),
+                    group_by=dimension,
+                    contribution_metric="revenue" if dimension is not None else None,
                 ),
             )
         )
@@ -270,6 +304,7 @@ def _dashboard_widgets(
 
 def _observations(responses: dict[str, tuple[UUID, MetricsQueryResponse]]) -> list[str]:
     observations: list[str] = []
+    currency = _currency_from(responses)
     kpi_entry = responses.get("kpis")
     if kpi_entry is not None:
         _result_id, payload = kpi_entry
@@ -277,7 +312,7 @@ def _observations(responses: dict[str, tuple[UUID, MetricsQueryResponse]]) -> li
             if metric.available and metric.value is not None:
                 observations.append(
                     f"Total {_METRIC_LABELS[metric.metric].lower()}: "
-                    f"{_format_value(metric.value, metric.unit)}."
+                    f"{_format_value(metric.value, metric.unit, currency)}."
                 )
     for dimension in ("category", "product", "region"):
         entry = responses.get(dimension)
@@ -291,7 +326,7 @@ def _observations(responses: dict[str, tuple[UUID, MetricsQueryResponse]]) -> li
             top = ranked[0]
             observations.append(
                 f"Top {dimension} by revenue: {top.value} "
-                f"({_format_value(top.metric_value, 'currency')})."
+                f"({_format_value(top.metric_value, 'currency', currency)})."
             )
             break
     comparison_entry = responses.get("comparison")
