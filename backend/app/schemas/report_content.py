@@ -8,6 +8,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .dashboard_presentation import DeltaDirection
+from .report_document import ReportDocument
+
 REPORT_CONTENT_VERSION = "1.0"
 
 
@@ -29,6 +32,11 @@ class ReportKpiItem(BaseModel):
     unit: str
     available: bool
     reason: str | None = None
+    delta_percent: float | None = None
+    direction: DeltaDirection | None = None
+    comparison_label: str | None = None
+    formatted: str | None = None
+    explanation: str | None = None
 
 
 class ReportVisualization(BaseModel):
@@ -63,3 +71,4 @@ class ReportContent(BaseModel):
     recommendations: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    document: ReportDocument | None = None

@@ -6,12 +6,19 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
+
+from ..schemas.dashboard_presentation import KpiCard
+from ..schemas.dashboards import DashboardWidgetView
+from ..schemas.profiles import DatasetProfile
 from ..schemas.report_content import (
     ReportContent,
     ReportKpiItem,
     ReportSection,
     ReportVisualization,
 )
+from .dashboard_presentation import build_dashboard_presentation
+from .report_document import build_report_document
 
 _LIMITATIONS = (
     "This report renders persisted analysis results only.",
@@ -33,6 +40,8 @@ def build_report_content(
     dashboard_spec: dict[str, Any] | None,
     widget_views: list[dict[str, Any]] | None,
     generated_at: datetime,
+    profile_result_id: UUID | None = None,
+    mapping: dict[str, Any] | None = None,
 ) -> ReportContent:
     kind = str(analysis_summary.get("kind") or "tabular")
     observations = [str(item) for item in analysis_summary.get("observations") or []]
@@ -45,6 +54,19 @@ def build_report_content(
     anomalies = _anomalies(profile)
     insights = _business_insights(observations, kpis)
     recommendations = _recommendations(kind, observations, quality)
+
+    document = _document(
+        widget_views=widget_views,
+        title=f"{dataset_name} analysis report",
+        dataset_name=dataset_name,
+        kind=kind,
+        generated_at=generated_at,
+        profile=profile,
+        profile_result_id=profile_result_id,
+        mapping=mapping,
+    )
+    if document is not None:
+        kpis = [_kpi_item(card) for card in document.kpis]
 
     executive_summary = _executive_summary(dataset_name, kind, observations, kpis)
     row_count = profile.get("row_count") if profile else analysis_summary.get("row_count")
@@ -131,6 +153,7 @@ def build_report_content(
     ]
 
     return ReportContent(
+        content_version="2.0" if document is not None else "1.0",
         title=f"{dataset_name} analysis report",
         generated_at=generated_at,
         project_id=project_id,
@@ -152,6 +175,65 @@ def build_report_content(
             "column_count": column_count,
             "cleaning": cleaning,
         },
+        document=document,
+    )
+
+
+def _document(
+    *,
+    widget_views: list[dict[str, Any]] | None,
+    title: str,
+    dataset_name: str,
+    kind: str,
+    generated_at: datetime,
+    profile: dict[str, Any] | None,
+    profile_result_id: UUID | None,
+    mapping: dict[str, Any] | None,
+):
+    """Build the document only when persisted widget views are available."""
+
+    if not widget_views:
+        return None
+    try:
+        widgets = [DashboardWidgetView.model_validate(view) for view in widget_views]
+        parsed_profile = DatasetProfile.model_validate(profile) if profile else None
+        presentation = build_dashboard_presentation(
+            widgets,
+            title=title,
+            dataset_name=dataset_name,
+            generated_at=generated_at,
+            profile=parsed_profile,
+            profile_result_id=profile_result_id,
+        )
+        return build_report_document(
+            presentation,
+            report_title=title,
+            domain="Revenue analysis" if kind == "tabular" else "Document review",
+            generated_at=generated_at,
+            mapping=mapping,
+            limitations=list(_LIMITATIONS),
+        )
+    except (ValidationError, ValueError):
+        return None
+
+
+def _kpi_item(card: KpiCard) -> ReportKpiItem:
+    return ReportKpiItem(
+        metric=card.metric,
+        label=card.label,
+        value=card.value if card.available else None,
+        unit=card.unit,
+        available=card.available,
+        reason=card.reason,
+        delta_percent=(
+            card.comparison.change_percent if card.comparison is not None else None
+        ),
+        direction=card.direction,
+        comparison_label=(
+            f"vs {card.comparison.label_a}" if card.comparison is not None else None
+        ),
+        formatted=card.value_text,
+        explanation=card.explanation,
     )
 
 

@@ -12,6 +12,7 @@ from .analytics import MetricName, MetricUnit, MetricWarning
 from .profiles import ProfileAnomaly
 from .recommendations import RecommendationSet
 from .report_content import ReportContent
+from .report_document import ReportDocument
 
 REPORT_VERSION = "1.0"
 FINDINGS_STATUS = Literal["available", "unavailable"]
@@ -78,6 +79,7 @@ class Report(BaseModel):
     quality_notes: ReportQualityNotes
     findings: ReportFindings
     limitations: list[str] = Field(default_factory=list)
+    document: ReportDocument | None = None
 
 
 class ReportSummary(BaseModel):

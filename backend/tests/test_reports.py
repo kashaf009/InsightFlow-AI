@@ -383,6 +383,39 @@ def test_report_returns_persisted_kpi_values(
     assert body["metric_versions"] == ["1.0"]
 
 
+def test_report_document_matches_the_dashboard_presentation(
+    dashboard_client: tuple[TestClient, Session],
+) -> None:
+    client, _session = dashboard_client
+    created = create_dashboard(client, dashboard_payload(widget()))
+    dashboard_id = created.json()["id"]
+
+    report = client.get(
+        f"/api/v1/dashboards/{dashboard_id}/report",
+        headers=auth_header(),
+    )
+    dashboard = client.get(
+        f"/api/v1/dashboards/{dashboard_id}",
+        headers=auth_header(),
+    )
+
+    assert report.status_code == 200
+    document = report.json()["document"]
+    presentation = dashboard.json()["presentation"]
+    assert document is not None
+    assert presentation is not None
+    assert document["document_version"] == "2.0"
+    assert [kpi["value"] for kpi in document["kpis"]] == [
+        kpi["value"] for kpi in presentation["kpis"]
+    ]
+    assert [kpi["value"] for kpi in document["kpis"]] == [
+        kpi["value"] for kpi in report.json()["kpis"]
+    ]
+    assert document["provenance"]["result_ids"]
+    assert document["provenance"]["result_ids"] == presentation["method"]["result_ids"]
+    assert document["provenance"]["mode"] == "stored"
+
+
 def test_report_marks_missing_profile_and_empty_findings(
     dashboard_client: tuple[TestClient, Session],
 ) -> None:

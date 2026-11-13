@@ -19,11 +19,15 @@ from ..db.repositories.dashboards import DashboardRepository
 from ..db.repositories.profiles import ProfileRepository
 from ..schemas.analyses import AnalysisEnvelope
 from ..schemas.analytics import MetricWarning
+from ..schemas.dashboard_presentation import DashboardPresentation, KpiCard
 from ..schemas.dashboards import DashboardSpec, DashboardWidgetView
 from ..schemas.profiles import DatasetProfile
 from ..schemas.recommendations import unavailable_recommendations
+from ..schemas.report_document import ReportDocument
 from ..schemas.reports import Report, ReportFindings, ReportKpi, ReportQualityNotes
+from .dashboard_presentation import build_dashboard_presentation, load_dataset_profile
 from .dashboards import resolve_dashboard_widgets, unavailable_dashboard_widgets
+from .report_document import build_report_document
 
 _LIMITATIONS = (
     "This report renders persisted analytics results only.",
@@ -48,6 +52,18 @@ def _widget_kpi(widget: DashboardWidgetView) -> ReportKpi:
         available=widget.available,
         reason_code=widget.reason_code,
         reason=widget.reason,
+    )
+
+
+def _presentation_kpi(card: KpiCard) -> ReportKpi:
+    return ReportKpi(
+        metric=card.metric,
+        unit=card.unit,
+        title=card.label,
+        value=card.value if card.available else None,
+        available=card.available,
+        reason_code=card.reason_code,
+        reason=card.reason,
     )
 
 
@@ -145,10 +161,16 @@ def build_report(
     profile: DatasetProfile | None,
     findings: ReportFindings,
     generated_at: datetime,
+    presentation: DashboardPresentation | None = None,
+    document: ReportDocument | None = None,
 ) -> Report:
     """Compose one report from persisted widgets and stored quality signals."""
 
-    kpis = [_widget_kpi(widget) for widget in widgets if widget.widget_type == "kpi"]
+    kpis = (
+        [_presentation_kpi(card) for card in presentation.kpis]
+        if presentation is not None
+        else [_widget_kpi(widget) for widget in widgets if widget.widget_type == "kpi"]
+    )
     dataset_versions, metric_versions = _unique_versions(widgets)
 
     return Report(
@@ -167,6 +189,7 @@ def build_report(
         ),
         findings=findings,
         limitations=list(_LIMITATIONS),
+        document=document,
     )
 
 
@@ -208,32 +231,52 @@ def build_owned_report(
         dataset_id=dashboard.dataset_id,
         owner_id=owner_id,
     )
-    profile_result = None
+    profile = None
+    profile_result_id = None
     if run is not None:
-        profile_result = ProfileRepository.get_result_for_run(
+        loaded = load_dataset_profile(
             session,
             dataset_id=dashboard.dataset_id,
-            run_id=run.id,
             owner_id=owner_id,
+            version_id=None,
         )
-    profile = None
-    if profile_result is not None:
-        try:
-            profile = DatasetProfile.model_validate(profile_result.payload_json)
-        except ValidationError:
-            profile = None
+        if loaded is not None:
+            profile, profile_result_id = loaded
 
     analysis_run = AnalysesRepository.get_latest_succeeded_for_dataset(
         session,
         dataset_id=dashboard.dataset_id,
         owner_id=owner_id,
     )
+    findings = _findings(analysis_run)
+    presentation = None
+    document = None
+    if widgets:
+        presentation = build_dashboard_presentation(
+            widgets,
+            title=dashboard.title,
+            dataset_name=dataset.name,
+            generated_at=generated_at,
+            profile=profile,
+            profile_result_id=profile_result_id,
+        )
+        document = build_report_document(
+            presentation,
+            report_title=f"{dataset.name} analysis report",
+            domain="Revenue analysis",
+            generated_at=generated_at,
+            mapping=dataset.column_mapping,
+            findings=findings.recommendations,
+            limitations=list(_LIMITATIONS),
+        )
 
     return build_report(
         dashboard=dashboard,
         dataset=dataset,
         widgets=widgets,
         profile=profile,
-        findings=_findings(analysis_run),
+        findings=findings,
         generated_at=generated_at,
+        presentation=presentation,
+        document=document,
     )

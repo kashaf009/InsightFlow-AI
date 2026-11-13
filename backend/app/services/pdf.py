@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..schemas.report_content import ReportContent
+from .pdf_layout import build_document_pdf
 
 _PAGE_WIDTH = 595
 _PAGE_HEIGHT = 842
@@ -20,6 +21,12 @@ _MAX_CHARS = 88
 
 
 def build_report_pdf(report: ReportContent) -> bytes:
+    # Reports composed from a dashboard carry the shared v2 document; the
+    # layered layout is used when it is present. Reports stored before the
+    # document existed keep the original linear writer byte-for-byte.
+    if report.document is not None:
+        return build_document_pdf(report.document)
+
     lines: list[tuple[str, int, bool]] = []
     lines.append((report.title, 18, True))
     lines.append((f"Generated {report.generated_at.isoformat(timespec='seconds')}", 9, False))
