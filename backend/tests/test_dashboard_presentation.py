@@ -36,6 +36,7 @@ from app.services.formatting import (
     direction_for,
     format_compact,
     format_percent,
+    format_range,
     format_with_unit,
     resolve_currency,
 )
@@ -496,3 +497,64 @@ def test_sanity_gate_rejects_duplicate_chart_accents(
     payload["sections"][1]["charts"][0]["accent"] = first["accent"]
     with pytest.raises(ValueError):
         assert_presentation_sane(DashboardPresentation.model_validate(payload))
+
+
+def test_box_plot_is_omitted_without_a_profile_result() -> None:
+    presentation = build_dashboard_presentation(
+        _widgets(),
+        title="Sales performance",
+        dataset_name="Sales data",
+        generated_at=GENERATED_AT,
+        profile=_profile(),
+        profile_result_id=None,
+    )
+    charts = [chart for section in presentation.sections for chart in section.charts]
+    assert charts
+    assert all(chart.type != "box" for chart in charts)
+
+
+def test_profile_insights_cite_the_profile_result(
+    presentation: DashboardPresentation,
+) -> None:
+    profile_id = UUID("f9999999-9999-4999-8999-999999999999")
+    profile_insights = [
+        insight
+        for insight in presentation.insights
+        if insight.kind in {"data_quality", "distribution"}
+    ]
+    assert profile_insights
+    for insight in profile_insights:
+        assert profile_id in insight.result_ids
+
+
+def test_kpi_comparison_labels_follow_the_kpi_widget() -> None:
+    other_comparison = _comparison().model_copy(
+        update={
+            "period_a": _range("2025-01-01", "2025-01-31"),
+            "period_b": _range("2025-02-01", "2025-02-28"),
+        }
+    )
+    comparison_widget = _view(
+        "revenue-comparison",
+        "table",
+        "revenue",
+        table_source="comparison",
+        comparison=other_comparison,
+    )
+    revenue_kpi = _view(
+        "revenue-kpi",
+        "kpi",
+        "revenue",
+        metrics=[_metric("revenue", 169200.0, "currency")],
+        comparison=_comparison(),
+    )
+    presentation = build_dashboard_presentation(
+        [comparison_widget, revenue_kpi],
+        title="Sales performance",
+        dataset_name="Sales data",
+        generated_at=GENERATED_AT,
+    )
+    card = next(card for card in presentation.kpis if card.metric == "revenue")
+    assert card.comparison is not None
+    assert card.comparison.label_a == format_range(_range("2026-01-01", "2026-01-31"))
+    assert card.comparison.label_b == format_range(_range("2026-02-01", "2026-02-28"))

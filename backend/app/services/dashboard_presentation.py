@@ -168,12 +168,15 @@ def build_kpis(snapshot: AnalyticsSnapshot) -> list[KpiCard]:
         value = result.value if result is not None else None
         available = bool(widget.available and result is not None and result.available)
         comparison = snapshot.comparisons.get(metric)
+        # Prefer this widget's own comparison window: a KPI can be persisted
+        # against a different period than another widget on the same dashboard.
+        periods = widget.comparison or snapshot.comparison
         explanation, summary, direction = _kpi_explanation(
             METRIC_LABELS[metric],
             widget,
             comparison,
-            period_a=snapshot.comparison.period_a if snapshot.comparison else None,
-            period_b=snapshot.comparison.period_b if snapshot.comparison else None,
+            period_a=periods.period_a if periods else None,
+            period_b=periods.period_b if periods else None,
         )
         cards.append(
             KpiCard(
@@ -260,7 +263,9 @@ def build_chart_sections(snapshot: AnalyticsSnapshot) -> list[PresentationSectio
                 comparative.append(waterfall)
 
     column = pick_profile_column(snapshot, None)
-    if column is not None:
+    # A box plot without a profile result id would fail the sanity gate, so it
+    # is only built when the profile can be cited as its source.
+    if column is not None and snapshot.profile_result_id is not None:
         box = build_box_plot(
             column,
             accent=assigner.assign(),

@@ -9,6 +9,7 @@ wording avoids promises or causal claims.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from ..schemas.analytics import ComparisonMetric, MetricName, MetricUnit, TimeBucket
 from ..schemas.dashboard_presentation import Insight
@@ -414,6 +415,15 @@ def _order_economics_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
     )
 
 
+def _profile_provenance(snapshot: AnalyticsSnapshot) -> list[UUID]:
+    """Metric result ids plus the profile result that supplied row-level context."""
+
+    ids = list(snapshot.result_ids)
+    if snapshot.profile_result_id is not None and snapshot.profile_result_id not in ids:
+        ids.append(snapshot.profile_result_id)
+    return ids
+
+
 def _data_quality_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
     profile = snapshot.profile
     if profile is None:
@@ -447,7 +457,7 @@ def _data_quality_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
         action="Fix missing values before the next review.",
         accent=EMPHASIS,
         widget_ids=snapshot.widget_ids(),
-        result_ids=snapshot.result_ids,
+        result_ids=_profile_provenance(snapshot),
         impact=profile.missing_value_percent + 20,
     )
 
@@ -477,7 +487,7 @@ def _distribution_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
         action="Inspect outliers before forecasting from the average.",
         accent=EMPHASIS,
         widget_ids=snapshot.widget_ids(),
-        result_ids=snapshot.result_ids,
+        result_ids=_profile_provenance(snapshot),
         impact=30 + (ratio - 1) * 20,
     )
 
