@@ -4,7 +4,12 @@
 > The analysis engine, ingestion, mapping, cleaning, auth, and persistence layers are
 > **not modified**.
 >
-> Status: ready to implement · Owner: engineering · Last updated: 2026-11-13
+> Status: implementation in progress · Owner: engineering · Last updated: 2026-11-13
+>
+> **Implementation status (2026-11-13):** dashboard Phases 1–3 are shipped
+> (`4cbd292`, `d09331a`, `4e65d3b`). Live filtering (Phase 4) is deliberately
+> deferred: the stored view remains the default and is labelled as such. Report
+> Phases 5–8 are still pending.
 
 ---
 
@@ -688,18 +693,20 @@ No mock data in production outputs; tests use deterministic fixtures only.
 ### 11.5 Acceptance criteria
 
 **Dashboard**
-- [ ] KPI strip shows only real, available metrics with correct values, deltas,
+- [x] KPI strip shows only real, available metrics with correct values, deltas,
       direction, and explanation
-- [ ] 5–8 insights, each with a number, meaning, and action; none fabricated
-- [ ] Sections in the defined order, only when relevant; no duplicate/empty charts
-- [ ] Every chart has title, subtitle where useful, formatted axes, legend where
+- [x] 5–8 insights, each with a number, meaning, and action; none fabricated
+- [x] Sections in the defined order, only when relevant; no duplicate/empty charts
+- [x] Every chart has title, subtitle where useful, formatted axes, legend where
       needed, tooltips, and a table alternative
-- [ ] **Every chart on a dashboard has a distinct accent from the spectrum**
-- [ ] **3D present**: header emblem, depth field, CSS-3D KPI/chart cards, section
+- [x] **Every chart on a dashboard has a distinct accent from the spectrum**
+- [x] **3D present**: header emblem, depth field, CSS-3D KPI/chart cards, section
       glyphs — with reduced-motion and no-WebGL fallbacks
 - [ ] Filters update KPIs, charts, and insights consistently; reset restores the
-      stored view; scope always visible
-- [ ] No overlap/clipping/unreadable labels/page scroll at 320–1440 px
+      stored view; scope always visible — **deferred to Phase 4; the stored scope
+      is visible today and no filter control is shown**
+- [ ] No overlap/clipping/unreadable labels/page scroll at 320–1440 px — **requires
+      a manual browser pass; automated SSR render tests pass**
 
 **Report**
 - [ ] Cover, executive summary, overview, KPI performance, relevant sections,
@@ -840,6 +847,10 @@ src/lib/export/png.ts
 
 Total ≈ 15–20 working days; backend Phase 1–2 can run in parallel with design work on
 Phase 3.
+
+**Shipped:** Phase 1, Phase 2 and Phase 3. **Deferred:** Phase 4 (live query and
+filter bar) — the stored-only path stays honest and is labelled in the UI.
+**Pending:** Phases 5–8 (report document, PDF, Excel/PNG exports, final QA).
 
 ---
 
