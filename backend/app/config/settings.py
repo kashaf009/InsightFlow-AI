@@ -6,6 +6,18 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Development-only browser origins: any loopback port and the private IPv4
+# ranges a laptop or phone on the same network uses. Production keeps exact
+# origins from CORS_ALLOWED_ORIGINS.
+_DEV_CORS_ORIGIN_REGEX = (
+    r"^https?://("
+    r"localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]"
+    r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+    r"|192\.168\.\d{1,3}\.\d{1,3}"
+    r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+    r")(?::\d{1,5})?$"
+)
+
 
 class Settings(BaseSettings):
     """Settings that are safe to load even before Supabase is configured."""
@@ -98,6 +110,14 @@ class Settings(BaseSettings):
                 if local_origin not in origins:
                     origins.append(local_origin)
         return origins
+
+    @property
+    def allowed_cors_origin_regex(self) -> str | None:
+        """Allow loopback and private-network origins in local development only."""
+
+        if self.app_env.lower() not in {"development", "dev", "local"}:
+            return None
+        return _DEV_CORS_ORIGIN_REGEX
 
     @property
     def allowed_jwt_algorithms(self) -> tuple[str, ...]:

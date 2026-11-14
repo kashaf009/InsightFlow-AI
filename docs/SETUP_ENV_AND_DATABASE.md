@@ -117,6 +117,8 @@ Copy it: `cp frontend/.env.example frontend/.env.local`.
 - **JWT verification.** Use `SUPABASE_JWKS_URL` if your project uses asymmetric signing keys (verify with RS256 or ES256). Use `SUPABASE_JWT_SECRET` (HS256) on older projects. Always check signature, expiry and audience.
 - **`SUPABASE_SERVICE_ROLE_KEY`** bypasses RLS. Backend only. If it ever leaks, rotate it in the dashboard immediately.
 - **`CORS_ALLOWED_ORIGINS`** must list exact origins (comma-separated), never `*` in production.
+  - In development (`APP_ENV=development|dev|local`) the backend also accepts any loopback port and private-network IPv4 origins, so a phone or second laptop can use the app over the LAN without editing this list.
+  - When the frontend is opened from a non-loopback host, it reuses that hostname for `NEXT_PUBLIC_API_BASE_URL` (for example `http://10.69.162.151:8000/api/v1`), so the same env value works locally and over the LAN.
 
 ### 3.4 Loading config safely (backend)
 
@@ -396,7 +398,8 @@ Run these checks in order.
 | `could not translate host name` or timeouts on the direct DB URL | Your network has no IPv6. Use the session pooler URL. |
 | `prepared statement ... already exists` | Transaction pooler with prepared statements. Disable them (section 3.3) or use the session pooler. |
 | `password authentication failed` | Wrong password, or special characters not URL-encoded. The pooler username is `postgres.PROJECT-REF`, not just `postgres`. |
-| Browser CORS error | `CORS_ALLOWED_ORIGINS` lacks the exact frontend origin (scheme, host, port). |
+| Browser CORS error | `CORS_ALLOWED_ORIGINS` lacks the exact frontend origin (scheme, host, port). Development builds also accept loopback/private-LAN origins automatically; if you changed `APP_ENV` to production locally, add the origin explicitly. |
+| `Could not reach the InsightFlow API` on first load | The API was still starting. Reads retry automatically (250 ms, 750 ms) and the error panel has **Try again**; start the backend before the frontend (`make run`, then `make run-frontend`). |
 | 401 on valid sign-in | JWT audience, algorithm or key mismatch (JWKS vs HS256 secret). |
 | Upload says the data service is not ready | Apply all migrations, including `0002_phase_2_3_ingestion_runs.sql`, then restart the backend. The upload schema must include `dataset_versions.parquet_storage_path` and allow `runs.run_type = 'ingestion'`. |
 | Browser can read nothing from tables | Expected. RLS has no policies; data goes through FastAPI. |
