@@ -204,7 +204,8 @@ def _cover_sheet(workbook: Workbook, document: ReportDocument) -> None:
 
 def _executive_sheet(workbook: Workbook, document: ReportDocument) -> None:
     sheet = _sheet(workbook, "Executive Summary")
-    _title(sheet, "Executive summary", document.executive_summary.narrative[0] if document.executive_summary.narrative else "")
+    narrative = document.executive_summary.narrative
+    _title(sheet, "Executive summary", narrative[0] if narrative else "")
     row = 4
     for paragraph in document.executive_summary.narrative:
         row = _paragraph(sheet, row, paragraph)

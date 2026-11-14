@@ -848,9 +848,12 @@ src/lib/export/png.ts
 Total ≈ 15–20 working days; backend Phase 1–2 can run in parallel with design work on
 Phase 3.
 
-**Shipped:** Phase 1, Phase 2 and Phase 3. **Deferred:** Phase 4 (live query and
-filter bar) — the stored-only path stays honest and is labelled in the UI.
-**Pending:** Phases 5–8 (report document, PDF, Excel/PNG exports, final QA).
+**Shipped:** Phase 1, Phase 2, Phase 3, the dashboard presentation layer, and the
+v2 report deliverable (document, vector PDF, Excel workbook, web reader).
+**Deferred:** Phase 4 (live query and filter bar) — the stored-only path stays honest
+and is labelled in the UI.
+**Pending:** final QA matrix, cross-format golden tests, and live-environment
+verification (see `PROGRESS.md`).
 
 ---
 
