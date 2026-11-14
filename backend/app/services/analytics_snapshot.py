@@ -76,9 +76,7 @@ class AnalyticsSnapshot:
     def widget_ids(self, *, metrics: set[MetricName] | None = None) -> list[str]:
         if metrics is None:
             return [widget.widget_id for widget in self.widgets]
-        return [
-            widget.widget_id for widget in self.widgets if widget.metric in metrics
-        ]
+        return [widget.widget_id for widget in self.widgets if widget.metric in metrics]
 
     def result_ids_for(self, metrics: set[MetricName] | None = None) -> list[UUID]:
         ordered: list[UUID] = []
@@ -168,9 +166,7 @@ def build_analytics_snapshot(
     warnings = _dedupe(
         [f"{warning.code}: {warning.message}" for widget in widgets for warning in widget.warnings]
     )
-    assumptions = _dedupe(
-        [assumption for widget in widgets for assumption in widget.assumptions]
-    )
+    assumptions = _dedupe([assumption for widget in widgets for assumption in widget.assumptions])
     row_counts = [widget.row_count for widget in widgets]
 
     return AnalyticsSnapshot(

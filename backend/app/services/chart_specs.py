@@ -114,8 +114,7 @@ def build_line_chart(
     label = METRIC_LABELS[series.metric]
     peak_index = max(range(len(values)), key=lambda index: values[index] or 0.0)
     subtitle = (
-        f"{series.granularity.capitalize()}ly {label.lower()} · "
-        f"{format_range(widget.date_range)}"
+        f"{series.granularity.capitalize()}ly {label.lower()} · {format_range(widget.date_range)}"
     )
     return ChartSpec(
         id=f"chart-{widget.widget_id}",
@@ -125,9 +124,7 @@ def build_line_chart(
         title=_short(widget.title or f"{label} trend"),
         subtitle=_short(subtitle, 110),
         unit=widget.unit,
-        value_format="currency"
-        if widget.unit in {"currency", "currency_per_order"}
-        else "number",
+        value_format="currency" if widget.unit in {"currency", "currency_per_order"} else "number",
         categories=labels,
         series=[
             ChartSeries(
@@ -254,9 +251,7 @@ def build_group_chart(
         title=_short(widget.title or f"{metric} by {dimension.lower()}"),
         subtitle=_short(f"{dimension} ranking · {len(items)} values"),
         unit=widget.unit,
-        value_format="currency"
-        if widget.unit in {"currency", "currency_per_order"}
-        else "number",
+        value_format="currency" if widget.unit in {"currency", "currency_per_order"} else "number",
         orientation="horizontal",
         categories=categories,
         series=[ChartSeries(key=groups.metric, label=metric, color=accent, values=values)],
@@ -300,9 +295,7 @@ def build_comparison_chart(
         title=_short(widget.title or f"{label} period comparison"),
         subtitle=_short(f"{label_a} versus {label_b}", 110),
         unit=item.unit,
-        value_format=(
-            "currency" if item.unit in {"currency", "currency_per_order"} else "number"
-        ),
+        value_format=("currency" if item.unit in {"currency", "currency_per_order"} else "number"),
         categories=[label_a, label_b],
         series=[
             ChartSeries(
@@ -394,9 +387,7 @@ def build_waterfall_chart(
         x_axis=ChartAxis(label="Step", ticks=categories),
         y_axis=ChartAxis(
             label=METRIC_LABELS[contribution.metric],
-            ticks=_y_ticks(
-                [value for value in values if value is not None], unit, currency
-            ),
+            ticks=_y_ticks([value for value in values if value is not None], unit, currency),
         ),
         annotation=ChartAnnotation(
             label=(

@@ -225,13 +225,9 @@ def _kpi_item(card: KpiCard) -> ReportKpiItem:
         unit=card.unit,
         available=card.available,
         reason=card.reason,
-        delta_percent=(
-            card.comparison.change_percent if card.comparison is not None else None
-        ),
+        delta_percent=(card.comparison.change_percent if card.comparison is not None else None),
         direction=card.direction,
-        comparison_label=(
-            f"vs {card.comparison.label_a}" if card.comparison is not None else None
-        ),
+        comparison_label=(f"vs {card.comparison.label_a}" if card.comparison is not None else None),
         formatted=card.value_text,
         explanation=card.explanation,
     )
