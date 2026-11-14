@@ -225,13 +225,9 @@ def _kpi_item(card: KpiCard) -> ReportKpiItem:
         unit=card.unit,
         available=card.available,
         reason=card.reason,
-        delta_percent=(
-            card.comparison.change_percent if card.comparison is not None else None
-        ),
+        delta_percent=(card.comparison.change_percent if card.comparison is not None else None),
         direction=card.direction,
-        comparison_label=(
-            f"vs {card.comparison.label_a}" if card.comparison is not None else None
-        ),
+        comparison_label=(f"vs {card.comparison.label_a}" if card.comparison is not None else None),
         formatted=card.value_text,
         explanation=card.explanation,
     )
@@ -395,12 +391,16 @@ def _executive_summary(
 
 
 def _format_kpi(kpi: ReportKpiItem) -> str:
+    # Prefer the server-formatted value, which carries the persisted currency
+    # token. Never guess a currency symbol for older items that lack it.
+    if kpi.formatted:
+        return kpi.formatted
     if kpi.value is None:
         return "unavailable"
     if kpi.unit == "currency":
-        return f"${kpi.value:,.2f}"
+        return f"{kpi.value:,.2f}"
     if kpi.unit == "currency_per_order":
-        return f"${kpi.value:,.2f} per order"
+        return f"{kpi.value:,.2f} per order"
     if kpi.unit == "units":
         return f"{kpi.value:,.0f} units"
     if kpi.unit == "orders":

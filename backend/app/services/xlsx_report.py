@@ -204,7 +204,8 @@ def _cover_sheet(workbook: Workbook, document: ReportDocument) -> None:
 
 def _executive_sheet(workbook: Workbook, document: ReportDocument) -> None:
     sheet = _sheet(workbook, "Executive Summary")
-    _title(sheet, "Executive summary", document.executive_summary.narrative[0] if document.executive_summary.narrative else "")
+    narrative = document.executive_summary.narrative
+    _title(sheet, "Executive summary", narrative[0] if narrative else "")
     row = 4
     for paragraph in document.executive_summary.narrative:
         row = _paragraph(sheet, row, paragraph)
@@ -237,8 +238,7 @@ def _kpi_sheet(workbook: Workbook, document: ReportDocument) -> None:
                 card.value_text if card.available else "Unavailable",
                 (
                     card.comparison.change_percent / 100
-                    if card.comparison is not None
-                    and card.comparison.change_percent is not None
+                    if card.comparison is not None and card.comparison.change_percent is not None
                     else None
                 ),
                 card.direction,
@@ -273,7 +273,7 @@ def _kpi_sheet(workbook: Workbook, document: ReportDocument) -> None:
         else:
             cell.number_format = "#,##0"
         change_cell = sheet.cell(row=offset, column=4)
-        change_cell.number_format = '+0.0%;-0.0%;0.0%'
+        change_cell.number_format = "+0.0%;-0.0%;0.0%"
         if card.direction == "improved":
             change_cell.font = Font(size=10, bold=True, color=_POSITIVE)
         elif card.direction == "declined":
@@ -352,17 +352,13 @@ def _chart_sheet(workbook: Workbook, document: ReportDocument) -> None:
 
 
 def _chart_block(sheet: Worksheet, row: int, chart) -> int:
-    sheet.cell(row=row, column=1, value=chart.title).font = Font(
-        bold=True, size=12, color=_NAVY
-    )
+    sheet.cell(row=row, column=1, value=chart.title).font = Font(bold=True, size=12, color=_NAVY)
     sheet.cell(row=row, column=2, value=f"{chart.type} · {chart.unit}").font = Font(
         size=9, color=_MUTED
     )
     row += 1
     if chart.subtitle:
-        sheet.cell(row=row, column=1, value=chart.subtitle).font = Font(
-            size=9, color=_MUTED
-        )
+        sheet.cell(row=row, column=1, value=chart.subtitle).font = Font(size=9, color=_MUTED)
         row += 1
     if chart.annotation is not None:
         sheet.cell(
@@ -390,16 +386,16 @@ def _chart_block(sheet: Worksheet, row: int, chart) -> int:
 
     if chart.type == "donut":
         entries = [
-            (chart.categories[index] if index < len(chart.categories) else series.label,
-             series.values[0] if series.values else 0.0)
+            (
+                chart.categories[index] if index < len(chart.categories) else series.label,
+                series.values[0] if series.values else 0.0,
+            )
             for index, series in enumerate(chart.series)
         ]
         header = ["Category", chart.y_axis.label or "Value"]
         rows = [[label, value] for label, value in entries]
     else:
-        categories = (
-            chart.categories[: len(chart.series[0].values)] if chart.series else []
-        )
+        categories = chart.categories[: len(chart.series[0].values)] if chart.series else []
         header = ["Category"] + [series.label for series in chart.series]
         rows = [
             [category]
@@ -422,9 +418,7 @@ def _chart_block(sheet: Worksheet, row: int, chart) -> int:
             cell = sheet.cell(row=row, column=column, value=value)
             cell.font = _VALUE_FONT
             if column > 1:
-                cell.number_format = (
-                    "#,##0.00" if chart.value_format == "currency" else "#,##0.###"
-                )
+                cell.number_format = "#,##0.00" if chart.value_format == "currency" else "#,##0.###"
         row += 1
 
     if not rows:
@@ -526,9 +520,7 @@ def _recommendation_sheet(workbook: Workbook, document: ReportDocument) -> None:
             item.next_step,
             item.source,
         ]
-        for index, item in enumerate(
-            document.recommendations[:_MAX_RECOMMENDATIONS], start=1
-        )
+        for index, item in enumerate(document.recommendations[:_MAX_RECOMMENDATIONS], start=1)
     ]
     _table(
         sheet,
@@ -644,9 +636,7 @@ def _sheet(workbook: Workbook, name: str, accent: str | None = None) -> Workshee
 
 
 def _unique_name(workbook: Workbook, name: str) -> str:
-    cleaned = "".join(
-        "-" if character in "[]:*?/\\" else character for character in name
-    ).strip()
+    cleaned = "".join("-" if character in "[]:*?/\\" else character for character in name).strip()
     base = (cleaned or "Sheet")[:31]
     candidate = base
     index = 2

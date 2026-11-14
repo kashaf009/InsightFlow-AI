@@ -1,4 +1,10 @@
 import { apiBaseUrl, apiRequest } from "./client";
+import type {
+  DashboardChartSpec,
+  DashboardInsight,
+  DashboardKpiCard,
+} from "./dashboards";
+import type { MetricFilter } from "./metrics";
 
 export type ReportSection = {
   key: string;
@@ -14,6 +20,148 @@ export type ReportKpiItem = {
   unit: string;
   available: boolean;
   reason: string | null;
+  delta_percent: number | null;
+  direction: "improved" | "declined" | "flat" | "unknown" | null;
+  comparison_label: string | null;
+  formatted: string | null;
+  explanation: string | null;
+};
+
+export type ReportQuality = {
+  row_count: number;
+  column_count: number | null;
+  missing_value_percent: number | null;
+  duplicate_row_count: number | null;
+  anomaly_count: number;
+  unavailable_metrics: number;
+  warnings: string[];
+  note: string;
+};
+
+export type ReportMapping = {
+  field: string;
+  column: string;
+};
+
+export type ReportCover = {
+  title: string;
+  subtitle: string;
+  dataset_name: string;
+  domain: string;
+  period: string;
+  generated_at: string;
+  prepared_by: string;
+  confidentiality_note: string;
+  accent: string;
+};
+
+export type ReportDataset = {
+  name: string;
+  row_count: number;
+  column_count: number | null;
+  date_range: string;
+  dataset_versions: number[];
+  metric_versions: string[];
+  currency: string | null;
+  mapping: ReportMapping[];
+  quality: ReportQuality;
+};
+
+export type ReportExecutiveSummary = {
+  narrative: string[];
+  kpi_highlights: string[];
+  positives: string[];
+  negatives: string[];
+  observations: string[];
+  recommendations_summary: string[];
+};
+
+export type ReportChart = {
+  chart: DashboardChartSpec;
+  interpretation: string;
+};
+
+export type ReportSectionContent = {
+  key: string;
+  title: string;
+  subtitle: string;
+  paragraphs: string[];
+  bullets: string[];
+  charts: ReportChart[];
+  interpretation: string | null;
+};
+
+export type ReportSignal = {
+  id: string;
+  title: string;
+  detail: string;
+  evidence: string;
+  severity: string;
+};
+
+export type ReportConclusion = {
+  paragraphs: string[];
+};
+
+export type ReportDefinition = {
+  term: string;
+  definition: string;
+};
+
+export type ReportAppendix = {
+  metric_definitions: ReportDefinition[];
+  methodology: string[];
+  assumptions: string[];
+  limitations: string[];
+  excluded_charts: string[];
+  quality: ReportQuality;
+  mapping: ReportMapping[];
+};
+
+export type ReportProvenance = {
+  result_ids: string[];
+  dataset_versions: number[];
+  metric_versions: string[];
+  filters: MetricFilter[];
+  currency: string | null;
+  scope_note: string;
+  mode: "stored" | "live";
+};
+
+export type ReportRecommendation = {
+  id: string;
+  priority: "high" | "medium" | "low";
+  title: string;
+  detail: string;
+  rationale: string;
+  next_step: string;
+  source: "insight_rule" | "analysis_run";
+  accent: string;
+};
+
+/**
+ * The v2 professional report body. Every figure is copied from the same
+ * deterministic presentation the dashboard renders, so the two can never
+ * disagree. Older reports have `document: null` and use the legacy sections.
+ */
+export type ReportDocument = {
+  document_version: "2.0";
+  generated_at: string;
+  title: string;
+  subtitle: string;
+  domain: string;
+  cover: ReportCover;
+  executive_summary: ReportExecutiveSummary;
+  dataset: ReportDataset;
+  kpis: DashboardKpiCard[];
+  sections: ReportSectionContent[];
+  insights: DashboardInsight[];
+  risks: ReportSignal[];
+  opportunities: ReportSignal[];
+  recommendations: ReportRecommendation[];
+  conclusion: ReportConclusion;
+  appendix: ReportAppendix;
+  provenance: ReportProvenance;
 };
 
 export type ReportVisualization = {
@@ -42,6 +190,7 @@ export type ReportContent = {
   recommendations: string[];
   limitations: string[];
   metadata: Record<string, unknown>;
+  document: ReportDocument | null;
 };
 
 export type ReportSummary = {
@@ -112,18 +261,36 @@ export async function downloadReportPdf(
   reportId: string,
   title: string,
 ): Promise<void> {
+  await downloadReportFile(accessToken, reportId, "pdf", title, "The report PDF");
+}
+
+export async function downloadReportXlsx(
+  accessToken: string,
+  reportId: string,
+  title: string,
+): Promise<void> {
+  await downloadReportFile(accessToken, reportId, "xlsx", title, "The report workbook");
+}
+
+async function downloadReportFile(
+  accessToken: string,
+  reportId: string,
+  extension: "pdf" | "xlsx",
+  title: string,
+  label: string,
+): Promise<void> {
   const response = await fetch(
-    `${apiBaseUrl}/reports/${encodeURIComponent(reportId)}/pdf`,
+    `${apiBaseUrl}/reports/${encodeURIComponent(reportId)}/${extension}`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
   );
   if (!response.ok) {
-    throw new Error("The report PDF could not be generated.");
+    throw new Error(`${label} could not be generated.`);
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${slug(title)}.pdf`;
+  link.download = `${slug(title)}.${extension}`;
   document.body.appendChild(link);
   link.click();
   link.remove();

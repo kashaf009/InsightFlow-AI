@@ -34,9 +34,7 @@ def _presentation():
 
 
 def _document(*, with_findings: bool = True):
-    findings = (
-        RecommendationSet.model_validate(recommendation_set()) if with_findings else None
-    )
+    findings = RecommendationSet.model_validate(recommendation_set()) if with_findings else None
     return build_report_document(
         _presentation(),
         report_title="Sales data analysis report",
@@ -75,9 +73,7 @@ def _report_content(*, widget_views: bool = True):
         cleaning=None,
         dashboard_spec=None,
         widget_views=(
-            [widget.model_dump(mode="json") for widget in _widgets()]
-            if widget_views
-            else None
+            [widget.model_dump(mode="json") for widget in _widgets()] if widget_views else None
         ),
         generated_at=datetime(2026, 4, 1, 9, 30, tzinfo=UTC),
         profile_result_id=PROFILE_RESULT,
@@ -103,19 +99,11 @@ def test_document_charts_are_the_same_specs_as_the_dashboard() -> None:
     presentation = _presentation()
     document = _document()
 
-    dashboard_charts = [
-        chart for section in presentation.sections for chart in section.charts
-    ]
-    report_charts = [
-        entry.chart for section in document.sections for entry in section.charts
-    ]
+    dashboard_charts = [chart for section in presentation.sections for chart in section.charts]
+    report_charts = [entry.chart for section in document.sections for entry in section.charts]
     assert len(report_charts) == len(dashboard_charts)
-    assert [chart.id for chart in report_charts] == [
-        chart.id for chart in dashboard_charts
-    ]
-    assert [chart.accent for chart in report_charts] == [
-        chart.accent for chart in dashboard_charts
-    ]
+    assert [chart.id for chart in report_charts] == [chart.id for chart in dashboard_charts]
+    assert [chart.accent for chart in report_charts] == [chart.accent for chart in dashboard_charts]
     assert [chart.model_dump() for chart in report_charts] == [
         chart.model_dump() for chart in dashboard_charts
     ]
@@ -147,9 +135,7 @@ def test_document_derives_risks_and_opportunities_from_insight_severity() -> Non
         if insight.severity in {"negative", "risk", "caution"}
     }
     opportunity_ids = {
-        insight.id
-        for insight in presentation.insights
-        if insight.severity == "positive"
+        insight.id for insight in presentation.insights if insight.severity == "positive"
     }
     assert {risk.id for risk in document.risks} == risk_ids
     assert {item.id for item in document.opportunities} == opportunity_ids
@@ -168,9 +154,7 @@ def test_document_merges_and_orders_recommendations() -> None:
     order = {"high": 0, "medium": 1, "low": 2}
     ranks = [order[item.priority] for item in document.recommendations]
     assert ranks == sorted(ranks)
-    analysis_item = next(
-        item for item in document.recommendations if item.source == "analysis_run"
-    )
+    analysis_item = next(item for item in document.recommendations if item.source == "analysis_run")
     assert "hypothesis" in analysis_item.rationale.lower()
     assert analysis_item.next_step
 

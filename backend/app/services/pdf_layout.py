@@ -193,8 +193,13 @@ class _Layout:
         x = _MARGIN
         for index, header in enumerate(headers):
             self._text(
-                page, _truncate(header, _cells_for(widths[index])), x + 4, self.y - 6, 8,
-                bold=True, color=_INK,
+                page,
+                _truncate(header, _cells_for(widths[index])),
+                x + 4,
+                self.y - 6,
+                8,
+                bold=True,
+                color=_INK,
             )
             x += widths[index]
         self.y -= 22
@@ -236,8 +241,10 @@ class _Layout:
             self._text(page, _pdf_safe(value), x + 10, top - 26, 13, bold=True, color=_INK)
             if card.comparison is not None and card.comparison.change_percent is not None:
                 change = f"{card.comparison.change_percent:+.1f}%"
-                color = _POSITIVE if card.direction == "improved" else (
-                    _NEGATIVE if card.direction == "declined" else _MUTED
+                color = (
+                    _POSITIVE
+                    if card.direction == "improved"
+                    else (_NEGATIVE if card.direction == "declined" else _MUTED)
                 )
                 self._text(page, change, x + 10, top - 42, 8.5, bold=True, color=color)
                 self._text(
@@ -325,9 +332,7 @@ class _Layout:
                 path += f" {_num(x)} {_num(y)} l"
             page.commands.append(f"{_stroke(accent)} 1.8 w {path} S")
         for x, y in points:
-            page.commands.append(
-                f"{_fill(accent)} {_num(x - 2)} {_num(y - 2)} 4 4 re f"
-            )
+            page.commands.append(f"{_fill(accent)} {_num(x - 2)} {_num(y - 2)} 4 4 re f")
 
     def _bar_chart(
         self,
@@ -471,8 +476,10 @@ class _Layout:
         span = box.maximum - box.minimum or 1.0
         center = left + width / 2
         scale = (height - 44) / span
+
         def y(value):
             return bottom + 18 + (value - box.minimum) * scale
+
         color = _rgb(spec.accent)
         page.commands.append(
             f"{_stroke(color)} 1 w {_num(center)} {_num(y(box.minimum))} m "
@@ -537,12 +544,8 @@ class _Layout:
             # Each plate is drawn inside its own graphics-state block so the
             # transparency set by ``gs`` cannot leak into the rest of the page.
             page.commands.append("q")
-            page.commands.append(
-                f"{_fill((0.22, 0.74, 0.97))} /GS{index + 1} gs {path} h f"
-            )
-            page.commands.append(
-                f"{_stroke((0.48, 0.82, 0.99))} 0.8 w {path} h S"
-            )
+            page.commands.append(f"{_fill((0.22, 0.74, 0.97))} /GS{index + 1} gs {path} h f")
+            page.commands.append(f"{_stroke((0.48, 0.82, 0.99))} 0.8 w {path} h S")
             page.commands.append("Q")
 
     # -- drawing primitives -----------------------------------------
@@ -630,9 +633,7 @@ class _Layout:
             ["Rows", f"{dataset.row_count:,}"],
             [
                 "Columns",
-                "Not profiled"
-                if dataset.column_count is None
-                else str(dataset.column_count),
+                "Not profiled" if dataset.column_count is None else str(dataset.column_count),
             ],
             ["Period", dataset.date_range],
             ["Dataset version", _versions(dataset.dataset_versions)],
@@ -646,11 +647,7 @@ class _Layout:
             [
                 f"Rows analysed: {quality.row_count:,}",
                 "Columns: "
-                + (
-                    "not profiled"
-                    if quality.column_count is None
-                    else f"{quality.column_count:,}"
-                ),
+                + ("not profiled" if quality.column_count is None else f"{quality.column_count:,}"),
                 "Missing cells: "
                 + (
                     "not profiled"

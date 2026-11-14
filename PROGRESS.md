@@ -1,8 +1,8 @@
 # Progress — InsightFlow AI (aligned to `docs/new_plan.md`)
 
 > Single progress record for the **AI Agent Platform refactoring: persistence, memory & unified chat** plan (`docs/new_plan.md`).  
-> Updated: 2026-11-07 (branch `feature/dev`).  
-> Companion details: `new_workflow.md`. Baseline gates: backend **433 passed** (pre-P2.1 baseline), frontend **40 passed**.
+> Updated: 2026-11-14 (branch `feature/workspace-polish`).
+> Companion details: `new_workflow.md`. Baseline gates: backend **468 passed**, frontend **68 passed**.
 
 ## Status key
 - `[x]` Completed (implemented and verified by tests/gates or explicit evidence noted)
@@ -13,7 +13,7 @@
 
 ## Current focus
 - **Active:** Phase 8 (Testing & Optimization) — targeted scenario verification/fixes in small phases.
-- **Last completed in this session:** **Dashboard & report optimization — dashboard deliverable shipped** (`4cbd292`, `d09331a`, `4e65d3b`, 2026-11-13). Added a deterministic `AnalyticsSnapshot` + presentation layer (KPIs with persisted deltas, up to 8 evidence-gated insights, intelligent chart specs with a distinct Deep Current accent per chart, quality/method/provenance), then rendered it on the dashboard detail page with an executive band, CSS-3D depth cards, one bounded WebGL depth field, insight cards, ordered chart sections, local PNG export and table alternatives. Legacy widget rendering remains the fallback; theme tokens unchanged. Backend 454 passed, frontend 59 passed, lint/type-check/build green. Live filtering remains deferred. **Previously:** long-conversation performance pass (bounded thought replay + indexes `0006`), Scenario 5/6 acceptance coverage, instant chat switching cache (`f514810`), full suite recorded (442 backend / 44 frontend).
+- **Last completed in this session:** **Dashboard & report optimization — report deliverable shipped** (backend `11b1907`, frontend this session, 2026-11-14). The report module now consumes the same deterministic `AnalyticsSnapshot`/`DashboardPresentation` as the dashboard, so the two can never disagree. Backend adds a v2 `ReportDocument` (cover, executive summary, dataset, KPI performance, analysis sections, insights, risks/opportunities, recommendations, conclusion, appendix, provenance), an in-house vector PDF layout with page numbering and graphics-state isolation, and a styled formula-free Excel workbook; legacy linear PDF/Excel writers remain as fallbacks. The web reader branches on `content.document` and reuses the dashboard KPI/insight/chart components, with PDF **and** Excel download actions; reports saved before the document existed keep the legacy renderer. Backend full suite 468 passed; frontend 68 passed, prettier/tsc/eslint/build green. **Previously:** dashboard deliverable (`4cbd292`, `d09331a`, `4e65d3b`), long-conversation performance pass (bounded thought replay + indexes `0006`), Scenario 5/6 acceptance coverage, instant chat switching cache (`f514810`).
 - **Blockers / env gaps:** **Environment-dependent:** backend must be reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`), CORS must allow the frontend origin, and Supabase JWT/auth config must be valid for `/api/v1/workspace`. Live Postgres + pgvector verification; SSE cross-worker/reconnect live verification; authenticated browser/manual Scenario 1/3/4 re-verification after this fix still needed.
 
 ---
@@ -28,8 +28,8 @@
 | Phase 4 | Unified chat interface | [~] Mostly complete | `/chat` primary; legacy UI removed; multi-file upload; SSE streaming + replay; conversation restoration/state endpoints; upload visibility + refresh restore. **This session:** fixed workspace-open/network error surfacing and silent send-no-op when workspace not ready (Retry, disabled composer until ready). **Remaining:** live authenticated/browser re-verification in a running env (backend/CORS/auth), full session-history UX polish, cross-worker SSE live check. |
 | Phase 5 | Memory architecture | [~] Mostly complete | Short-term context/summary; long-term Postgres memory CRUD/score/expire; pgvector embeddings + retrieval implemented and tested; **live pgvector/real-LLM-context wiring beyond deterministic follow-up still limited**. |
 | Phase 6 | Human-in-the-loop | [x] Completed | Analysis summary → dashboard/report/both/follow-up; pending decision persisted; actions resume checkpointed task; smoke verified. |
-| Phase 7 | Dashboards and reports | [x] Completed | Persisted dashboards/reports, list/detail routes, regenerate report, PDF export, `both` action; dashboard values from persisted analysis. **2026-11-13:** dashboard presentation deliverable shipped (deterministic snapshot, KPI deltas, evidence-gated insights, per-chart accents, chart specs, 3D depth, PNG/table alternatives); legacy fallback retained. Report document/Excel work still pending. |
-| Phase 8 | Testing and optimization | [~] In progress | **Full backend suite green:** 454 passed (2026-11-13). **Frontend gates green (2026-11-13):** prettier/tsc/eslint clean, vitest 59 passed (13 files), production build green. Scenario/acceptance tests added (1/2/3 replay/4/5/6), orchestrator logging+durations, targeted perf pass (bounded thought replay + indexes `0006`), live verification checklist (`docs/LIVE_VERIFICATION_CHECKLIST.md`). Remaining: live authenticated browser UX (Scenarios 1/3/4/5/regenerate/delete), multi-worker SSE/reconnect, live Postgres+pgvector, deduplicated operational metrics export. |
+| Phase 7 | Dashboards and reports | [x] Completed | Persisted dashboards/reports, list/detail routes, regenerate report, PDF export, `both` action; dashboard values from persisted analysis. **2026-11-13:** dashboard presentation deliverable shipped (deterministic snapshot, KPI deltas, evidence-gated insights, per-chart accents, chart specs, 3D depth, PNG/table alternatives). **2026-11-14:** v2 report document + vector PDF layout + Excel workbook shipped; the web reader renders the document and keeps the legacy renderer for older reports. Legacy fallbacks retained throughout. |
+| Phase 8 | Testing and optimization | [~] In progress | **Full backend suite green:** 468 passed (2026-11-14). **Frontend gates green (2026-11-14):** prettier/tsc/eslint clean, vitest 68 passed (14 files), production build green. Scenario/acceptance tests added (1/2/3 replay/4/5/6), orchestrator logging+durations, targeted perf pass (bounded thought replay + indexes `0006`), live verification checklist (`docs/LIVE_VERIFICATION_CHECKLIST.md`). Remaining: live authenticated browser UX (Scenarios 1/3/4/5/regenerate/delete), multi-worker SSE/reconnect, live Postgres+pgvector, deduplicated operational metrics export. |
 
 ---
 
@@ -42,7 +42,7 @@
 | 3. Real-time updates | [~] Needs live re-verification | Persisted thoughts + SSE replay/tail; frontend streaming; no fake progress. UI send fixed — **re-verify end-to-end streaming**. Cross-worker live verification pending. |
 | 4. Human-in-the-loop | [x] Completed | Pending decision persisted/restored; actions resume; smoke passed. |
 | 5. Dashboard persistence | [~] Needs live re-verification | Dashboard saved in Postgres; list/detail routes; smoke passed. **Regenerate dashboard** (plan 5.240) complete (API + UI + tests); verify in running env. |
-| 6. Report persistence | [x] Completed | Saved, listed, reopened, PDF export, regenerate; smoke passed. |
+| 6. Report persistence | [x] Completed | Saved, listed, reopened, regenerate; v2 document, vector PDF (page numbers, provenance, `INR` value read-back) and styled Excel workbook ship with legacy fallbacks; web reader renders the document. Smoke passed. |
 | 7. Long-term memory across conversations | [~] Partially complete | **Retrieval/storage mechanics verified by tests** (same owner/project, cross-conversation, owner-isolated). **Follow-up path now retrieves relevant long-term memories** and stores snippets in task state + assistant message (deterministic). Full conversational use of retrieved memory by an LLM/orchestrator response generation remains limited by the deterministic architecture. |
 
 ---
@@ -112,15 +112,16 @@
 | P8 (chat race/latency fix) | Fixed wrong chat on rapid switch (stale state/SSE overwrite) and new-chat/switch perceived latency via active-conversation guards + instant UI states. | Frontend: vitest 44 passed (11 files), tsc/eslint/prettier clean | [x] Committed/pushed (`c086a1c`) |
 | P9 (delete chat) | Owner-scoped delete conversation endpoint + frontend delete UI (sidebar + mobile History) with confirmation; safe active-chat handoff. | Backend: pytest chat_api 13 passed; Frontend: vitest 44 passed, tsc/eslint/prettier clean | [x] Committed/pushed (`2f8671d`) |
 | P2.1 (Scenario 7 wiring) | Chat follow-up retrieves `memory.retrieve()` results, stores `relevant_memories` in task state, and includes deterministic note in assistant message. Fixed helper to accept dict memory snippets. | `test_chat_api.py` + memory suites → 34 passed | [~] Implemented/tested in working tree; needs commit with this PROGRESS.md cleanup |
+| P10 (dashboard deliverable) | Deterministic `AnalyticsSnapshot` → presentation: KPI cards with persisted deltas/explanations, up to 8 evidence-gated insights, intelligent chart specs with per-chart spectrum accents, provenance, CSS-3D depth, one bounded WebGL field, PNG/table alternatives; legacy fallback retained. | Backend 454 passed; frontend 59 passed; prettier/tsc/eslint/build green | [x] Committed/pushed (`4cbd292`, `d09331a`, `4e65d3b`) |
+| P11 (report deliverable) | Same snapshot now feeds a v2 `ReportDocument` (cover → appendix → provenance), in-house vector PDF layout with page numbering and isolated graphics state, styled formula-free Excel workbook, report-content v2 KPI enrichment, owner-scoped PDF/XLSX endpoints; web reader branches on `content.document`, reuses dashboard KPI/insight/chart components, adds Excel download, and keeps legacy fallbacks. | Backend full suite 468 passed (report-focused 44); frontend 68 passed; prettier/tsc/eslint/build green | [x] Backend committed/pushed (`11b1907`); frontend reader in working tree |
 
 ---
 
 ## Next pending actions (priority order)
-1. **Commit/push** P2.1 + PROGRESS.md cleanup (after review).
-2. **Dashboard regeneration** (plan 5.240): add owner-scoped regenerate endpoint/service path + tests; small UI action if straightforward.
+1. **Commit/push** the v2 report web reader + tests + docs (this session's working tree).
+2. **Live verification**: authenticated browser pass for dashboard/report generation, PDF/Excel download, regenerate, and Scenario 1/3/4/5 flows in a running backend/CORS/auth environment.
 3. **Acceptance automation**: add focused API tests for file persistence restore, HITL restore, dashboard/report persistence/reopen where not already explicit.
-4. **UX audit**: conversation history/restore sessions flow vs plan 572–573.
-5. **Env-dependent verification**: live Postgres+pgvector; multi-worker SSE; authenticated browser checks.
+4. **Env-dependent verification**: live Postgres+pgvector; multi-worker SSE; authenticated browser checks.
 
 ## Risks / notes
 - Deterministic pipeline is intentional; LLM narration/planning boundaries must be preserved when wiring memory into responses.

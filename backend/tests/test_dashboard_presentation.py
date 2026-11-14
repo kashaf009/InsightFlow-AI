@@ -224,15 +224,9 @@ def _series() -> MetricSeries:
         metric="revenue",
         granularity="month",
         buckets=[
-            TimeBucket(
-                start=date(2026, 1, 1), end=date(2026, 1, 31), value=80000.0
-            ),
-            TimeBucket(
-                start=date(2026, 2, 1), end=date(2026, 2, 28), value=94800.0
-            ),
-            TimeBucket(
-                start=date(2026, 3, 1), end=date(2026, 3, 31), value=91200.0
-            ),
+            TimeBucket(start=date(2026, 1, 1), end=date(2026, 1, 31), value=80000.0),
+            TimeBucket(start=date(2026, 2, 1), end=date(2026, 2, 28), value=94800.0),
+            TimeBucket(start=date(2026, 3, 1), end=date(2026, 3, 31), value=91200.0),
         ],
     )
 
@@ -273,9 +267,7 @@ def _profile() -> DatasetProfile:
                 missing_count=0,
                 missing_percent=0.0,
                 distinct_count=8,
-                categorical_summary=CategoricalSummary(
-                    distinct_count=8, top_values=[]
-                ),
+                categorical_summary=CategoricalSummary(distinct_count=8, top_values=[]),
             ),
         ],
     )
@@ -417,9 +409,7 @@ def test_insights_are_evidence_based_and_bounded(
     presentation: DashboardPresentation,
 ) -> None:
     assert 1 <= len(presentation.insights) <= 8
-    assert len({insight.id for insight in presentation.insights}) == len(
-        presentation.insights
-    )
+    assert len({insight.id for insight in presentation.insights}) == len(presentation.insights)
     for insight in presentation.insights:
         assert insight.evidence
         assert insight.explanation

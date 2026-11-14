@@ -98,9 +98,7 @@ def _comparison_insight(
         accent = FLAT
         implication = "No material period-over-period change was detected."
     else:
-        headline = (
-            f"{label} {verb} {format_percent(abs(change))} versus the previous period"
-        )
+        headline = f"{label} {verb} {format_percent(abs(change))} versus the previous period"
         severity = "positive" if change > 0 else "negative"
         accent = POSITIVE if change > 0 else NEGATIVE
         implication = (
@@ -124,8 +122,7 @@ def _comparison_insight(
         headline=headline,
         evidence=evidence,
         explanation=(
-            f"{label} changed by {format_percent(change)} between the two persisted "
-            "periods."
+            f"{label} changed by {format_percent(change)} between the two persisted periods."
         ),
         implication=implication,
         action="Review which segments moved before changing the plan.",
@@ -160,9 +157,7 @@ def _contribution_insights(snapshot: AnalyticsSnapshot) -> list[Insight]:
                 id="top-contributor",
                 kind="top_contributor",
                 severity="positive",
-                headline=(
-                    f"{top.value} accounts for {share_text} of the {label.lower()} increase"
-                ),
+                headline=(f"{top.value} accounts for {share_text} of the {label.lower()} increase"),
                 evidence=(
                     f"{top.value} added {_delta(top.delta, unit, snapshot.currency)} of a "
                     f"{_delta(total, unit, snapshot.currency)} total change."
@@ -444,9 +439,7 @@ def _data_quality_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
         id="data-quality",
         kind="data_quality",
         severity="caution",
-        headline=(
-            f"{format_percent(profile.missing_value_percent)} of cells are missing, {lead}"
-        ),
+        headline=(f"{format_percent(profile.missing_value_percent)} of cells are missing, {lead}"),
         evidence=(
             f"{profile.missing_value_count:,} missing cells and "
             f"{profile.duplicate_row_count:,} duplicate rows in "

@@ -95,9 +95,7 @@ def _scope_note(snapshot: AnalyticsSnapshot) -> str:
         parts.append("Filtered")
     else:
         parts.append("No filters")
-    parts.append(
-        "Net of returns" if snapshot.returns_policy == "net" else "Returns excluded"
-    )
+    parts.append("Net of returns" if snapshot.returns_policy == "net" else "Returns excluded")
     return " · ".join(parts)
 
 
@@ -403,12 +401,8 @@ def build_quality(snapshot: AnalyticsSnapshot) -> QualitySummary:
     return QualitySummary(
         row_count=snapshot.row_count,
         column_count=profile.column_count if profile is not None else None,
-        missing_value_percent=(
-            profile.missing_value_percent if profile is not None else None
-        ),
-        duplicate_row_count=(
-            profile.duplicate_row_count if profile is not None else None
-        ),
+        missing_value_percent=(profile.missing_value_percent if profile is not None else None),
+        duplicate_row_count=(profile.duplicate_row_count if profile is not None else None),
         anomaly_count=len(profile.anomalies) if profile is not None else 0,
         unavailable_metrics=unavailable,
         warnings=snapshot.warnings,

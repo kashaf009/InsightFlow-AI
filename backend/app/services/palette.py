@@ -60,11 +60,7 @@ def _linear(channel: int) -> float:
 
 def luminance(color: str) -> float:
     red, green, blue = _channels(color)
-    return (
-        0.2126 * _linear(red)
-        + 0.7152 * _linear(green)
-        + 0.0722 * _linear(blue)
-    )
+    return 0.2126 * _linear(red) + 0.7152 * _linear(green) + 0.0722 * _linear(blue)
 
 
 def contrast_ratio(foreground: str, background: str) -> float:
