@@ -8,6 +8,8 @@ from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from ..config.settings import Settings, get_settings
+
 REQUEST_ID_HEADER = "X-Request-ID"
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
 
@@ -404,6 +406,18 @@ class DashboardPersistenceError(AppError):
         )
 
 
+class DashboardPresentationInvalidError(AppError):
+    """The deterministic presentation failed its own quality gate."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            500,
+            "DASHBOARD_PRESENTATION_INVALID",
+            "This dashboard could not be rendered safely.",
+            "Regenerate the dashboard, then retry. If it continues, send the request ID.",
+        )
+
+
 class ExportInvalidRequestError(AppError):
     """An export request is incomplete or mixes unrelated selections."""
 
@@ -676,6 +690,29 @@ def safe_request_id(candidate: str | None) -> str:
     return f"req_{uuid4().hex}"
 
 
+def cors_headers_for_origin(origin: str | None, settings: Settings) -> dict[str, str]:
+    """Return simple-response CORS headers when the origin is allowed.
+
+    ``ServerErrorMiddleware`` runs outside ``CORSMiddleware``, so an unhandled
+    exception would otherwise return a 500 the browser cannot read. Reusing the
+    same allow-list keeps error envelopes visible without widening production
+    CORS.
+    """
+
+    if not origin:
+        return {}
+    allowed = origin in settings.allowed_cors_origins
+    if not allowed and (regex := settings.allowed_cors_origin_regex):
+        allowed = re.fullmatch(regex, origin) is not None
+    if not allowed:
+        return {}
+    return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Vary": "Origin",
+    }
+
+
 async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
     return error_response(
         request,
@@ -711,10 +748,14 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
 
 async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     del exc
-    return error_response(
+    response = error_response(
         request,
         500,
         "INTERNAL_ERROR",
         "The server could not complete the request.",
         "Retry the request. If it continues, provide the request ID to support.",
     )
+    # This handler runs outside CORSMiddleware; without these headers a browser
+    # reports the 500 as a network failure.
+    response.headers.update(cors_headers_for_origin(request.headers.get("origin"), get_settings()))
+    return response

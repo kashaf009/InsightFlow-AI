@@ -13,6 +13,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
+from ..core.errors import DashboardPresentationInvalidError
 from ..schemas.analytics import (
     ComparisonMetric,
     MetricName,
@@ -86,6 +87,11 @@ _SECTION_TITLES = {
     "advanced": ("Advanced analysis", "Concentration and contribution signals."),
 }
 _TOTAL_CHART_CAP = 8
+# Axis label budgets. Line charts sample at most 8 x ticks, and horizontal bar
+# charts use one y tick per group while the builder caps groups at 10 — so the
+# gate must allow those real maxima or a 10-group dashboard fails to load.
+_MAX_X_AXIS_TICKS = 12
+_MAX_Y_AXIS_TICKS = 10
 
 
 def _scope_note(snapshot: AnalyticsSnapshot) -> str:
@@ -476,7 +482,12 @@ def build_dashboard_presentation(
         quality=build_quality(snapshot),
         method=build_method(snapshot),
     )
-    assert_presentation_sane(presentation)
+    try:
+        assert_presentation_sane(presentation)
+    except ValueError as exc:
+        # A QA failure must stay a readable, CORS-safe error instead of a raw
+        # exception the browser reports as an unreachable API.
+        raise DashboardPresentationInvalidError() from exc
     return presentation
 
 
@@ -529,7 +540,10 @@ def assert_presentation_sane(presentation: DashboardPresentation) -> None:
                 raise ValueError(f"chart {chart.id} has no categories")
             if chart.type != "box" and not chart.series:
                 raise ValueError(f"chart {chart.id} has no series")
-            if len(chart.x_axis.ticks) > 12 or len(chart.y_axis.ticks) > 8:
+            if (
+                len(chart.x_axis.ticks) > _MAX_X_AXIS_TICKS
+                or len(chart.y_axis.ticks) > _MAX_Y_AXIS_TICKS
+            ):
                 raise ValueError(f"chart {chart.id} has too many axis ticks")
             if len(chart.table.columns) == 0:
                 raise ValueError(f"chart {chart.id} has no table alternative")

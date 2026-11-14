@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from uuid import UUID
 
 import pytest
+from app.core.errors import DashboardPresentationInvalidError
 from app.schemas.analytics import (
     ComparisonGroupItem,
     ComparisonMetric,
@@ -374,6 +375,57 @@ def test_spectrum_accents_are_distinct_and_contrast_safe() -> None:
     assert all(contrast_ratio(color, "#071733") >= 3.0 for color in colors)
     assert assigner.assign(purpose="negative") == "#fb7185"
     assert assigner.assign(purpose="emphasis") == "#fcd34d"
+
+
+def test_ten_group_bar_chart_passes_the_axis_gate() -> None:
+    groups = MetricGroups(
+        metric="revenue",
+        dimension="category",
+        items=[
+            GroupItem(value=f"Category {index}", metric_value=10_000.0 - index * 500)
+            for index in range(10)
+        ],
+    )
+    widgets = [
+        _view(
+            "revenue-category",
+            "bar",
+            "revenue",
+            title="Revenue by category",
+            groups=groups,
+        )
+    ]
+
+    presentation = build_dashboard_presentation(
+        widgets,
+        title="Category coverage",
+        dataset_name="Electronic sales",
+        generated_at=GENERATED_AT,
+    )
+
+    chart = presentation.sections[0].charts[0]
+    assert chart.type == "bar"
+    assert len(chart.y_axis.ticks) == 10
+    assert len(chart.categories) == 10
+    assert_presentation_sane(presentation)
+
+
+def test_gate_failure_raises_a_user_safe_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def reject(_presentation: DashboardPresentation) -> None:
+        raise ValueError("chart internal detail")
+
+    monkeypatch.setattr(
+        "app.services.dashboard_presentation.assert_presentation_sane",
+        reject,
+    )
+
+    with pytest.raises(DashboardPresentationInvalidError):
+        build_dashboard_presentation(
+            _widgets(),
+            title="Sales performance",
+            dataset_name="Sales data",
+            generated_at=GENERATED_AT,
+        )
 
 
 def test_presentation_has_kpis_with_deltas_and_one_accent_per_chart(
