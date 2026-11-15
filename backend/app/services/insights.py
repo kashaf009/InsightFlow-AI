@@ -11,10 +11,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from ..schemas.analytics import ComparisonMetric, MetricName, MetricUnit, TimeBucket
+from ..schemas.analytics import (
+    ComparisonMetric,
+    MetricGroups,
+    MetricName,
+    MetricUnit,
+    TimeBucket,
+)
 from ..schemas.dashboard_presentation import Insight
 from .analytics_snapshot import AnalyticsSnapshot
 from .formatting import (
+    format_count,
     format_percent,
     format_range,
     format_with_unit,
@@ -47,6 +54,13 @@ _MONTHS = (
     "November",
     "December",
 )
+_ANOMALY_LABELS: dict[str, tuple[str, str]] = {
+    "date_conversion_failure": ("date conversion failure", "date conversion failures"),
+    "number_conversion_failure": ("number conversion failure", "number conversion failures"),
+    "negative_values": ("negative value", "negative values"),
+    "outlier_values": ("outlier value", "outlier values"),
+    "empty_column": ("empty column", "empty columns"),
+}
 
 
 @dataclass(frozen=True)
@@ -70,12 +84,21 @@ def _delta(value: float | None, unit: MetricUnit, currency: str | None) -> str:
     return f"{prefix}{_value(value, unit, currency)}"
 
 
-def _shares(items: list[tuple[str, float]]) -> list[tuple[str, float, float]]:
-    positive = [(label, value) for label, value in items if value > 0]
-    total = sum(value for _label, value in positive)
-    if total <= 0:
-        return []
-    return [(label, value, value / total * 100) for label, value in positive]
+def _group_total(group: MetricGroups) -> float:
+    """Total of every reported group, including the folded ``__other__`` value."""
+
+    return sum(max(item.metric_value or 0.0, 0.0) for item in group.items)
+
+
+def _ranked_group_values(group: MetricGroups) -> list[tuple[str, float]]:
+    """Named group values, largest first, excluding the folded ``__other__`` bucket."""
+
+    ranked = [
+        (item.value, item.metric_value or 0.0)
+        for item in group.items
+        if item.value != "__other__" and (item.metric_value or 0.0) > 0
+    ]
+    return sorted(ranked, key=lambda pair: pair[1], reverse=True)
 
 
 def _bucket_label(bucket: TimeBucket) -> str:
@@ -206,16 +229,12 @@ def _concentration_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
     group = snapshot.group_for("revenue", "category") or snapshot.group_for("revenue")
     if group is None:
         return None
-    shares = _shares(
-        [
-            (item.value, item.metric_value or 0.0)
-            for item in group.items
-            if item.value != "__other__"
-        ]
-    )
-    if len(shares) < 2:
+    total = _group_total(group)
+    ranked = _ranked_group_values(group)
+    if len(ranked) < 2 or total <= 0:
         return None
-    label, value, share = shares[0]
+    label, value = ranked[0]
+    share = value / total * 100
     if share < 60:
         return None
     return Insight(
@@ -226,7 +245,7 @@ def _concentration_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
         evidence=(
             f"{label} generated "
             f"{_value(value, 'currency', snapshot.currency)} of "
-            f"{_value(sum(item for _l, item, _s in shares), 'currency', snapshot.currency)}."
+            f"{_value(total, 'currency', snapshot.currency)}."
         ),
         explanation="Revenue is concentrated in one value of the mapped dimension.",
         implication="A single dependency makes the total more sensitive to that segment.",
@@ -242,14 +261,15 @@ def _ranking_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
     group = snapshot.group_for("revenue", "category") or snapshot.group_for("revenue")
     if group is None:
         return None
-    items = [(item.value, item.metric_value or 0.0) for item in group.items]
-    shares = _shares([(label, value) for label, value in items if label != "__other__"])
-    if len(shares) < 4:
+    total = _group_total(group)
+    ranked = _ranked_group_values(group)
+    if len(ranked) < 4 or total <= 0:
         return None
-    if shares[0][2] >= 60:
+    leader_share = ranked[0][1] / total * 100
+    if leader_share >= 60:
         # The concentration rule already covers this shape.
         return None
-    top_three = sum(share for _label, _value, share in shares[:3])
+    top_three = sum(value for _label, value in ranked[:3]) / total * 100
     if top_three < 70:
         return None
     return Insight(
@@ -261,7 +281,9 @@ def _ranking_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
         ),
         evidence=(
             "Top values: "
-            + ", ".join(f"{label} ({format_percent(share)})" for label, _v, share in shares[:3])
+            + ", ".join(
+                f"{label} ({format_percent(value / total * 100)})" for label, value in ranked[:3]
+            )
             + "."
         ),
         explanation="A small group of values carries most of the revenue.",
@@ -271,6 +293,102 @@ def _ranking_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
         widget_ids=snapshot.widget_ids(),
         result_ids=snapshot.result_ids,
         impact=top_three,
+    )
+
+
+def _spread_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
+    """Describe a genuinely spread-out dimension without calling it concentrated."""
+
+    group = snapshot.group_for("revenue", "category") or snapshot.group_for("revenue")
+    if group is None:
+        return None
+    total = _group_total(group)
+    ranked = _ranked_group_values(group)
+    if len(ranked) < 4 or total <= 0:
+        return None
+    leader, leader_value = ranked[0]
+    share = leader_value / total * 100
+    top_three = sum(value for _label, value in ranked[:3]) / total * 100
+    if share >= 60 or top_three >= 70:
+        # The concentration and ranking rules already cover concentrated shapes.
+        return None
+    smallest = ranked[-1][1] / total * 100
+    return Insight(
+        id=f"spread-{group.dimension}",
+        kind="spread",
+        severity="neutral",
+        headline=(
+            f"{leader} leads {group.dimension} revenue at {format_percent(share)} "
+            f"across {len(ranked)} values"
+        ),
+        evidence=(
+            f"{leader} generated {_value(leader_value, 'currency', snapshot.currency)} of "
+            f"{_value(total, 'currency', snapshot.currency)}; the top three hold "
+            f"{format_percent(top_three)} and the smallest holds {format_percent(smallest)}."
+        ),
+        explanation=(
+            f"Revenue is spread across {len(ranked)} {group.dimension} values rather than "
+            "concentrated in a few."
+        ),
+        implication="No single value dominates, so broad-based demand drives the total.",
+        action=f"Track the leading {group.dimension} values and review the long tail.",
+        accent=FLAT,
+        widget_ids=snapshot.widget_ids(metrics={"revenue"}),
+        result_ids=snapshot.result_ids_for({"revenue"}),
+        impact=20 + share,
+    )
+
+
+def _long_tail_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
+    """Surface the folded product tail that the top-N chart cannot list."""
+
+    group = snapshot.group_for("revenue", "product")
+    if group is None or group.other_group_count < 5:
+        return None
+    other = next((item for item in group.items if item.value == "__other__"), None)
+    total = _group_total(group)
+    if other is None or other.metric_value is None or total <= 0:
+        return None
+    share = other.metric_value / total * 100
+    if share < 15:
+        return None
+    named = sorted(
+        (
+            (item.value, item.metric_value or 0.0)
+            for item in group.items
+            if item.value != "__other__"
+        ),
+        key=lambda pair: pair[1],
+        reverse=True,
+    )
+    leader_text = (
+        f"; {named[0][0]} is the largest named product at "
+        f"{format_percent(named[0][1] / total * 100)}"
+        if named
+        else ""
+    )
+    return Insight(
+        id="long-tail-product",
+        kind="long_tail",
+        severity="neutral",
+        headline=(
+            f"{format_count(group.other_group_count)} long-tail products hold "
+            f"{format_percent(share)} of revenue"
+        ),
+        evidence=(
+            "They are folded into Other at "
+            f"{_value(other.metric_value, 'currency', snapshot.currency)} of "
+            f"{_value(total, 'currency', snapshot.currency)}{leader_text}."
+        ),
+        explanation="Revenue is fragmented across many small product contributors.",
+        implication=(
+            "No single product dominates, so assortment breadth matters more than one item."
+        ),
+        action="Review whether the long tail earns its shelf space and stock cover.",
+        accent=FLAT,
+        widget_ids=snapshot.widget_ids(metrics={"revenue"}),
+        result_ids=snapshot.result_ids_for({"revenue"}),
+        impact=20 + share * 0.5,
     )
 
 
@@ -410,6 +528,78 @@ def _order_economics_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
     )
 
 
+def _coverage_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
+    """Explain a missing comparison or trend as a data-coverage gap, not a result."""
+
+    zero_baseline = [
+        (metric, item)
+        for metric in ("revenue", "units_sold", "order_count", "average_order_value")
+        if (item := snapshot.comparisons.get(metric)) is not None
+        and item.change_percent is None
+        and (item.period_a or 0.0) == 0
+        and (item.period_b or 0.0) > 0
+    ]
+    one_bucket = [
+        series
+        for series in snapshot.series
+        if len([bucket for bucket in series.buckets if bucket.value is not None]) == 1
+    ]
+    if not zero_baseline and not one_bucket:
+        return None
+    if zero_baseline:
+        metric, item = zero_baseline[0]
+        label = _metric_label(metric)
+        widget = next(
+            (
+                widget
+                for widget in snapshot.widgets
+                if widget.metric == metric and widget.comparison is not None
+            ),
+            None,
+        )
+        block = widget.comparison if widget is not None else snapshot.comparison
+        period_a = block.period_a if block is not None else None
+        period_b = block.period_b if block is not None else None
+        headline = f"No prior-period {label.lower()} exists, so no change is shown"
+        evidence = (
+            f"{format_range(period_a)} recorded "
+            f"{_value(item.period_a, item.unit, snapshot.currency)}; "
+            f"{format_range(period_b)} recorded "
+            f"{_value(item.period_b, item.unit, snapshot.currency)}. "
+            "A percentage change needs a non-zero baseline."
+        )
+        explanation = "The earlier comparison window contains no records for this metric."
+    else:
+        series = one_bucket[0]
+        bucket = next(bucket for bucket in series.buckets if bucket.value is not None)
+        unit = snapshot.metrics.get(series.metric)
+        headline = (
+            f"{_metric_label(series.metric)} covers a single {series.granularity}, "
+            "so no trend is available"
+        )
+        evidence = (
+            f"The persisted series has one {series.granularity} bucket: "
+            f"{_bucket_label(bucket)} at "
+            f"{_value(bucket.value, unit.unit if unit else 'currency', snapshot.currency)}. "
+            "A trend needs at least three buckets."
+        )
+        explanation = "The persisted range contains one bucket, so direction cannot be measured."
+    return Insight(
+        id="coverage-gap",
+        kind="coverage",
+        severity="caution",
+        headline=headline,
+        evidence=evidence,
+        explanation=explanation,
+        implication="Period-over-period movement is not supported by the current data coverage.",
+        action="Include a prior period in the dataset to enable comparison.",
+        accent=EMPHASIS,
+        widget_ids=snapshot.widget_ids(),
+        result_ids=snapshot.result_ids,
+        impact=24,
+    )
+
+
 def _profile_provenance(snapshot: AnalyticsSnapshot) -> list[UUID]:
     """Metric result ids plus the profile result that supplied row-level context."""
 
@@ -423,35 +613,88 @@ def _data_quality_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
     profile = snapshot.profile
     if profile is None:
         return None
-    worst_column = max(profile.columns, key=lambda column: column.missing_percent, default=None)
-    if (
-        profile.missing_value_percent <= 0
-        and profile.duplicate_row_count == 0
-        and not profile.anomalies
-    ):
+    missing = profile.missing_value_percent
+    duplicates = profile.duplicate_row_count
+    if missing <= 0 and duplicates <= 0:
         return None
-    lead = (
-        f"led by {worst_column.name}"
-        if worst_column is not None and worst_column.missing_percent > 0
-        else "no single column dominates"
-    )
+    worst_column = max(profile.columns, key=lambda column: column.missing_percent, default=None)
+    if missing > 0 and worst_column is not None and worst_column.missing_percent > 0:
+        headline = f"{format_percent(missing)} of cells are missing, led by {worst_column.name}"
+        explanation = "Missing values reduce the rows available to each metric."
+    elif missing > 0:
+        headline = f"{format_percent(missing)} of cells are missing in the dataset"
+        explanation = "Missing values reduce the rows available to each metric."
+    else:
+        headline = (
+            f"{format_count(duplicates)} duplicate rows are present across "
+            f"{format_count(profile.row_count)} rows"
+        )
+        explanation = "Duplicate rows can overstate totals when they are counted."
     return Insight(
         id="data-quality",
         kind="data_quality",
         severity="caution",
-        headline=(f"{format_percent(profile.missing_value_percent)} of cells are missing, {lead}"),
+        headline=headline,
         evidence=(
-            f"{profile.missing_value_count:,} missing cells and "
-            f"{profile.duplicate_row_count:,} duplicate rows in "
-            f"{profile.row_count:,} rows."
+            f"{format_count(profile.missing_value_count)} missing cells and "
+            f"{format_count(duplicates)} duplicate rows in "
+            f"{format_count(profile.row_count)} rows."
         ),
-        explanation="Missing values reduce the rows available to each metric.",
+        explanation=explanation,
         implication="Results are still valid for the usable rows, but coverage is reduced.",
-        action="Fix missing values before the next review.",
+        action="Fix missing or duplicate values before the next review.",
         accent=EMPHASIS,
         widget_ids=snapshot.widget_ids(),
         result_ids=_profile_provenance(snapshot),
-        impact=profile.missing_value_percent + 20,
+        impact=missing + 20 + (5 if duplicates else 0),
+    )
+
+
+def _anomaly_insight(snapshot: AnalyticsSnapshot) -> Insight | None:
+    """Report profile anomalies as observations to review, never as errors."""
+
+    profile = snapshot.profile
+    if profile is None or not profile.anomalies:
+        return None
+    total = sum(anomaly.count for anomaly in profile.anomalies)
+    kinds = {anomaly.kind for anomaly in profile.anomalies}
+    columns = list(dict.fromkeys(anomaly.column for anomaly in profile.anomalies if anomaly.column))
+    if len(kinds) == 1:
+        kind = next(iter(kinds))
+        singular, plural = _ANOMALY_LABELS.get(kind, (kind.replace("_", " "),) * 2)
+        headline = (
+            f"{format_count(total)} {singular if total == 1 else plural} "
+            f"{'is' if total == 1 else 'are'} flagged for review"
+        )
+    else:
+        headline = (
+            f"{format_count(total)} data observation{'s' if total != 1 else ''} "
+            f"{'are' if total != 1 else 'is'} flagged for review across "
+            f"{format_count(len(columns) or 1)} columns"
+        )
+    parts = []
+    for anomaly in profile.anomalies[:4]:
+        singular, plural = _ANOMALY_LABELS.get(anomaly.kind, (anomaly.kind.replace("_", " "),) * 2)
+        parts.append(
+            f"{anomaly.column or 'dataset'} "
+            f"({format_count(anomaly.count)} {singular if anomaly.count == 1 else plural})"
+        )
+    remaining = len(profile.anomalies) - len(parts)
+    if remaining > 0:
+        parts.append(f"and {remaining} more")
+    return Insight(
+        id="data-anomaly",
+        kind="data_anomaly",
+        severity="caution",
+        headline=headline,
+        evidence="Flagged: " + "; ".join(parts) + ".",
+        explanation="These observations sit outside the expected range and were kept, not removed.",
+        implication="Outliers can distort averages and period comparisons.",
+        action="Review the flagged rows before relying on averages.",
+        accent=EMPHASIS,
+        widget_ids=snapshot.widget_ids(),
+        result_ids=_profile_provenance(snapshot),
+        impact=25 + min(total, 20) * 0.5,
     )
 
 
@@ -536,6 +779,10 @@ def derive_insights(snapshot: AnalyticsSnapshot, *, limit: int = 8) -> list[Insi
     add(26, _distribution_insight(snapshot))
     add(27, _data_quality_insight(snapshot))
     add(28, _unavailable_insight(snapshot))
+    add(29, _coverage_insight(snapshot))
+    add(30, _spread_insight(snapshot))
+    add(31, _long_tail_insight(snapshot))
+    add(32, _anomaly_insight(snapshot))
 
     seen: set[str] = set()
     unique: list[_Candidate] = []

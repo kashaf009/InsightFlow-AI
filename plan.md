@@ -303,9 +303,13 @@ required.
 | I7 | Order economics | AOV + order count comparison | `Average order value increased 9.2%` | Test whether the change is sustainable |
 | I8 | Ranking spread | group min/max/median | `The top 3 categories generate 84% of revenue` | Review the long tail for consolidation |
 | I9 | Distribution shape | profile `mean` vs `median`, p25/p75 | `Revenue per row is skewed by high-value outliers` | Inspect outliers before forecasting |
-| I10 | Data quality | profile missing %, duplicates, anomalies | `5.8% of cells are missing, led by region` | Fix missing values before the next review |
+| I10 | Data quality | profile missing % or duplicate rows | `5.8% of cells are missing, led by region` | Fix missing or duplicate values before the next review |
 | I11 | Unavailable KPI | `reason_code` | `Profit is unavailable because no field is mapped` | Map the required field or hide this KPI |
 | I12 | Recurring peaks | ≥2 cycles of same peak month | `Revenue peaks recur in November–December` | Plan inventory around recurring peaks |
+| I13 | Even spread | group share < 60% and top-3 < 70% | `Laptops leads category revenue at 17.7% across 19 values` | Track the leading values and review the long tail |
+| I14 | Long tail | folded `__other__` ≥ 15% across ≥ 5 products | `20 long-tail products hold 23.7% of revenue` | Review whether the long tail earns its shelf space |
+| I15 | Coverage gap | zero-baseline comparison or single-bucket series | `No prior-period revenue exists, so no change is shown` | Include a prior period in the dataset |
+| I16 | Profile anomalies | `profile.anomalies` (outliers, negatives, conversion failures) | `5 outlier values are flagged for review` | Review the flagged rows before relying on averages |
 
 Mechanics:
 
