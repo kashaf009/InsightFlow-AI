@@ -32,6 +32,46 @@ _WHITE = (1.0, 1.0, 1.0)
 _POSITIVE = (0.20, 0.70, 0.53)
 _NEGATIVE = (0.91, 0.35, 0.42)
 
+# Helvetica and Helvetica-Bold advance widths (1/1000 em) for printable ASCII.
+# They let the writer wrap and truncate by measured width instead of guesswork,
+# so an unbreakable identifier cannot run past the right margin. Values come
+# from the standard core-14 AFM metrics and are covered by a regression test.
+_HELVETICA_WIDTHS = tuple(
+    int(value)
+    for value in (
+        "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 "
+        "556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 "
+        "1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 "
+        "667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 "
+        "333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 "
+        "556 556 333 500 278 556 500 722 500 500 500 334 260 334 584"
+    ).split()
+)
+_HELVETICA_BOLD_WIDTHS = tuple(
+    int(value)
+    for value in (
+        "278 333 474 556 556 889 722 278 333 333 389 584 278 333 278 278 "
+        "556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 "
+        "975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 "
+        "667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 "
+        "278 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 "
+        "611 611 389 556 333 611 556 778 556 556 500 389 280 389 584"
+    ).split()
+)
+# Fallback for glyphs outside printable ASCII (the ellipsis is 1em wide).
+_WIDE_GLYPH_WIDTH = 1000
+_EXTRA_GLYPH_WIDTHS = {
+    "…": 1000,
+    "•": 350,
+    "×": 584,
+    "÷": 584,
+    "‘": 222,
+    "’": 222,
+    "“": 333,
+    "”": 333,
+    "·": 278,
+}
+
 
 def build_document_pdf(document: ReportDocument) -> bytes:
     return _Layout(document).render()
@@ -94,11 +134,19 @@ class _Layout:
         self.y -= 62
         self._rule(page, _MARGIN, self.y + 14, _USABLE_WIDTH, _ACCENT, 1.4)
         self.y -= 6
-        for line in _wrap(cover.title, 40):
+        title_lines = _wrap(cover.title, _USABLE_WIDTH, 26, bold=True)
+        if len(title_lines) > 3:
+            title_lines = title_lines[:3]
+            title_lines[-1] = _fit(title_lines[-1], _USABLE_WIDTH, 26, bold=True)
+        for line in title_lines:
             self._text(page, line, _MARGIN, self.y, 26, bold=True, color=_COVER_INK)
             self.y -= 33
         self.y -= 6
-        for line in _wrap(cover.subtitle, 72):
+        subtitle_lines = _wrap(cover.subtitle, _USABLE_WIDTH, 12)
+        if len(subtitle_lines) > 2:
+            subtitle_lines = subtitle_lines[:2]
+            subtitle_lines[-1] = _fit(subtitle_lines[-1], _USABLE_WIDTH, 12)
+        for line in subtitle_lines:
             self._text(page, line, _MARGIN, self.y, 12, color=(0.73, 0.84, 0.95))
             self.y -= 18
         self.y -= 12
@@ -110,8 +158,23 @@ class _Layout:
             ("Prepared by", cover.prepared_by),
         ]
         for label, value in meta:
-            self._text(page, label.upper(), _MARGIN, self.y, 8, bold=True, color=_ACCENT)
-            self._text(page, value, _MARGIN, self.y - 14, 11, color=_COVER_INK)
+            self._text(
+                page,
+                _fit(label.upper(), _USABLE_WIDTH, 8, bold=True),
+                _MARGIN,
+                self.y,
+                8,
+                bold=True,
+                color=_ACCENT,
+            )
+            self._text(
+                page,
+                _fit(value, _USABLE_WIDTH, 11),
+                _MARGIN,
+                self.y - 14,
+                11,
+                color=_COVER_INK,
+            )
             self.y -= 36
 
         self._rect(
@@ -124,7 +187,7 @@ class _Layout:
         )
         self._text(
             page,
-            cover.confidentiality_note,
+            _fit(cover.confidentiality_note, _USABLE_WIDTH - 24, 8),
             _MARGIN + 12,
             96,
             8,
@@ -137,12 +200,20 @@ class _Layout:
         self.ensure(56)
         page = self.page
         assert page is not None
-        self._text(page, title, _MARGIN, self.y, 17, bold=True, color=_INK)
+        self._text(
+            page,
+            _fit(title, _USABLE_WIDTH, 17, bold=True),
+            _MARGIN,
+            self.y,
+            17,
+            bold=True,
+            color=_INK,
+        )
         self.y -= 7
         self._rule(page, _MARGIN, self.y, _USABLE_WIDTH, _ACCENT, 1.2)
         self.y -= 17
         if subtitle:
-            for line in _wrap(subtitle, 96):
+            for line in _wrap(subtitle, _USABLE_WIDTH, 9):
                 self._text(page, line, _MARGIN, self.y, 9, color=_MUTED)
                 self.y -= 13
             self.y -= 4
@@ -151,11 +222,19 @@ class _Layout:
         self.ensure(30)
         page = self.page
         assert page is not None
-        self._text(page, text, _MARGIN, self.y, 11, bold=True, color=_INK)
+        self._text(
+            page,
+            _fit(text, _USABLE_WIDTH, 11, bold=True),
+            _MARGIN,
+            self.y,
+            11,
+            bold=True,
+            color=_INK,
+        )
         self.y -= 16
 
     def paragraph(self, text: str, *, size: float = 9.5, color=_INK) -> None:
-        for line in _wrap(text, int(102 - (size - 9.5) * 4)):
+        for line in _wrap(text, _USABLE_WIDTH, size):
             self.ensure(16)
             page = self.page
             assert page is not None
@@ -164,7 +243,7 @@ class _Layout:
 
     def bullets(self, items: list[str], *, color=_INK) -> None:
         for item in items:
-            lines = _wrap(item, 96)
+            lines = _wrap(item, _USABLE_WIDTH - 12, 9.5)
             self.ensure(14 * len(lines) + 2)
             page = self.page
             assert page is not None
@@ -194,7 +273,7 @@ class _Layout:
         for index, header in enumerate(headers):
             self._text(
                 page,
-                _truncate(header, _cells_for(widths[index])),
+                _fit(header, widths[index] - 8, 8, bold=True),
                 x + 4,
                 self.y - 6,
                 8,
@@ -211,7 +290,7 @@ class _Layout:
             for index, cell in enumerate(row[:columns]):
                 self._text(
                     page,
-                    _truncate(cell, _cells_for(widths[index])),
+                    _fit(cell, widths[index] - 8, 8.5),
                     x + 4,
                     self.y,
                     8.5,
@@ -226,6 +305,7 @@ class _Layout:
     def kpi_cards(self, cards: list[KpiCard]) -> None:
         columns = 2
         card_width = (_USABLE_WIDTH - 12) / columns
+        text_width = card_width - 20
         for index, card in enumerate(cards):
             if index % columns == 0:
                 self.ensure(76)
@@ -236,9 +316,25 @@ class _Layout:
             top = self.y
             self._rect(page, x, top - 58, card_width, 62, _WHITE, border=_RULE)
             self._rect(page, x, top - 58, 3, 62, _rgb(card.accent))
-            self._text(page, card.label.upper(), x + 10, top - 8, 7.5, bold=True, color=_MUTED)
+            self._text(
+                page,
+                _fit(card.label.upper(), text_width, 7.5, bold=True),
+                x + 10,
+                top - 8,
+                7.5,
+                bold=True,
+                color=_MUTED,
+            )
             value = card.value_text if card.available else "Unavailable"
-            self._text(page, _pdf_safe(value), x + 10, top - 26, 13, bold=True, color=_INK)
+            self._text(
+                page,
+                _fit(_pdf_safe(value), text_width, 13, bold=True),
+                x + 10,
+                top - 26,
+                13,
+                bold=True,
+                color=_INK,
+            )
             if card.comparison is not None and card.comparison.change_percent is not None:
                 change = f"{card.comparison.change_percent:+.1f}%"
                 color = (
@@ -249,14 +345,21 @@ class _Layout:
                 self._text(page, change, x + 10, top - 42, 8.5, bold=True, color=color)
                 self._text(
                     page,
-                    f"vs {_truncate(card.comparison.label_a, 34)}",
+                    _fit(f"vs {card.comparison.label_a}", text_width - 36, 7),
                     x + 46,
                     top - 42,
                     7,
                     color=_MUTED,
                 )
             else:
-                self._text(page, card.explanation[:58], x + 10, top - 42, 7, color=_MUTED)
+                self._text(
+                    page,
+                    _fit(card.explanation, text_width, 7),
+                    x + 10,
+                    top - 42,
+                    7,
+                    color=_MUTED,
+                )
             if index % columns == columns - 1:
                 self.y -= 72
         if cards and len(cards) % columns == 1:
@@ -264,10 +367,19 @@ class _Layout:
 
     def chart(self, spec: ChartSpec, interpretation: str) -> None:
         height = 168
-        self.ensure(height + 52)
+        lines = _wrap(interpretation, _USABLE_WIDTH, 8) if interpretation else []
+        self.ensure(height + 42 + 11 * len(lines))
         page = self.page
         assert page is not None
-        self._text(page, spec.title, _MARGIN, self.y, 10, bold=True, color=_INK)
+        self._text(
+            page,
+            _fit(spec.title, _USABLE_WIDTH, 10, bold=True),
+            _MARGIN,
+            self.y,
+            10,
+            bold=True,
+            color=_INK,
+        )
         self.y -= 15
         top = self.y
         plot_left = _MARGIN + 8
@@ -276,10 +388,9 @@ class _Layout:
         self._rect(page, _MARGIN, plot_bottom - 6, _USABLE_WIDTH, height + 12, _WHITE, border=_RULE)
         self._chart_body(page, spec, plot_left, plot_bottom, plot_width, height)
         self.y = plot_bottom - 16
-        if interpretation:
-            for line in _wrap(interpretation, 100):
-                self._text(page, line, _MARGIN, self.y, 8, color=_MUTED)
-                self.y -= 11
+        for line in lines:
+            self._text(page, line, _MARGIN, self.y, 8, color=_MUTED)
+            self.y -= 11
         self.y -= 10
 
     def _chart_body(
@@ -316,7 +427,6 @@ class _Layout:
         height: float,
         accent: tuple[float, float, float],
     ) -> None:
-        bottom + height - 18
         low = min(min(values), 0.0)
         high = max(max(values), 0.0)
         span = high - low or 1.0
@@ -346,10 +456,10 @@ class _Layout:
         accent: tuple[float, float, float],
     ) -> None:
         top = bottom + height - 18
-        span = max(abs(value) for value in values) or 1.0
+        plot_bottom = bottom + 12
         slot = width / max(len(values), 1)
         bar_width = min(slot * 0.58, 36)
-        horizontal = spec.orientation == "horizontal" and len(values) <= 8
+        horizontal = spec.orientation == "horizontal" and len(values) <= 12
         if horizontal:
             span = max(abs(value) for value in values) or 1.0
             for index, value in enumerate(values):
@@ -361,14 +471,21 @@ class _Layout:
                 self._rect(page, left + 62, y, max(bar, 1.5), 10, color)
                 self._text(
                     page,
-                    _truncate(spec.categories[index] if index < len(spec.categories) else "", 14),
+                    _fit(
+                        spec.categories[index] if index < len(spec.categories) else "",
+                        58,
+                        7,
+                    ),
                     left,
                     y + 2,
                     7,
                     color=_MUTED,
                 )
             return
-        zero = bottom + 12 + (abs(min(min(values), 0.0)) / (span * 1.15)) * (height - 30)
+        low = min(min(values), 0.0)
+        high = max(max(values), 0.0)
+        span = high - low or 1.0
+        zero = plot_bottom + ((0.0 - low) / span) * (height - 32)
         for index, value in enumerate(values):
             x = left + index * slot + (slot - bar_width) / 2
             bar = (abs(value) / span) * (height - 32)
@@ -382,18 +499,16 @@ class _Layout:
         self._rule(page, left, zero, width, _RULE, 0.6)
         labels = spec.categories[: len(values)]
         step = max(len(labels) // 8, 1)
+        last_drawn = -step
         for index, label in enumerate(labels):
             if index % step and index != len(labels) - 1:
                 continue
-            x = left + index * slot + slot / 2
-            self._text(
-                page,
-                _truncate(label, 12),
-                x - 14,
-                bottom + 2,
-                6.5,
-                color=_MUTED,
-            )
+            gap = max((index - last_drawn) * slot - 6, 8)
+            text = _fit(label, gap, 6.5)
+            text_width = _text_width(text, 6.5)
+            x = left + index * slot + (slot - text_width) / 2
+            self._text(page, text, x, bottom + 2, 6.5, color=_MUTED)
+            last_drawn = index
 
     def _donut(
         self,
@@ -426,13 +541,18 @@ class _Layout:
             radius * 1.04,
             _WHITE,
         )
-        legend_x = left + height / 1.3 + 24
+        legend_x = center_x + radius + 14
         legend_y = bottom + height - 24
+        legend_width = _PAGE_WIDTH - _MARGIN - legend_x - 12
         for label, value, color in entries[:8]:
             self._rect(page, legend_x, legend_y - 1, 7, 7, _rgb(color))
             self._text(
                 page,
-                f"{_truncate(label, 22)} · {100 * max(value or 0.0, 0.0) / total:.1f}%",
+                _fit(
+                    f"{label} · {100 * max(value or 0.0, 0.0) / total:.1f}%",
+                    legend_width,
+                    7.5,
+                ),
                 legend_x + 12,
                 legend_y,
                 7.5,
@@ -472,7 +592,6 @@ class _Layout:
         box = spec.distribution
         if box is None:
             return
-        bottom + height - 22
         span = box.maximum - box.minimum or 1.0
         center = left + width / 2
         scale = (height - 44) / span
@@ -504,10 +623,11 @@ class _Layout:
             f"{_stroke(color)} 2 w {_num(box_left)} {_num(y(box.median))} m "
             f"{_num(box_left + 110)} {_num(y(box.median))} l S"
         )
+        text = _fit(spec.categories[0] if spec.categories else "", 110, 7)
         self._text(
             page,
-            _truncate(spec.categories[0] if spec.categories else "", 30),
-            center - 40,
+            text,
+            center - _text_width(text, 7) / 2,
             bottom + 3,
             7,
             color=_MUTED,
@@ -516,17 +636,32 @@ class _Layout:
     # -- page furniture ----------------------------------------------
 
     def _header(self, page: _Page) -> None:
-        title = _truncate(self.document.title, 58)
+        dataset_width = 150.0
+        dataset = _fit(self.document.dataset.name, dataset_width, 8)
+        self._text(
+            page,
+            dataset,
+            _PAGE_WIDTH - _MARGIN - _text_width(dataset, 8),
+            _PAGE_HEIGHT - 46,
+            8,
+            color=_MUTED,
+        )
+        title = _fit(self.document.title, _USABLE_WIDTH - dataset_width - 12, 8)
         self._text(page, title, _MARGIN, _PAGE_HEIGHT - 46, 8, color=_MUTED)
-        dataset = _truncate(self.document.dataset.name, 34)
-        self._text(page, dataset, _PAGE_WIDTH - _MARGIN - 150, _PAGE_HEIGHT - 46, 8, color=_MUTED)
         self._rule(page, _MARGIN, _PAGE_HEIGHT - 54, _USABLE_WIDTH, _RULE, 0.6)
 
     def _footer(self, page: _Page, number: int, total: int) -> None:
         self._rule(page, _MARGIN, 42, _USABLE_WIDTH, _RULE, 0.6)
         self._text(page, "Confidential · InsightFlow AI", _MARGIN, 30, 7.5, color=_MUTED)
         label = f"Page {number} of {total}"
-        self._text(page, label, _PAGE_WIDTH - _MARGIN - 54, 30, 7.5, color=_MUTED)
+        self._text(
+            page,
+            label,
+            _PAGE_WIDTH - _MARGIN - _text_width(label, 7.5),
+            30,
+            7.5,
+            color=_MUTED,
+        )
 
     def _isometric(self, page: _Page, x: float, y: float, scale: float) -> None:
         size = 34 * scale
@@ -560,9 +695,12 @@ class _Layout:
         *,
         bold: bool = False,
         color: tuple[float, float, float] = _INK,
+        max_width: float | None = None,
     ) -> None:
         font = "F2" if bold else "F1"
         safe = _pdf_safe(str(text))
+        limit = _PAGE_WIDTH - _MARGIN - x if max_width is None else max_width
+        safe = _fit(safe, limit, size, bold=bold)
         page.commands.append(
             f"{_fill(color)} BT /{font} {_num(size)} Tf "
             f"{_num(x)} {_num(y)} Td ({_escape(safe)}) Tj ET"
@@ -806,15 +944,19 @@ def _serialise(pages: list[_Page]) -> bytes:
 
     catalog_id = add(b"")
     pages_id = add(b"")
-    regular_font_id = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    bold_font_id = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    regular_font_id = add(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    )
+    bold_font_id = add(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+    )
     ext_gstate_id = add(b"<< /Type /ExtGState /ca 0.35 /CA 0.35 >>")
     ext_gstate_2_id = add(b"<< /Type /ExtGState /ca 0.55 /CA 0.55 >>")
     ext_gstate_3_id = add(b"<< /Type /ExtGState /ca 0.75 /CA 0.75 >>")
 
     page_ids: list[int] = []
     for page in pages:
-        stream = "\n".join(page.commands).encode("latin-1", errors="replace")
+        stream = "\n".join(page.commands).encode("cp1252", errors="replace")
         content_id = add(
             b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
         )
@@ -868,28 +1010,78 @@ def _filters(filters: list) -> str:
     )
 
 
-def _cells_for(width: float) -> int:
-    return max(int(width / 5.1), 6)
+def _text_width(text: str, size: float, *, bold: bool = False) -> float:
+    """Measured advance width of ``text`` in points for the embedded font."""
+
+    table = _HELVETICA_BOLD_WIDTHS if bold else _HELVETICA_WIDTHS
+    total = 0
+    for char in _pdf_safe(str(text)):
+        code = ord(char)
+        if 32 <= code <= 126:
+            total += table[code - 32]
+        else:
+            total += _EXTRA_GLYPH_WIDTHS.get(char, _WIDE_GLYPH_WIDTH)
+    return total * size / 1000.0
 
 
-def _truncate(value: str, limit: int) -> str:
-    return value if len(value) <= limit else value[: max(limit - 1, 1)] + "…"
+def _fit(text: str, max_width: float, size: float, *, bold: bool = False) -> str:
+    """Truncate ``text`` with an ellipsis so it fits ``max_width`` points."""
+
+    value = str(text)
+    if _text_width(value, size, bold=bold) <= max_width + 0.01:
+        return value
+    ellipsis = "…"
+    budget = max_width - _text_width(ellipsis, size, bold=bold)
+    if budget <= 0:
+        return ""
+    kept: list[str] = []
+    used = 0.0
+    for char in value:
+        advance = _text_width(char, size, bold=bold)
+        if used + advance > budget:
+            break
+        kept.append(char)
+        used += advance
+    return "".join(kept).rstrip() + ellipsis
 
 
-def _wrap(text: str, width: int) -> list[str]:
+def _break_word(word: str, max_width: float, size: float, *, bold: bool = False) -> list[str]:
+    """Split a token that is wider than the line into drawable chunks."""
+
+    if _text_width(word, size, bold=bold) <= max_width + 0.01:
+        return [word]
+    chunks: list[str] = []
+    current = ""
+    for char in word:
+        if current and _text_width(current + char, size, bold=bold) > max_width:
+            chunks.append(current)
+            current = char
+        else:
+            current += char
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _wrap(text: str, max_width: float, size: float, *, bold: bool = False) -> list[str]:
+    """Wrap ``text`` into lines no wider than ``max_width`` points."""
+
     words = str(text).split()
     if not words:
         return [""]
     lines: list[str] = []
-    current = words[0]
-    for word in words[1:]:
-        if len(current) + 1 + len(word) <= width:
-            current += " " + word
-        else:
-            lines.append(current)
-            current = word
-    lines.append(current)
-    return lines
+    current = ""
+    for word in words:
+        for chunk in _break_word(word, max_width, size, bold=bold):
+            candidate = f"{current} {chunk}" if current else chunk
+            if current and _text_width(candidate, size, bold=bold) > max_width + 0.01:
+                lines.append(current)
+                current = chunk
+            else:
+                current = candidate
+    if current:
+        lines.append(current)
+    return lines or [""]
 
 
 def _escape(value: str) -> str:
@@ -908,12 +1100,22 @@ def _pdf_safe(value: str) -> str:
         ("€", "EUR "),
         ("£", "GBP "),
         ("¥", "JPY "),
-        ("·", "-"),
-        ("—", "-"),
+        ("−", "-"),
+        ("‑", "-"),
         ("–", "-"),
+        ("—", "-"),
+        ("·", "-"),
+        ("’", "'"),
+        ("‘", "'"),
+        ("“", '"'),
+        ("”", '"'),
+        ("→", "->"),
+        ("≈", "~"),
+        ("≤", "<="),
+        ("≥", ">="),
     ):
         value = value.replace(token, replacement)
-    return value.encode("latin-1", errors="replace").decode("latin-1")
+    return value.encode("cp1252", errors="replace").decode("cp1252")
 
 
 def _rgb(color: str) -> tuple[float, float, float]:

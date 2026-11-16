@@ -91,8 +91,10 @@ The web reader, PDF and Excel follow the same narrative order:
 - The currency token comes from the persisted assumption
   (`One currency token was detected: ₹.`). There is no `$` fallback.
 - KPI values use the server-formatted `value_text` / `formatted` string.
-- The PDF uses Helvetica, which cannot render `₹`; `_pdf_safe` substitutes
-  `INR ` in the PDF only. The web and Excel views keep the persisted token.
+- The PDF uses Helvetica with `/WinAnsiEncoding`, which cannot render `₹`; `_pdf_safe`
+  substitutes `INR ` in the PDF only. The web and Excel views keep the persisted
+  token. The same encoder maps `−`, curly quotes and arrows to ASCII, and keeps
+  `•`, `…`, `×` and `÷` inside WinAnsi so they extract correctly.
 - Percentages use one decimal place, signed for deltas.
 
 ## Web reader
@@ -116,7 +118,15 @@ WeasyPrint dependency). It produces:
 - KPI cards, tables, and vector line/bar/donut/waterfall/box charts;
 - risks, opportunities, recommendations, conclusion, appendix and provenance;
 - a confidentiality line;
-- a `%PDF-1.4` prefix and deterministic output for the same document.
+- a `%PDF-1.4` prefix and deterministic output for the same document;
+- measured Helvetica advance widths for wrapping and truncation, so long
+  identifiers hard-break instead of crossing the right margin;
+- a final draw-time clamp: no string can extend past the 52 pt right margin.
+
+Vertical bar geometry normalises against the full value span (including
+negative values), and chart labels are centred within the space reserved for
+them. Tables, KPI cards, chart legends and the header/footer use measured
+truncation rather than fixed character counts.
 
 Opacity is confined to `q … Q` blocks with matching `/GS1`–`/GS3` ExtGStates,
 so one section cannot change the graphics state of the next. Reports without a
