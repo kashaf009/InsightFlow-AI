@@ -33,6 +33,25 @@
 
 ---
 
+## Blog Generation Agent track (`blog_plan.md`)
+
+Separate `/blog` workspace built on LangGraph + LangChain + FastAPI, with its
+own persistence, streaming trace, citations, memory, cache, preview, and PDF.
+
+| Feature | Scope | Status |
+|---|---|---|
+| B0 | Design docs: architecture source, `blog.md`, `blog_plan.md` | [x] Committed |
+| B1 | Phase 0 — dependencies, settings, `.env.example` | [ ] Pending |
+| B2 | Phase 1 — migration `0007`, models, repositories, contracts | [ ] Pending |
+| B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [ ] Pending |
+| B4 | Phase 3 — LangGraph graph, workers, merge subgraph, fake tests | [ ] Pending |
+| B5 | Phase 4 — orchestration, API, SSE, PDF endpoints | [ ] Pending |
+| B6 | Phase 5 — `/blog` workspace, API client, store, navigation | [ ] Pending |
+| B7 | Phase 6 — preview, PDF actions, revisions, states | [ ] Pending |
+| B8 | Phase 7 — hardening, docs, full verification | [ ] Pending |
+
+---
+
 ## Acceptance criteria (plan §14)
 
 | Scenario | Status | Evidence / gaps |
