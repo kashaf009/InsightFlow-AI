@@ -43,7 +43,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B0 | Design docs: architecture source, `blog.md`, `blog_plan.md` | [x] Committed |
 | B1 | Phase 0 — dependencies, settings, `.env.example` | [x] Committed |
 | B2 | Phase 1 — migration `0007`, models, repositories, contracts | [x] Committed |
-| B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [~] In progress — LLM, cache, Tavily, image, memory committed; media, PDF pending |
+| B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [~] In progress — LLM, cache, Tavily, image, memory, media committed; PDF pending |
 | B4 | Phase 3 — LangGraph graph, workers, merge subgraph, fake tests | [ ] Pending |
 | B5 | Phase 4 — orchestration, API, SSE, PDF endpoints | [ ] Pending |
 | B6 | Phase 5 — `/blog` workspace, API client, store, navigation | [ ] Pending |
@@ -129,6 +129,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B3.3 | Phase 2 §4.2: `TavilySearchClient` with normalized `TavilyResult` records, validation/dedup/clamping, one retry on transient errors, fail-fast safe errors for permanent/configuration failures, bounded `search_many` concurrency, per-query 24 h cache storing JSON-safe dicts and rebuilding results on hits, settings-driven builder. | `test_blog_tavily.py` → 12 passed; LLM + cache + Tavily → 46 passed; ruff check/format clean | [x] Committed |
 | B3.4 | Phase 2 §4.3: `ImageProvider` protocol, settings-selected `OpenAICompatibleImageProvider`/`NullImageProvider`, deterministic editorial prompt prefix, b64 and URL responses with one `response_format` fallback, bounded retries limited to transient/5xx failures, Pillow format/dimension/byte validation, safe failure codes without provider detail. | `test_blog_images.py` → 20 passed; LLM + cache + Tavily + images → 66 passed; ruff check/format clean | [x] Committed |
 | B3.5 | Phase 2 §4.5: blog-scoped short-term context (summary, recent messages, uploads, blog metadata), surface-isolated long-term retrieval with owner/project scope and access tracking, deduplicated preference/pattern writes over a 7-day window, and `refresh_blog_summary` that preserves non-blog metadata; fixed package-relative imports so the adapter is importable. | `test_blog_memory.py` → 13 passed; blog adapters + memory service/embeddings → 79 passed; ruff check/format clean | [x] Committed |
+| B3.6 | Phase 2 §4.6: deterministic private media keys, storage put/read/best-effort delete helpers, logical `blog-media://` URIs, owner/image-scoped HMAC capability tokens with expiry, constant-time verification, and signed media URLs using the public API base with secret fallback. | `test_blog_media.py` → 17 passed; all blog adapters → 96 passed; ruff check/format clean | [x] Committed |
 | P1 (Scenario 7) | Cross-conversation long-term memory retrieval verified; added tests. | `test_memory_service.py` + `test_memory_embeddings.py` → 22 passed | [x] Committed (`30637b2`) |
 | P2 (follow-up memory) | Follow-up path retrieves relevant long-term memory into task state/message (deterministic). | `test_chat_api.py`/memory suites green (per session) | [x] Committed (`cfc1a77`) |
 | P3 (chat UX/state) | Uploads shown in chat; refresh restore via localStorage + server state. | Frontend gates green (40 passed at time) | [x] Committed (`dd05bb5`) |
