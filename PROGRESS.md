@@ -43,7 +43,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B0 | Design docs: architecture source, `blog.md`, `blog_plan.md` | [x] Committed |
 | B1 | Phase 0 — dependencies, settings, `.env.example` | [x] Committed |
 | B2 | Phase 1 — migration `0007`, models, repositories, contracts | [x] Committed |
-| B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [ ] Pending |
+| B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [~] In progress — LLM adapter committed; Tavily, image, cache, memory, media, PDF pending |
 | B4 | Phase 3 — LangGraph graph, workers, merge subgraph, fake tests | [ ] Pending |
 | B5 | Phase 4 — orchestration, API, SSE, PDF endpoints | [ ] Pending |
 | B6 | Phase 5 — `/blog` workspace, API client, store, navigation | [ ] Pending |
@@ -124,6 +124,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B0 | Blog agent architecture source + `blog.md` design + `blog_plan.md` phased plan. | docs only | [x] Committed (`17e37d1`) |
 | B1 | Phase 0: LangGraph/LangChain/Euri/Tavily/fpdf2/Pillow dependencies, blog settings and resolved properties, documented `.env.example` block. | settings smoke + `uv lock --offline` | [x] Committed |
 | B2 | Phase 1: `0007_blog_agent.sql` (`surface`, blog task types, `blog_documents`/`blog_sources`/`blog_images`, `blog-media` bucket, RLS), SQLAlchemy models, owner-scoped repositories, graph/API contracts, readiness check, migration assertions, persistence and schema tests. | `test_blog_persistence.py`, `test_blog_schemas.py`, `test_schema_readiness.py` → 17 passed; chat suite 16 passed; static migration check | [x] Committed |
+| B3.1 | Phase 2 §4.1: text (`ChatOpenAI` → Euri) and image (`OpenAI` → Euri) clients, structured-output fallback (`json_schema` → `json_mode` → one repair round-trip), safe `BlogLLMError`, prompt fencing, token/latency metadata; configuration fails closed before transport. | `test_blog_llm.py` → 20 passed; ruff check/format clean | [x] Committed |
 | P1 (Scenario 7) | Cross-conversation long-term memory retrieval verified; added tests. | `test_memory_service.py` + `test_memory_embeddings.py` → 22 passed | [x] Committed (`30637b2`) |
 | P2 (follow-up memory) | Follow-up path retrieves relevant long-term memory into task state/message (deterministic). | `test_chat_api.py`/memory suites green (per session) | [x] Committed (`cfc1a77`) |
 | P3 (chat UX/state) | Uploads shown in chat; refresh restore via localStorage + server state. | Frontend gates green (40 passed at time) | [x] Committed (`dd05bb5`) |
