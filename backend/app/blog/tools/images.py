@@ -1,0 +1,316 @@
+"""Image generation adapters for blog covers and inline illustrations."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import io
+import logging
+from dataclasses import dataclass
+from typing import Any, Protocol
+from urllib.parse import urlparse
+
+import httpx
+from PIL import Image
+
+from ...config.settings import Settings
+from ..llm import build_image_client
+from ..schemas import GeneratedImage, ImageSpec
+
+logger = logging.getLogger(__name__)
+
+IMAGE_PROMPT_PREFIX = (
+    "Editorial magazine illustration for a professional business article. "
+    "Clean composition, generous negative space, soft natural light, restrained "
+    "palette, subtle depth. No text, no lettering, no logos, no watermarks, no "
+    "identifiable real people, no brand marks."
+)
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MIN_IMAGE_DIMENSION = 256
+MAX_IMAGE_DIMENSION = 4096
+ALLOWED_FORMATS = {"PNG", "JPEG", "WEBP"}
+_EXTENSIONS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
+
+
+@dataclass(frozen=True)
+class ImageRender:
+    """One generation attempt: validated metadata plus optional bytes."""
+
+    image: GeneratedImage
+    content: bytes | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.image.status == "ready" and self.content is not None
+
+
+class ImageProvider(Protocol):
+    """The narrow image interface the graph depends on."""
+
+    @property
+    def available(self) -> bool:
+        """Whether this provider can generate images."""
+
+    def generate(self, spec: ImageSpec, *, size: str | None = None) -> ImageRender:
+        """Generate one image for a validated specification."""
+
+
+class NullImageProvider:
+    """Used when image generation is disabled or unconfigured."""
+
+    @property
+    def available(self) -> bool:
+        return False
+
+    def generate(self, spec: ImageSpec, *, size: str | None = None) -> ImageRender:
+        return ImageRender(
+            image=GeneratedImage(
+                spec_id=spec.id,
+                role=spec.role,
+                section_id=spec.section_id,
+                anchor=spec.anchor,
+                alt_text=spec.alt_text,
+                caption=spec.caption,
+                size=size or spec.size,
+                status="failed",
+                error="IMAGE_DISABLED",
+            ),
+            content=None,
+        )
+
+
+class OpenAICompatibleImageProvider:
+    """OpenAI SDK images endpoint pointed at Euri."""
+
+    def __init__(
+        self,
+        client: Any,
+        model: str,
+        *,
+        retries: int = 1,
+        timeout_seconds: float = 120,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self._client = client
+        self.model = model
+        self.retries = max(0, retries)
+        self.timeout_seconds = timeout_seconds
+        self._http = http_client
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    def generate(self, spec: ImageSpec, *, size: str | None = None) -> ImageRender:
+        requested_size = size or spec.size or "1024x1024"
+        prompt = build_image_prompt(spec)
+        last_error: Exception | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                content = self._request(prompt, requested_size)
+                width, height, image_format = validate_image_bytes(content)
+                return ImageRender(
+                    image=GeneratedImage(
+                        spec_id=spec.id,
+                        role=spec.role,
+                        section_id=spec.section_id,
+                        anchor=spec.anchor,
+                        alt_text=spec.alt_text,
+                        caption=spec.caption,
+                        provider="euri",
+                        model=self.model,
+                        size=requested_size,
+                        width=width,
+                        height=height,
+                        bytes=len(content),
+                        status="ready",
+                    ),
+                    content=content,
+                )
+            except Exception as exc:  # provider and validation failures
+                last_error = exc
+                if attempt < self.retries and _is_transient(exc):
+                    continue
+                break
+
+        logger.warning(
+            "blog image generation failed spec_id=%s code=%s",
+            spec.id,
+            type(last_error).__name__,
+            exc_info=False,
+        )
+        return ImageRender(
+            image=GeneratedImage(
+                spec_id=spec.id,
+                role=spec.role,
+                section_id=spec.section_id,
+                anchor=spec.anchor,
+                alt_text=spec.alt_text,
+                caption=spec.caption,
+                provider="euri",
+                model=self.model,
+                size=requested_size,
+                status="failed",
+                error=_error_code(last_error),
+            ),
+            content=None,
+        )
+
+    def _request(self, prompt: str, size: str) -> bytes:
+        try:
+            response = self._client.images.generate(
+                model=self.model,
+                prompt=prompt,
+                size=size,
+                n=1,
+                response_format="b64_json",
+            )
+        except Exception as exc:
+            if _is_transient(exc):
+                raise
+            # Some OpenAI-compatible endpoints reject response_format; retry
+            # once without it and accept either a URL or base64 data.
+            response = self._client.images.generate(
+                model=self.model,
+                prompt=prompt,
+                size=size,
+                n=1,
+            )
+        data = getattr(response, "data", None)
+        if not data:
+            raise ValueError("The image endpoint returned no image.")
+        first = data[0]
+        encoded = getattr(first, "b64_json", None)
+        if isinstance(encoded, str) and encoded:
+            return _decode_b64(encoded)
+        url = getattr(first, "url", None)
+        if isinstance(url, str) and url:
+            return self._download(url)
+        raise ValueError("The image endpoint returned no image data.")
+
+    def _download(self, url: str) -> bytes:
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("The image endpoint returned an unsafe URL.")
+        client = self._http or httpx.Client(timeout=self.timeout_seconds)
+        owns_client = self._http is None
+        try:
+            with client.stream("GET", url, timeout=self.timeout_seconds) as response:
+                response.raise_for_status()
+                content = bytearray()
+                for chunk in response.iter_bytes():
+                    content.extend(chunk)
+                    if len(content) > MAX_IMAGE_BYTES:
+                        raise ValueError("The generated image is too large.")
+                return bytes(content)
+        finally:
+            if owns_client:
+                client.close()
+
+
+def build_image_prompt(spec: ImageSpec) -> str:
+    """Build the deterministic editorial prompt shared by all providers."""
+
+    parts = [IMAGE_PROMPT_PREFIX]
+    style = " ".join((spec.style or "").split())
+    if style:
+        parts.append(f"Style: {style}.")
+    parts.append(" ".join(spec.prompt.split()))
+    if spec.negative_prompt:
+        parts.append(f"Avoid: {' '.join(spec.negative_prompt.split())}.")
+    return " ".join(parts)[:4000]
+
+
+def validate_image_bytes(content: bytes) -> tuple[int, int, str]:
+    """Validate size, format and dimensions and return the actual shape."""
+
+    if not content:
+        raise ValueError("The generated image is empty.")
+    if len(content) > MAX_IMAGE_BYTES:
+        raise ValueError("The generated image is too large.")
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            image_format = (image.format or "").upper()
+            width, height = image.size
+            if image_format not in ALLOWED_FORMATS:
+                raise ValueError("The generated image format is not supported.")
+            if width < MIN_IMAGE_DIMENSION or height < MIN_IMAGE_DIMENSION:
+                raise ValueError("The generated image is too small.")
+            if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
+                raise ValueError("The generated image is too large.")
+            image.verify()
+    except OSError:
+        raise ValueError("The generated image is not a valid image.") from None
+    return width, height, image_format
+
+
+def image_extension(image_format: str) -> str:
+    return _EXTENSIONS.get(image_format.upper(), "png")
+
+
+def build_image_provider(
+    settings: Settings,
+    *,
+    client: Any | None = None,
+    http_client: httpx.Client | None = None,
+) -> ImageProvider:
+    """Select the image provider from settings without making a request."""
+
+    if settings.blog_image_max_per_blog <= 0:
+        return NullImageProvider()
+    if not settings.resolved_blog_image_api_key or not (settings.image_model or "").strip():
+        return NullImageProvider()
+    active_client = client if client is not None else build_image_client(settings)
+    return OpenAICompatibleImageProvider(
+        active_client,
+        settings.image_model.strip(),
+        retries=1,
+        timeout_seconds=settings.blog_image_timeout_seconds,
+        http_client=http_client,
+    )
+
+
+def _decode_b64(encoded: str) -> bytes:
+    try:
+        return base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("The image endpoint returned invalid base64 data.") from None
+
+
+def _is_transient(error: Exception) -> bool:
+    """Only timeouts, rate limits and server-side failures deserve a retry."""
+
+    name = type(error).__name__.lower()
+    if any(
+        token in name
+        for token in ("timeout", "ratelimit", "connection", "internalserver", "serviceunavailable")
+    ):
+        return True
+    status = getattr(error, "status_code", None)
+    return isinstance(status, int) and (status == 429 or status >= 500)
+
+
+def _error_code(error: Exception | None) -> str:
+    if error is None:
+        return "IMAGE_FAILED"
+    name = type(error).__name__
+    if "Timeout" in name:
+        return "IMAGE_TIMEOUT"
+    if "RateLimit" in name:
+        return "IMAGE_RATE_LIMITED"
+    if isinstance(error, ValueError):
+        return "IMAGE_INVALID"
+    return "IMAGE_FAILED"
+
+
+__all__ = (
+    "IMAGE_PROMPT_PREFIX",
+    "ImageProvider",
+    "ImageRender",
+    "NullImageProvider",
+    "OpenAICompatibleImageProvider",
+    "build_image_prompt",
+    "build_image_provider",
+    "image_extension",
+    "validate_image_bytes",
+)

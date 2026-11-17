@@ -58,7 +58,7 @@ Read it at the start of every session and follow the loop exactly.
 | B0 | Design docs | Committed `17e37d1` |
 | B1 | Dependencies, settings, `.env.example` | Committed `2df4d0d` |
 | B2 | Migration, models, repositories, contracts | Committed `834235f` |
-| B3 | Phase 2 adapters | In progress: 2.1–2.3 committed; 2.4 next |
+| B3 | Phase 2 adapters | In progress: 2.1–2.5 committed; 2.6 next |
 | B4 | LangGraph graph | Pending |
 | B5 | Orchestration, API, SSE, PDF endpoints | Pending |
 | B6 | `/blog` workspace UI | Pending |
@@ -72,8 +72,8 @@ Read it at the start of every session and follow the loop exactly.
 | 2.1 | `app/blog/llm.py` text + image clients | [x] Committed |
 | 2.2 | `app/blog/cache.py` | [x] Committed |
 | 2.3 | `app/blog/tools/tavily.py` | [x] Committed |
-| 2.4 | `app/blog/tools/images.py` | Pending |
-| 2.5 | `app/blog/memory.py` | Pending |
+| 2.4 | `app/blog/tools/images.py` | [x] Committed |
+| 2.5 | `app/blog/memory.py` | [x] Committed |
 | 2.6 | `app/blog/media.py` | Pending |
 | 2.7 | `app/blog/pdf.py` + bundled fonts | Pending |
 
