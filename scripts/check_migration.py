@@ -10,6 +10,7 @@ PHASE_2_3_MIGRATION = MIGRATIONS / "0002_phase_2_3_ingestion_runs.sql"
 CHAT_MIGRATION = MIGRATIONS / "0003_chat_memory_agent_state.sql"
 ORCHESTRATOR_MIGRATION = MIGRATIONS / "0004_agent_orchestrator_uploads_reports.sql"
 MEMORY_EMBEDDING_MIGRATION = MIGRATIONS / "0005_agent_memory_embeddings.sql"
+BLOG_MIGRATION = MIGRATIONS / "0007_blog_agent.sql"
 TABLES = (
     "projects",
     "datasets",
@@ -29,6 +30,7 @@ CHAT_TABLES = (
     "agent_memories",
 )
 ORCHESTRATOR_TABLES = ("uploads", "reports")
+BLOG_TABLES = ("blog_documents", "blog_sources", "blog_images")
 ORCHESTRATOR_COLUMNS = (
     ("agent_tasks", "step_index"),
     ("agent_tasks", "completed_steps"),
@@ -125,6 +127,33 @@ def main() -> None:
         re.IGNORECASE,
     ), "missing pgvector cosine index"
 
+    blog_sql = BLOG_MIGRATION.read_text(encoding="utf-8")
+    _assert_tables(blog_sql, BLOG_TABLES)
+    assert re.search(
+        r"alter table public\.conversations\s+add column if not exists\s+surface\b",
+        blog_sql,
+        re.IGNORECASE,
+    ), "missing conversations.surface discriminator"
+    assert re.search(
+        r"check\s*\(surface\s+in\s*\('chat',\s*'blog'\)\)",
+        blog_sql,
+        re.IGNORECASE,
+    ), "missing blog/chat surface constraint"
+    assert re.search(
+        r"check\s*\(task_type\s+in\s*\([^)]*'blog_generate'",
+        blog_sql,
+        re.IGNORECASE,
+    ), "missing blog task type"
+    assert "('blog-media', 'blog-media', false)" in blog_sql, "missing private blog bucket"
+    for table in BLOG_TABLES:
+        assert re.search(
+            rf"references public\.(projects|conversations|blog_documents)\(id\)"
+            rf"\s+on delete cascade",
+            blog_sql,
+            re.IGNORECASE,
+        ), f"missing cascade relationship for {table}"
+    assert "blog_documents_cover_image_id_fkey" in blog_sql, "missing blog cover reference"
+
     print(
         "migration static checks passed: "
         + ", ".join(
@@ -135,6 +164,7 @@ def main() -> None:
                 CHAT_MIGRATION,
                 ORCHESTRATOR_MIGRATION,
                 MEMORY_EMBEDDING_MIGRATION,
+                BLOG_MIGRATION,
             )
         )
     )

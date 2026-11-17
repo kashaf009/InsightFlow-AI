@@ -10,35 +10,61 @@ from ..models import Conversation
 
 
 class ConversationRepository:
-    """Conversation persistence scoped to owners."""
+    """Conversation persistence scoped to owners and workspace surfaces."""
 
     @staticmethod
     def create(
-        session: Session, project_id: UUID, owner_id: UUID, title: str | None = None
+        session: Session,
+        project_id: UUID,
+        owner_id: UUID,
+        title: str | None = None,
+        *,
+        surface: str = "chat",
     ) -> Conversation:
-        conversation = Conversation(project_id=project_id, owner_id=owner_id, title=title)
+        conversation = Conversation(
+            project_id=project_id,
+            owner_id=owner_id,
+            title=title,
+            surface=surface,
+        )
         session.add(conversation)
         session.commit()
         session.refresh(conversation)
         return conversation
 
     @staticmethod
-    def list_for_owner(session: Session, project_id: UUID, owner_id: UUID) -> list[Conversation]:
+    def list_for_owner(
+        session: Session,
+        project_id: UUID,
+        owner_id: UUID,
+        *,
+        surface: str = "chat",
+    ) -> list[Conversation]:
         statement = (
             select(Conversation)
-            .where(Conversation.project_id == project_id, Conversation.owner_id == owner_id)
+            .where(
+                Conversation.project_id == project_id,
+                Conversation.owner_id == owner_id,
+                Conversation.surface == surface,
+            )
             .order_by(desc(Conversation.updated_at), Conversation.id)
         )
         return list(session.scalars(statement))
 
     @staticmethod
     def get_for_owner(
-        session: Session, conversation_id: UUID, owner_id: UUID
+        session: Session,
+        conversation_id: UUID,
+        owner_id: UUID,
+        *,
+        surface: str | None = None,
     ) -> Conversation | None:
         statement = select(Conversation).where(
             Conversation.id == conversation_id,
             Conversation.owner_id == owner_id,
         )
+        if surface is not None:
+            statement = statement.where(Conversation.surface == surface)
         return session.scalar(statement)
 
     @staticmethod

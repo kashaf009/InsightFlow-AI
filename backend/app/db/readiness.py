@@ -11,6 +11,27 @@ _REQUIRED_DATASET_VERSION_COLUMNS = frozenset(
 )
 _REQUIRED_RUN_COLUMNS = frozenset({"id", "project_id", "run_type", "status"})
 _INGESTION_RUN_TYPES = frozenset({"profiling", "cleaning", "analysis", "ingestion"})
+_REQUIRED_BLOG_TABLES = ("blog_documents", "blog_sources", "blog_images")
+_REQUIRED_BLOG_COLUMNS = {
+    "blog_documents": frozenset(
+        {
+            "id",
+            "owner_id",
+            "project_id",
+            "conversation_id",
+            "version",
+            "status",
+            "title",
+            "slug",
+            "target_word_count",
+            "content_markdown",
+            "pdf_storage_path",
+            "pdf_version",
+        }
+    ),
+    "blog_sources": frozenset({"id", "blog_id", "source_key", "url"}),
+    "blog_images": frozenset({"id", "blog_id", "owner_id", "role", "prompt", "status"}),
+}
 
 
 def _check_constraint_contains_ingestion(session: Session) -> bool:
@@ -67,3 +88,25 @@ def assert_upload_schema(session: Session) -> None:
         raise DatabaseMigrationRequiredError()
     if not _check_constraint_contains_ingestion(session):
         raise DatabaseMigrationRequiredError()
+
+
+def assert_blog_schema(session: Session) -> None:
+    """Raise a safe error unless the database supports blog generation."""
+
+    bind = session.get_bind()
+    inspector = inspect(bind)
+    try:
+        for table in _REQUIRED_BLOG_TABLES:
+            if not inspector.has_table(table):
+                raise DatabaseMigrationRequiredError()
+        conversation_columns = {column["name"] for column in inspector.get_columns("conversations")}
+        if "surface" not in conversation_columns:
+            raise DatabaseMigrationRequiredError()
+        for table, required in _REQUIRED_BLOG_COLUMNS.items():
+            columns = {column["name"] for column in inspector.get_columns(table)}
+            if not required.issubset(columns):
+                raise DatabaseMigrationRequiredError()
+    except DatabaseMigrationRequiredError:
+        raise
+    except SQLAlchemyError as exc:
+        raise DatabaseMigrationRequiredError() from exc

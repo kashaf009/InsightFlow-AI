@@ -1,0 +1,78 @@
+# Agent working protocol
+
+This file is the contract for autonomous work on the InsightFlow AI blog agent.
+Read it at the start of every session and follow the loop exactly.
+
+## The loop
+
+1. **Pick one sub-phase feature.**
+   Take the smallest shippable slice from `blog_plan.md` (for example, "Phase 2
+   §4.1 LLM adapter"). One slice per commit. Never bundle adapters, graph, API,
+   and UI work into one commit.
+2. **Analyse it completely before writing code.**
+   Read the relevant plan section, `blog.md`, the existing modules it touches,
+   the settings it depends on, and the tests that already cover the area. List
+   the files to add or change, the public contracts, the failure modes, and the
+   test cases. If a decision is ambiguous, ask instead of guessing.
+3. **Implement only that slice.**
+   Match surrounding structure, naming, typing, logging, and error handling.
+   Do not touch future-phase files, unrelated refactors, or pre-existing
+   working-tree changes.
+4. **Test the slice, not the world.**
+   Add focused tests with fakes and no live network. Then run:
+   - `uv run ruff check app tests` (or `.venv/bin/ruff`)
+   - `uv run ruff format --check app tests` (or `.venv/bin/ruff`)
+   - the focused pytest files for the slice
+   Fix every failure before committing. Run the wider suite only when the slice
+   changes shared behaviour.
+5. **Update progress.**
+   Keep `PROGRESS.md` honest: mark the sub-feature done, record the exact tests
+   and result, and note what is still pending in the parent phase.
+6. **Commit one feature.**
+   Use a conventional commit scoped to the slice, for example
+   `feat(blog): add text and image LLM adapters`. Stage only the files for this
+   slice. Never stage credentials (`backend/.env`) or unrelated deletions.
+7. **Ask for push approval.**
+   Stop and ask the user before every push. Do not push on your own. Include the
+   commit hash, files changed, and test results in the question.
+8. **After approval, push and pick the next slice.**
+   Push the branch, then start the loop again with the next sub-feature unless
+   the user says otherwise.
+
+## Guardrails
+
+- Work on `feature/blog-agent` unless told otherwise. `main` stays clean.
+- Credentials live only in `backend/.env`; never commit, print, or log secrets.
+- `docs/DESIGN.md` and `docs/PHASES.md` are pre-existing working-tree deletions.
+  Leave them alone unless the user explicitly asks.
+- Files for later phases stay untracked until their slice is ready. The LLM
+  adapter commit must not include `state.py`, `tools/`, fonts, media, PDF,
+  cache, or memory adapters.
+- No live Tavily/Euri/network calls in tests. Use fakes and temporary dirs.
+- Prefer bounded retries, safe error messages, and deterministic output.
+
+## Blog track status
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| B0 | Design docs | Committed `17e37d1` |
+| B1 | Dependencies, settings, `.env.example` | Committed `2df4d0d` |
+| B2 | Migration, models, repositories, contracts | Committed `834235f` |
+| B3 | Phase 2 adapters | In progress: 2.1 committed; 2.2 next |
+| B4 | LangGraph graph | Pending |
+| B5 | Orchestration, API, SSE, PDF endpoints | Pending |
+| B6 | `/blog` workspace UI | Pending |
+| B7 | Preview, PDF actions, revisions | Pending |
+| B8 | Hardening and full verification | Pending |
+
+## Phase 2 slices
+
+| Slice | Module | State |
+| --- | --- | --- |
+| 2.1 | `app/blog/llm.py` text + image clients | [x] Committed |
+| 2.2 | `app/blog/cache.py` | Pending |
+| 2.3 | `app/blog/tools/tavily.py` | Pending |
+| 2.4 | `app/blog/tools/images.py` | Pending |
+| 2.5 | `app/blog/memory.py` | Pending |
+| 2.6 | `app/blog/media.py` | Pending |
+| 2.7 | `app/blog/pdf.py` + bundled fonts | Pending |
