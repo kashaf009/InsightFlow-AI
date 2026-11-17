@@ -166,7 +166,9 @@ def delete_session(
     owner_id = owner_id_for(user)
     if ProjectRepository.get_for_owner(session, project_id, owner_id) is None:
         raise ProjectNotFoundError()
-    conversation = ConversationRepository.get_for_owner(session, session_id, owner_id)
+    conversation = ConversationRepository.get_for_owner(
+        session, session_id, owner_id, surface="chat"
+    )
     if conversation is None or conversation.project_id != project_id:
         raise ConversationNotFoundError()
     try:
@@ -198,7 +200,9 @@ async def send_message(
     """Persist the user turn and start the checkpointed pipeline."""
 
     owner_id = owner_id_for(user)
-    conversation = ConversationRepository.get_for_owner(db_session, session_id, owner_id)
+    conversation = ConversationRepository.get_for_owner(
+        db_session, session_id, owner_id, surface="chat"
+    )
     if conversation is None or conversation.project_id != project_id:
         raise ConversationNotFoundError()
     text = " ".join(content.split())
@@ -359,7 +363,9 @@ async def chat_action(
     """Record the human decision and resume the same checkpointed task."""
 
     owner_id = owner_id_for(user)
-    conversation = ConversationRepository.get_for_owner(session, session_id, owner_id)
+    conversation = ConversationRepository.get_for_owner(
+        session, session_id, owner_id, surface="chat"
+    )
     if conversation is None or conversation.project_id != project_id:
         raise ConversationNotFoundError()
     task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
@@ -396,7 +402,9 @@ def get_chat_state(
     db_session: Session = Depends(get_db_session),
 ) -> ChatStateResponse:
     owner_id = owner_id_for(user)
-    conversation = ConversationRepository.get_for_owner(db_session, session_id, owner_id)
+    conversation = ConversationRepository.get_for_owner(
+        db_session, session_id, owner_id, surface="chat"
+    )
     if conversation is None or conversation.project_id != project_id:
         raise ConversationNotFoundError()
 
@@ -447,7 +455,9 @@ async def stream_chat(
     """Replay persisted events, then tail live events until the turn finishes."""
 
     owner_id = owner_id_for(user)
-    conversation = ConversationRepository.get_for_owner(db_session, session_id, owner_id)
+    conversation = ConversationRepository.get_for_owner(
+        db_session, session_id, owner_id, surface="chat"
+    )
     if conversation is None or conversation.project_id != project_id:
         raise ConversationNotFoundError()
 
