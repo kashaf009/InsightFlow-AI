@@ -41,7 +41,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | Feature | Scope | Status |
 |---|---|---|
 | B0 | Design docs: architecture source, `blog.md`, `blog_plan.md` | [x] Committed |
-| B1 | Phase 0 — dependencies, settings, `.env.example` | [ ] Pending |
+| B1 | Phase 0 — dependencies, settings, `.env.example` | [x] Committed |
 | B2 | Phase 1 — migration `0007`, models, repositories, contracts | [ ] Pending |
 | B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [ ] Pending |
 | B4 | Phase 3 — LangGraph graph, workers, merge subgraph, fake tests | [ ] Pending |
@@ -121,6 +121,8 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 
 | ID | Change | Tests | Status |
 |---|---|---|---|
+| B0 | Blog agent architecture source + `blog.md` design + `blog_plan.md` phased plan. | docs only | [x] Committed (`17e37d1`) |
+| B1 | Phase 0: LangGraph/LangChain/Euri/Tavily/fpdf2/Pillow dependencies, blog settings and resolved properties, documented `.env.example` block. | settings smoke + `uv lock --offline` | [x] Committed |
 | P1 (Scenario 7) | Cross-conversation long-term memory retrieval verified; added tests. | `test_memory_service.py` + `test_memory_embeddings.py` → 22 passed | [x] Committed (`30637b2`) |
 | P2 (follow-up memory) | Follow-up path retrieves relevant long-term memory into task state/message (deterministic). | `test_chat_api.py`/memory suites green (per session) | [x] Committed (`cfc1a77`) |
 | P3 (chat UX/state) | Uploads shown in chat; refresh restore via localStorage + server state. | Frontend gates green (40 passed at time) | [x] Committed (`dd05bb5`) |

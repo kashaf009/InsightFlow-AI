@@ -85,6 +85,42 @@ class Settings(BaseSettings):
     agent_max_run_tokens: int = Field(default=20_000, ge=1_000, le=200_000)
     agent_max_retries: int = Field(default=2, ge=0, le=3)
 
+    # Blog generation agent. Text and image generation use the OpenAI SDK
+    # against the Euri OpenAI-compatible base URL. Keys stay server-side.
+    blog_enabled: bool = True
+    text_model: str = "euri-auto"
+    image_model: str = "euri-image-fast"
+    blog_image_base_url: str | None = None
+    blog_image_api_key: str | None = None
+    tavily_api_key: str | None = None
+    tavily_search_depth: str = "advanced"
+    tavily_max_results: int = Field(default=8, ge=1, le=20)
+    tavily_max_queries: int = Field(default=5, ge=1, le=10)
+    tavily_timeout_seconds: int = Field(default=30, ge=5, le=120)
+
+    blog_max_workers: int = Field(default=4, ge=1, le=8)
+    blog_max_sections: int = Field(default=12, ge=3, le=20)
+    blog_default_word_count: int = Field(default=1200, ge=300, le=5000)
+    blog_max_word_count: int = Field(default=5000, ge=500, le=10_000)
+    blog_max_repair_cycles: int = Field(default=1, ge=0, le=2)
+    blog_llm_timeout_seconds: int = Field(default=90, ge=10, le=300)
+    blog_task_timeout_seconds: int = Field(default=600, ge=60, le=1800)
+    blog_max_retries: int = Field(default=2, ge=0, le=3)
+    blog_temperature: float = Field(default=0.4, ge=0.0, le=1.0)
+
+    blog_image_max_per_blog: int = Field(default=3, ge=0, le=6)
+    blog_image_timeout_seconds: int = Field(default=120, ge=10, le=300)
+    blog_image_concurrency: int = Field(default=2, ge=1, le=4)
+
+    blog_max_sources: int = Field(default=8, ge=1, le=15)
+    blog_cache_dir: str = ".data/cache/blog"
+    blog_cache_ttl_hours: int = Field(default=168, ge=1, le=720)
+    blog_media_bucket: str = "blog-media"
+    blog_media_signing_secret: str | None = None
+
+    blog_rate_limit: str = "10/hour"
+    blog_pdf_rate_limit: str = "60/hour"
+
     @property
     def resolved_database_url(self) -> str | None:
         """Prefer the application URL, with Supabase's connection name as a fallback."""
@@ -144,6 +180,34 @@ class Settings(BaseSettings):
         """Return the configured export size cap in bytes."""
 
         return self.export_max_mb * 1024 * 1024
+
+    @property
+    def resolved_blog_image_base_url(self) -> str:
+        """The image endpoint shares the Euri base URL unless overridden."""
+
+        return (self.blog_image_base_url or self.euri_base_url).strip()
+
+    @property
+    def resolved_blog_image_api_key(self) -> str | None:
+        """The image endpoint shares the Euri key unless overridden."""
+
+        value = (self.blog_image_api_key or self.euri_api_key or "").strip()
+        return value or None
+
+    @property
+    def resolved_blog_media_secret(self) -> str | None:
+        """Use a dedicated media secret or fall back to export signing."""
+
+        value = (self.blog_media_signing_secret or self.export_signing_secret or "").strip()
+        return value or None
+
+    @property
+    def blog_configured(self) -> bool:
+        """Whether the minimum text/research configuration is present."""
+
+        text_ready = bool((self.euri_api_key or "").strip()) and bool(self.text_model.strip())
+        image_ready = bool(self.resolved_blog_image_api_key) and bool(self.image_model.strip())
+        return bool(self.blog_enabled and text_ready and image_ready)
 
 
 @lru_cache
