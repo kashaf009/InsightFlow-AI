@@ -1,10 +1,14 @@
 """Database schema checks required by the upload persistence boundary."""
 
-from sqlalchemy import inspect, text
+from __future__ import annotations
+
+from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..core.errors import DatabaseMigrationRequiredError
+
+_SURFACE_SUPPORT_CACHE: dict[int, bool] = {}
 
 _REQUIRED_DATASET_VERSION_COLUMNS = frozenset(
     {"id", "dataset_id", "version", "kind", "storage_path", "parquet_storage_path"}
@@ -90,6 +94,33 @@ def assert_upload_schema(session: Session) -> None:
         raise DatabaseMigrationRequiredError()
 
 
+def _conversation_surface_supported(bind: Engine) -> bool:
+    """Return True when ``conversations.surface`` exists for this engine."""
+
+    cached = _SURFACE_SUPPORT_CACHE.get(id(bind))
+    if cached is not None:
+        return cached
+    try:
+        inspector = inspect(bind)
+        if not inspector.has_table("conversations"):
+            supported = True
+        else:
+            columns = {column["name"] for column in inspector.get_columns("conversations")}
+            supported = "surface" in columns
+    except SQLAlchemyError:
+        # Do not cache ambiguous inspection failures; let the caller proceed and
+        # allow the database/exception mapping to report the real problem.
+        return True
+    _SURFACE_SUPPORT_CACHE[id(bind)] = supported
+    return supported
+
+
+def conversations_support_surface(session: Session) -> bool:
+    """Return True when the conversation table has the ``surface`` column."""
+
+    return _conversation_surface_supported(session.get_bind())
+
+
 def assert_blog_schema(session: Session) -> None:
     """Raise a safe error unless the database supports blog generation."""
 
@@ -110,3 +141,4 @@ def assert_blog_schema(session: Session) -> None:
         raise
     except SQLAlchemyError as exc:
         raise DatabaseMigrationRequiredError() from exc
+    _SURFACE_SUPPORT_CACHE[id(bind)] = True
