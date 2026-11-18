@@ -65,15 +65,14 @@ class DatabaseConfigurationError(AppError):
 
 
 class DatabaseMigrationRequiredError(AppError):
-    """The database is reachable but is missing the upload schema revision."""
+    """The database is reachable but is missing a required schema revision."""
 
-    def __init__(self) -> None:
-        super().__init__(
-            503,
-            "DATABASE_MIGRATION_REQUIRED",
-            "The data service is not ready to save uploads yet.",
-            "Apply the latest database migrations, then retry the upload.",
-        )
+    def __init__(
+        self,
+        message: str = "The database schema is not up to date for this request.",
+        next_step: str = "Apply the latest database migrations, then retry the request.",
+    ) -> None:
+        super().__init__(503, "DATABASE_MIGRATION_REQUIRED", message, next_step)
 
 
 class ProjectNotFoundError(AppError):
@@ -746,8 +745,52 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
     )
 
 
+_MISSING_SCHEMA_MARKERS = (
+    "no such column",
+    "no such table",
+    "undefinedcolumn",
+    "undefinedtable",
+    "does not exist",
+    "undefined column",
+    "undefined table",
+    "unknown column",
+    "unknown table",
+)
+
+
+def is_migration_required_error(exc: BaseException) -> bool:
+    """Return True when a database error indicates unapplied migrations."""
+
+    name = type(exc).__name__.lower()
+    if "undefined" in name and ("column" in name or "table" in name):
+        return True
+    parts = [str(exc)]
+    orig = getattr(exc, "orig", None)
+    if orig is not None:
+        parts.append(str(orig))
+        parts.append(type(orig).__name__)
+    message = " ".join(parts).lower()
+    if "conversations.surface" in message or "blog_documents" in message:
+        return True
+    if any(marker in message for marker in _MISSING_SCHEMA_MARKERS) and (
+        "column" in message or "table" in message or "relation" in message
+    ):
+        return True
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return sqlstate in {"42P01", "42703"}  # undefined_table, undefined_column
+
+
 async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-    del exc
+    if is_migration_required_error(exc):
+        migration_error = DatabaseMigrationRequiredError()
+        return error_response(
+            request,
+            migration_error.status_code,
+            migration_error.code,
+            migration_error.message,
+            migration_error.next_step,
+        )
+
     response = error_response(
         request,
         500,
