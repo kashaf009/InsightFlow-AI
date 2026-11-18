@@ -45,10 +45,11 @@ Read it at the start of every session and follow the loop exactly.
 - Credentials live only in `backend/.env`; never commit, print, or log secrets.
 - `docs/DESIGN.md` and `docs/PHASES.md` are pre-existing working-tree deletions.
   Leave them alone unless the user explicitly asks.
-- Files for later phases stay untracked until their slice is ready. The LLM
-  adapter commit must not include `state.py`, `tools/`, fonts, media, PDF,
-  cache, or memory adapters.
+- Files for later phases stay untracked until their slice is ready; for example,
+  `state.py` stays untracked until the Phase 3 graph slice commits it.
 - No live Tavily/Euri/network calls in tests. Use fakes and temporary dirs.
+- `pypdf` is a dev-only dependency used to inspect rendered PDFs in tests; the
+  renderer itself only depends on `fpdf2` and `Pillow`.
 - Prefer bounded retries, safe error messages, and deterministic output.
 
 ## Blog track status
@@ -58,8 +59,8 @@ Read it at the start of every session and follow the loop exactly.
 | B0 | Design docs | Committed `17e37d1` |
 | B1 | Dependencies, settings, `.env.example` | Committed `2df4d0d` |
 | B2 | Migration, models, repositories, contracts | Committed `834235f` |
-| B3 | Phase 2 adapters | In progress: 2.1–2.6 committed; 2.7 next |
-| B4 | LangGraph graph | Pending |
+| B3 | Phase 2 adapters | Committed: 2.1–2.7 |
+| B4 | LangGraph graph | Next |
 | B5 | Orchestration, API, SSE, PDF endpoints | Pending |
 | B6 | `/blog` workspace UI | Pending |
 | B7 | Preview, PDF actions, revisions | Pending |
@@ -75,7 +76,7 @@ Read it at the start of every session and follow the loop exactly.
 | 2.4 | `app/blog/tools/images.py` | [x] Committed |
 | 2.5 | `app/blog/memory.py` | [x] Committed |
 | 2.6 | `app/blog/media.py` | [x] Committed |
-| 2.7 | `app/blog/pdf.py` + bundled fonts | Pending |
+| 2.7 | `app/blog/pdf.py` + bundled fonts | [x] Committed |
 
 `BlogCache` stores JSON payloads only. Adapters must cache plain dicts and
 rebuild their typed records on hits (Tavily now does this).
