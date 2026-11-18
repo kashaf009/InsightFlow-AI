@@ -60,7 +60,7 @@ Read it at the start of every session and follow the loop exactly.
 | B1 | Dependencies, settings, `.env.example` | Committed `2df4d0d` |
 | B2 | Migration, models, repositories, contracts | Committed `834235f` |
 | B3 | Phase 2 adapters | Committed: 2.1–2.7 |
-| B4 | LangGraph graph | Next |
+| B4 | LangGraph graph | In progress: 3.1 committed; nodes next |
 | B5 | Orchestration, API, SSE, PDF endpoints | Pending |
 | B6 | `/blog` workspace UI | Pending |
 | B7 | Preview, PDF actions, revisions | Pending |
@@ -80,3 +80,20 @@ Read it at the start of every session and follow the loop exactly.
 
 `BlogCache` stores JSON payloads only. Adapters must cache plain dicts and
 rebuild their typed records on hits (Tavily now does this).
+
+## Phase 3 slices
+
+| Slice | Module | State |
+| --- | --- | --- |
+| 3.1 | `state.py` + `nodes/` runtime and trace contract | [x] Committed |
+| 3.2 | `nodes/router.py` | Next |
+| 3.3 | `nodes/research.py` research subgraph | Pending |
+| 3.4 | `nodes/orchestrator.py`, `dispatch.py`, `workers.py`, `reduce.py` | Pending |
+| 3.5 | `nodes/merge.py`, `quality.py`, `seo.py` merge subgraph | Pending |
+| 3.6 | `nodes/images.py` decide → prompt → generate → place | Pending |
+| 3.7 | `nodes/finalize.py` | Pending |
+| 3.8 | `graph.py` assembly, `blog_fixtures.py`, full fake-run tests | Pending |
+
+Nodes never read global settings or clients directly. They receive a
+`BlogRuntime` (settings, model, Tavily, image provider, cache, storage, trace)
+built once per run, and emit `Thought` records through its thread-safe sink.
