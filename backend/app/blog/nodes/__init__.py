@@ -11,16 +11,19 @@ trace sink must be thread-safe.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from ...config.settings import Settings
 from ...services.storage import StorageAdapter
 from ..cache import BlogCache
+from ..state import BlogGraphState
 from ..tools.images import ImageProvider
 from ..tools.tavily import TavilySearchClient
 
 TraceStatus = Literal["running", "completed", "failed", "warning"]
+BlogNode = Callable[[BlogGraphState], dict[str, Any]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +76,7 @@ class BlogRuntime:
 
 
 __all__ = [
+    "BlogNode",
     "BlogRuntime",
     "NullTraceSink",
     "Thought",
