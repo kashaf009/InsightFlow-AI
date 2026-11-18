@@ -44,7 +44,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B1 | Phase 0 — dependencies, settings, `.env.example` | [x] Committed |
 | B2 | Phase 1 — migration `0007`, models, repositories, contracts | [x] Committed |
 | B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [x] Completed — adapters 2.1–2.7 committed |
-| B4 | Phase 3 — LangGraph graph, workers, merge subgraph, fake tests | [~] In progress — 3.1–3.2 committed; research subgraph next |
+| B4 | Phase 3 — LangGraph graph, workers, merge subgraph, fake tests | [~] In progress — 3.1–3.3 committed; planner/workers next |
 | B5 | Phase 4 — orchestration, API, SSE, PDF endpoints | [ ] Pending |
 | B6 | Phase 5 — `/blog` workspace, API client, store, navigation | [ ] Pending |
 | B7 | Phase 6 — preview, PDF actions, revisions, states | [ ] Pending |
@@ -133,6 +133,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B3.7 | Phase 2 §4.7: deterministic Markdown-to-PDF renderer on fpdf2 with bundled DejaVu Sans/Bold/Oblique/BoldOblique/Mono fonts, explicit block parser (headings, paragraphs, emphasis, lists, quotes, code, tables, rules, images), cover page, two-pass contents with accurate page numbers, running header/footer, image scaling/captions with page-break avoidance, clickable references, and graceful degradation for missing/invalid images or unbalanced markup. | `test_blog_pdf.py` → 21 passed (3 consecutive runs); full blog suite → 130 passed; ruff check/format clean (179 files) | [x] Committed |
 | B4.1 | Phase 3 §5.1: JSON-safe `BlogGraphState` with plain dict/list payloads, additive reducers for worker outputs, worker errors, images, and warnings, plus a per-Send worker `task` channel and repair fields; `BlogRuntime` dependency bundle (settings, model, Tavily, image provider, cache, storage) and thread-safe `TraceSink`/`Thought` contract with a null sink default. Validated reducer accumulation and Send fan-out with LangGraph in tests. | `test_blog_state.py` → 8 passed; blog adapters + state → 136 passed; ruff check/format clean (181 files) | [x] Committed |
 | B4.2 | Phase 3 §5.2: `router` node with `research_mode` precedence (`never`/`always` win over the model), automatic direct fallback when Tavily is absent, structured `RouterDecision` classification for `auto`, safe direct fallback when the router model fails, fenced brief/message/summary/preference prompts, warning trace lines, and running/completed metadata (mode, confidence, tokens, recency). | `test_blog_router.py` → 9 passed; blog adapters + state + router → 145 passed; ruff check/format clean (183 files) | [x] Committed |
+| B4.3 | Phase 3 §5.2: `research` node with a bounded `QueryPlan` (deterministic fallback queries), parallel cached Tavily search, deterministic dedupe/ranking (tracking-parameter stripping, private-host rejection, relevance/recency/domain/completeness scoring, credibility, stable `s1..sN` ids), cache read/write of the whole `ResearchBundle` with force-refresh support, optional fenced extraction pass for summary/key facts/gaps, invalid-citation filtering, and direct-mode degradation with `research_unavailable` on missing Tavily, empty results, or total search failure. | `test_blog_research.py` → 15 passed; blog adapters + state + router + research → 160 passed; ruff check/format clean (185 files) | [x] Committed |
 | P1 (Scenario 7) | Cross-conversation long-term memory retrieval verified; added tests. | `test_memory_service.py` + `test_memory_embeddings.py` → 22 passed | [x] Committed (`30637b2`) |
 | P2 (follow-up memory) | Follow-up path retrieves relevant long-term memory into task state/message (deterministic). | `test_chat_api.py`/memory suites green (per session) | [x] Committed (`cfc1a77`) |
 | P3 (chat UX/state) | Uploads shown in chat; refresh restore via localStorage + server state. | Frontend gates green (40 passed at time) | [x] Committed (`dd05bb5`) |
@@ -151,7 +152,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 ---
 
 ## Next pending actions (priority order)
-1. **Phase 3 (B4)**: research subgraph next, then planner/workers/reduce, merge-quality-SEO, image pipeline, finalize, and graph assembly with fake full-run tests.
+1. **Phase 3 (B4)**: planner/workers/reduce next, then merge-quality-SEO, image pipeline, finalize, and graph assembly with fake full-run tests.
 2. **Live verification**: authenticated browser pass for dashboard/report generation, PDF/Excel download, regenerate, and Scenario 1/3/4/5 flows in a running backend/CORS/auth environment.
 3. **Acceptance automation**: add focused API tests for file persistence restore, HITL restore, dashboard/report persistence/reopen where not already explicit.
 4. **Env-dependent verification**: live Postgres+pgvector; multi-worker SSE; authenticated browser checks.
