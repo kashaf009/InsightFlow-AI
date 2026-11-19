@@ -1,0 +1,503 @@
+"""Tests for the blog finalize node.
+
+Persistence uses in-memory SQLite and every other dependency is a fake, so
+these tests never touch a real database, Euri, Tavily, or the network.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from app.blog.nodes import BlogRuntime, Thought
+from app.blog.nodes.finalize import (
+    FINALIZE_NOT_PERSISTED,
+    assemble_markdown,
+    build_finalize_node,
+    build_toc,
+    render_references,
+)
+from app.blog.schemas import FinalBlog, SourceRecord
+from app.config.settings import Settings
+from app.db.base import Base
+from app.db.models import AgentMemory, Conversation, Project
+from app.db.repositories.blog import (
+    BlogDocumentRepository,
+    BlogImageRepository,
+    BlogSourceRepository,
+)
+from app.db.repositories.conversations import ConversationRepository
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+OWNER = UUID("11111111-1111-4111-8111-111111111111")
+
+
+@pytest.fixture()
+def session() -> Session:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    with Session(engine) as seed:
+        project = Project(owner_id=OWNER, name="Blog project")
+        seed.add(project)
+        seed.commit()
+        project_id = project.id
+        seed.expunge(project)
+    with Session(engine) as active:
+        active.info["project_id"] = project_id
+        yield active
+
+
+class RecordingSink:
+    def __init__(self) -> None:
+        self.thoughts: list[Thought] = []
+
+    def emit(self, thought: Thought) -> None:
+        self.thoughts.append(thought)
+
+
+class FakeModel:
+    model_name = "fake-finalize"
+
+
+def _settings() -> Settings:
+    return Settings(_env_file=None)
+
+
+def _runtime(session: Session | None = None) -> tuple[BlogRuntime, RecordingSink]:
+    sink = RecordingSink()
+    return (
+        BlogRuntime(
+            settings=_settings(),
+            model=FakeModel(),
+            trace=sink,
+            session=session,
+        ),
+        sink,
+    )
+
+
+def _project_id(session: Session) -> UUID:
+    value = session.info["project_id"]
+    assert isinstance(value, UUID)
+    return value
+
+
+def _source(source_id: str = "S1") -> dict[str, Any]:
+    return {
+        "id": source_id,
+        "url": "https://example.com/report",
+        "title": "Example report",
+        "domain": "example.com",
+        "snippet": "A concise finding.",
+        "score": 0.82,
+        "credibility": "high",
+    }
+
+
+def _research(sources: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return {
+        "queries": ["data quality"],
+        "summary": "Data quality matters.",
+        "sources": sources if sources is not None else [_source()],
+    }
+
+
+def _brief(**overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "topic": "Data quality for revenue teams",
+        "audience": "revenue leaders",
+        "tone": "analytical",
+        "keywords": ["data quality", "revenue operations"],
+    }
+    values.update(overrides)
+    return values
+
+
+def _plan(**overrides: Any) -> dict[str, Any]:
+    from app.blog.schemas import BlogPlan
+
+    values: dict[str, Any] = {
+        "title": "Data Quality for Revenue Teams",
+        "slug": "data-quality-for-revenue-teams",
+        "audience": "revenue leaders",
+        "tone": "analytical",
+        "target_word_count": 600,
+        "sections": [
+            {
+                "id": "introduction",
+                "heading": "Introduction",
+                "purpose": "Set context.",
+                "target_words": 120,
+                "key_points": ["Context"],
+            },
+            {
+                "id": "why-it-matters",
+                "heading": "Why It Matters",
+                "purpose": "Explain impact.",
+                "target_words": 200,
+                "key_points": ["Impact"],
+            },
+            {
+                "id": "conclusion",
+                "heading": "Conclusion",
+                "purpose": "Close.",
+                "target_words": 200,
+                "key_points": ["Takeaways"],
+            },
+        ],
+    }
+    values.update(overrides)
+    return BlogPlan.model_validate(values).model_dump(mode="json")
+
+
+_MARKDOWN = (
+    "# Data Quality for Revenue Teams\n\n"
+    "## Introduction\n\nRevenue teams rely on trustworthy information every single day.\n\n"
+    "## Why It Matters\n\nPoor records slow handoffs and reduce confidence in reporting.\n\n"
+    "## Conclusion\n\nClear ownership keeps improvements sustainable over time.\n"
+)
+
+
+def _merged(markdown: str = _MARKDOWN) -> dict[str, Any]:
+    from app.blog.schemas import MergedDraft
+
+    return MergedDraft(
+        title="Data Quality for Revenue Teams",
+        markdown=markdown,
+        section_ids=["introduction", "why-it-matters", "conclusion"],
+    ).model_dump(mode="json")
+
+
+def _image(
+    spec_id: str = "img-1",
+    *,
+    role: str = "inline",
+    status: str = "ready",
+    section_id: str | None = "why-it-matters",
+) -> dict[str, Any]:
+    from app.blog.schemas import GeneratedImage
+
+    image_id = str(uuid4()) if status == "ready" else None
+    return GeneratedImage(
+        spec_id=spec_id,
+        role=role,  # type: ignore[arg-type]
+        section_id=section_id,
+        anchor="## Why It Matters" if role == "inline" else None,
+        alt_text="Abstract data illustration",
+        caption="Clean data supports confident decisions.",
+        provider="euri",
+        model="euri-image-fast",
+        size="1024x1024",
+        storage_path=f"blog/images/{image_id}.png" if image_id else None,
+        status=status,  # type: ignore[arg-type]
+        error="IMAGE_FAILED" if status == "failed" else None,
+        image_id=image_id,
+    ).model_dump(mode="json")
+
+
+def _image_plan() -> dict[str, Any]:
+    from app.blog.schemas import ImagePlan, ImageSpec
+
+    return ImagePlan(
+        required=True,
+        rationale="A cover and one inline image help readers.",
+        images=[
+            ImageSpec(
+                id="img-cover",
+                role="cover",
+                prompt="An abstract editorial cover illustration about data quality",
+                alt_text="Editorial cover",
+                caption="Overview",
+            ),
+            ImageSpec(
+                id="img-1",
+                role="inline",
+                section_id="why-it-matters",
+                prompt="An abstract editorial illustration about data flow",
+                alt_text="Data flow",
+                caption="Why data matters",
+            ),
+        ],
+    ).model_dump(mode="json")
+
+
+def _state(**overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "task_id": str(uuid4()),
+        "conversation_id": str(uuid4()),
+        "project_id": str(uuid4()),
+        "owner_id": str(OWNER),
+        "document_id": str(uuid4()),
+        "version": 1,
+        "brief": _brief(),
+        "plan": _plan(),
+        "merged": _merged(),
+        "research": _research(),
+        "seo": {
+            "slug": "data-quality-for-revenue-teams",
+            "meta_description": "A practical guide to data quality for revenue teams.",
+            "keywords": ["data quality"],
+        },
+        "quality": {"passed": True, "score": 0.9, "issues": []},
+        "image_plan": _image_plan(),
+        "images": [_image("img-cover", role="cover", section_id=None), _image("img-1")],
+        "mode": "research",
+        "warnings": ["One source was low credibility."],
+    }
+    values.update(overrides)
+    return values
+
+
+def _seed_document(session: Session, state: dict[str, Any]) -> Conversation:
+    conversation = ConversationRepository.create(
+        session,
+        _project_id(session),
+        OWNER,
+        title="Blog session",
+        surface="blog",
+    )
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=OWNER,
+        project_id=_project_id(session),
+        conversation_id=conversation.id,
+        task_id=UUID(state["task_id"]),
+        version=int(state["version"]),
+        brief=state["brief"],
+    )
+    state["document_id"] = str(document.id)
+    return conversation
+
+
+def _document_for(session: Session, state: dict[str, Any]):
+    return BlogDocumentRepository.get_for_owner(session, UUID(state["document_id"]), OWNER)
+
+
+# ---------------------------------------------------------------------------
+# TOC / references assembly
+# ---------------------------------------------------------------------------
+
+
+def test_build_toc_is_stable_and_deduplicates_anchors() -> None:
+    plan = _plan(
+        sections=[
+            {"id": "a", "heading": "Same Heading", "purpose": "A", "target_words": 100},
+            {"id": "b", "heading": "Same Heading", "purpose": "B", "target_words": 100},
+            {"id": "c", "heading": "Another Section", "purpose": "C", "target_words": 100},
+        ]
+    )
+    from app.blog.schemas import BlogPlan
+
+    toc = build_toc(_MARKDOWN, BlogPlan.model_validate(plan))
+    assert [entry.anchor for entry in toc] == ["same-heading", "same-heading-2", "another-section"]
+    assert [entry.heading for entry in toc] == ["Same Heading", "Same Heading", "Another Section"]
+    assert all(entry.level == 2 for entry in toc)
+
+
+def test_assemble_markdown_adds_one_toc_and_one_references_section() -> None:
+    from app.blog.schemas import BlogPlan, ResearchBundle
+
+    markdown, toc = assemble_markdown(
+        _MARKDOWN, BlogPlan.model_validate(_plan()), ResearchBundle.model_validate(_research())
+    )
+    assert markdown.count("## Table of Contents") == 1
+    assert markdown.count("## References") == 1
+    assert "- [Introduction](#introduction)" in markdown
+    assert "- **[S1]** Example report — https://example.com/report" in markdown
+    assert len(toc) == 3
+
+    again, toc_again = assemble_markdown(
+        markdown, BlogPlan.model_validate(_plan()), ResearchBundle.model_validate(_research())
+    )
+    assert again == markdown
+    assert toc_again == toc
+
+
+def test_render_references_skips_when_no_sources_or_existing_heading() -> None:
+    from app.blog.schemas import ResearchBundle
+
+    assert render_references(_MARKDOWN, None) == _MARKDOWN
+    assert render_references(_MARKDOWN, ResearchBundle(sources=[])) == _MARKDOWN
+
+    with_heading = _MARKDOWN + "\n## References\n\nAlready present.\n"
+    research = ResearchBundle.model_validate(_research())
+    assert render_references(with_heading, research) == with_heading
+
+
+def test_finalizer_is_the_single_reference_writer() -> None:
+    # Workers never add references; the finalizer writes exactly one section.
+    from app.blog.schemas import ResearchBundle
+
+    source = SourceRecord.model_validate(_source())
+    research = ResearchBundle.model_validate(_research([source.model_dump(mode="json")]))
+    once = render_references(_MARKDOWN, research)
+    twice = render_references(once, research)
+    assert once == twice
+    assert once.count("## References") == 1
+
+
+# ---------------------------------------------------------------------------
+# FinalBlog derivation
+# ---------------------------------------------------------------------------
+
+
+def test_final_blog_derives_counts_ready_images_and_metadata() -> None:
+    state = _state(
+        images=[
+            _image("img-cover", role="cover", section_id=None),
+            _image("img-1"),
+            _image("img-failed", status="failed"),
+        ]
+    )
+    runtime, _ = _runtime()
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+
+    assert final.word_count > 0
+    assert final.reading_time_minutes >= 1
+    assert final.meta_description == "A practical guide to data quality for revenue teams."
+    assert final.slug == "data-quality-for-revenue-teams"
+    assert final.mode == "research"
+    assert len(final.images) == 2
+    assert all(image.status == "ready" for image in final.images)
+    assert len(final.sources) == 1
+    assert len(final.toc) == 3
+    assert "One source was low credibility." in final.warnings
+    assert FINALIZE_NOT_PERSISTED in final.warnings
+
+
+def test_final_blog_works_without_sources_or_plan() -> None:
+    state = _state(research=_research([]), plan=None, seo=None, images=[])
+    runtime, _ = _runtime()
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+
+    assert "## References" not in final.markdown
+    assert final.sources == []
+    assert final.images == []
+    assert final.seo.slug == "untitled"
+    assert final.mode == "research"
+
+
+# ---------------------------------------------------------------------------
+# Persistence + memory + trace
+# ---------------------------------------------------------------------------
+
+
+def test_finalize_persists_document_sources_images_cover_and_memory(session: Session) -> None:
+    state = _state()
+    conversation = _seed_document(session, state)
+    # The seeded conversation id must match the state for memory refresh.
+    state["conversation_id"] = str(conversation.id)
+    runtime, sink = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+
+    document = _document_for(session, state)
+    assert document is not None
+    assert document.status == "ready"
+    assert document.title == final.title
+    assert document.slug == final.slug
+    assert document.content_markdown == final.markdown
+    assert document.word_count == final.word_count
+    assert document.seo_json["slug"] == final.slug
+    assert document.quality_json == state["quality"]
+    assert document.warnings_json == ["One source was low credibility."]  # no persistence warning
+    assert document.cover_image_id is not None
+    assert document.pdf_version == 2
+
+    sources = BlogSourceRepository.list_for_blog(session, document.id)
+    assert [row.source_key for row in sources] == ["S1"]
+    images = BlogImageRepository.list_for_blog(session, document.id)
+    assert {row.role for row in images} == {"cover", "inline"}
+    assert all(row.status == "ready" for row in images)
+
+    session.refresh(conversation)
+    blog_meta = conversation.metadata_json["blog"]
+    assert blog_meta["last_document_id"] == str(document.id)
+    assert blog_meta["last_title"] == final.title
+    assert blog_meta["last_mode"] == "research"
+    memories = list(session.scalars(select(AgentMemory)))
+    assert any("revenue leaders" in memory.content for memory in memories)
+
+    done_lines = [thought for thought in sink.thoughts if thought.metadata.get("event") == "done"]
+    assert len(done_lines) == 1
+    assert any(
+        thought.node == "finalize" and thought.status == "completed" for thought in sink.thoughts
+    )
+    assert FINALIZE_NOT_PERSISTED not in final.warnings
+
+
+def test_finalize_failed_images_are_persisted_but_excluded_from_final(session: Session) -> None:
+    state = _state(
+        images=[
+            _image("img-cover", role="cover", section_id=None),
+            _image("img-failed", status="failed"),
+        ]
+    )
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+
+    document = _document_for(session, state)
+    assert document is not None
+    image_rows = BlogImageRepository.list_for_blog(session, document.id)
+    assert len(image_rows) == 2
+    assert {row.status for row in image_rows} == {"ready", "failed"}
+    assert len(final.images) == 1
+    assert final.images[0].role == "cover"
+
+
+def test_finalize_warns_without_session_and_still_returns_article() -> None:
+    state = _state()
+    runtime, sink = _runtime(session=None)
+
+    result = build_finalize_node(runtime)(state)
+
+    assert result["warnings"] == ["One source was low credibility.", FINALIZE_NOT_PERSISTED]
+    assert result["final"]["markdown"]
+    assert any(thought.status == "warning" for thought in sink.thoughts)
+
+
+def test_finalize_warns_when_document_is_missing(session: Session) -> None:
+    state = _state()
+    runtime, _ = _runtime(session)
+    # No seeded document -> owner-scoped lookup returns None.
+
+    result = build_finalize_node(runtime)(state)
+
+    assert FINALIZE_NOT_PERSISTED in result["warnings"]
+
+
+def test_finalize_warns_when_ids_are_invalid(session: Session) -> None:
+    state = _state(document_id="not-a-uuid")
+    runtime, _ = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+
+    assert FINALIZE_NOT_PERSISTED in result["warnings"]
+
+
+def test_finalize_payload_is_json_safe(session: Session) -> None:
+    state = _state()
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+
+    assert json.loads(json.dumps(result))["final"]["title"] == state["plan"]["title"]

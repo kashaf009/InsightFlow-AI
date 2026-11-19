@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+from sqlalchemy.orm import Session
+
 from ...config.settings import Settings
 from ...services.storage import StorageAdapter
 from ..cache import BlogCache
@@ -73,6 +75,7 @@ class BlogRuntime:
     image_provider: ImageProvider | None = None
     cache: BlogCache | None = None
     storage: StorageAdapter | None = None
+    session: Session | None = None
 
 
 __all__ = [
