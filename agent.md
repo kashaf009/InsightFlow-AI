@@ -60,7 +60,7 @@ Read it at the start of every session and follow the loop exactly.
 | B1 | Dependencies, settings, `.env.example` | Committed `2df4d0d` |
 | B2 | Migration, models, repositories, contracts | Committed `834235f` |
 | B3 | Phase 2 adapters | Committed: 2.1–2.7 |
-| B4 | LangGraph graph | In progress: 3.1–3.4 committed; merge/quality/SEO next |
+| B4 | LangGraph graph | In progress: 3.1–3.5 committed; image pipeline next |
 | B5 | Orchestration, API, SSE, PDF endpoints | Pending |
 | B6 | `/blog` workspace UI | Pending |
 | B7 | Preview, PDF actions, revisions | Pending |
@@ -89,8 +89,8 @@ rebuild their typed records on hits (Tavily now does this).
 | 3.2 | `nodes/router.py` | [x] Committed |
 | 3.3 | `nodes/research.py` research subgraph | [x] Committed |
 | 3.4 | `nodes/orchestrator.py`, `dispatch.py`, `workers.py`, `reduce.py` | [x] Committed |
-| 3.5 | `nodes/merge.py`, `quality.py`, `seo.py` merge subgraph | Next |
-| 3.6 | `nodes/images.py` decide → prompt → generate → place | Pending |
+| 3.5 | `nodes/merge.py`, `quality.py`, `seo.py` merge subgraph | [x] Committed |
+| 3.6 | `nodes/images.py` decide → prompt → generate → place | Next |
 | 3.7 | `nodes/finalize.py` | Pending |
 | 3.8 | `graph.py` assembly, `blog_fixtures.py`, full fake-run tests | Pending |
 
