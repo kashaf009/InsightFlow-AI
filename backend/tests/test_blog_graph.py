@@ -1,0 +1,350 @@
+"""Full fake runs of the compiled blog LangGraph.
+
+Every adapter is faked and persistence uses in-memory SQLite, so these tests
+exercise the whole pipeline without a single live network call.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.blog.graph import build_blog_graph
+from app.blog.nodes.dispatch import WORKER_NODE
+from app.blog.nodes.finalize import FINALIZE_NOT_PERSISTED
+from app.blog.nodes.images import IMAGE_GENERATION_FAILED
+from app.blog.nodes.merge import MERGE_UNAVAILABLE
+from app.blog.schemas import FinalBlog
+from app.db.repositories.blog import (
+    BlogDocumentRepository,
+    BlogImageRepository,
+    BlogSourceRepository,
+)
+
+from blog_fixtures import (
+    FakeImageProvider,
+    FakeStorage,
+    FakeTavily,
+    RecordingSink,
+    in_memory_session,
+    initial_state,
+    make_brief,
+    make_model,
+    make_plan,
+    make_runtime,
+    seed_blog_document,
+)
+
+EXPECTED_NODES = {
+    "router",
+    WORKER_NODE,
+    "dispatch",
+    "orchestrator",
+    "quality",
+    "reduce",
+    "merge",
+    "seo",
+}
+
+ALL_GRAPH_NODES = EXPECTED_NODES | {
+    "research",
+    "repair_dispatch",
+    "image_decider",
+    "image_prompts",
+    "image_generate",
+    "image_place",
+    "finalize",
+}
+
+
+def _final(result: dict[str, Any]) -> FinalBlog:
+    assert result.get("final") is not None
+    return FinalBlog.model_validate(result["final"])
+
+
+def _normalize_media(markdown: str) -> str:
+    """Replace random blog-media UUIDs so two runs can be compared."""
+
+    return re.sub(r"blog-media://[0-9a-f-]{36}", "blog-media://IMAGE_ID", markdown)
+
+
+def test_direct_route_completes_without_tavily() -> None:
+    plan = make_plan()
+    model = make_model(plan, mode="direct")
+    sink = RecordingSink()
+    runtime = make_runtime(
+        model,
+        sink,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+    )
+
+    result = build_blog_graph(runtime).invoke(initial_state())
+    final = _final(result)
+
+    assert result["mode"] == "direct"
+    # The direct route never runs the research node, so the key is absent.
+    assert result.get("research") is None
+    assert final.mode == "direct"
+    assert final.sources == []
+    for section in plan["sections"]:
+        assert section["heading"] in final.markdown
+    assert "Table of Contents" in final.markdown
+    assert final.word_count > 0
+    assert result["quality"]["passed"] is True
+    assert EXPECTED_NODES <= sink.nodes
+    assert FINALIZE_NOT_PERSISTED in final.warnings
+
+
+def test_every_node_emits_at_least_one_thought() -> None:
+    # One run that exercises research and the repair loop visits every node.
+    plan = make_plan()
+    sink = RecordingSink()
+    state = initial_state(brief=make_brief(research_mode="always"))
+    with in_memory_session() as (session, project_id):
+        seed_blog_document(session, project_id, state)
+        runtime = make_runtime(
+            make_model(
+                plan,
+                mode="research",
+                cite=True,
+                fail_section="conclusion",
+                fail_until_call=4,
+            ),
+            sink,
+            session=session,
+            tavily=FakeTavily(),
+            image_provider=FakeImageProvider(),
+            storage=FakeStorage(),
+        )
+        result = build_blog_graph(runtime).invoke(state)
+
+    assert result["repair_count"] == 1
+    assert ALL_GRAPH_NODES <= sink.nodes
+    assert sink.nodes <= ALL_GRAPH_NODES
+
+
+def test_research_route_carries_three_sources_into_document() -> None:
+    plan = make_plan()
+    model = make_model(plan, mode="research", cite=True)
+    sink = RecordingSink()
+    tavily = FakeTavily()
+    state = initial_state(brief=make_brief(research_mode="always"))
+    with in_memory_session() as (session, project_id):
+        seed_blog_document(session, project_id, state)
+        runtime = make_runtime(
+            model,
+            sink,
+            session=session,
+            tavily=tavily,
+            image_provider=FakeImageProvider(),
+            storage=FakeStorage(),
+        )
+        result = build_blog_graph(runtime).invoke(state)
+        final = _final(result)
+
+        assert result["mode"] == "research"
+        assert len(result["research"]["sources"]) == 3  # type: ignore[index]
+        assert len(final.sources) == 3
+        assert "## References" in final.markdown
+        assert all(source.url in final.markdown for source in final.sources)
+        assert tavily.calls  # web search actually ran
+        document = BlogDocumentRepository.get_for_owner(
+            session, _uuid(state["document_id"]), _uuid(state["owner_id"])
+        )
+        assert document is not None
+        assert len(BlogSourceRepository.list_for_blog(session, document.id)) == 3
+        assert EXPECTED_NODES <= sink.nodes
+        assert "research" in sink.nodes
+
+
+def test_worker_output_order_is_deterministic_regardless_of_completion_order() -> None:
+    plan = make_plan()
+    model = make_model(plan, mode="direct")
+    sink = RecordingSink()
+    runtime = make_runtime(
+        model,
+        sink,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+    )
+
+    first = _final(build_blog_graph(runtime).invoke(initial_state()))
+    second = _final(build_blog_graph(runtime).invoke(initial_state()))
+
+    headings = [section["heading"] for section in plan["sections"]]
+    positions = [first.markdown.index(f"## {heading}") for heading in headings]
+    assert positions == sorted(positions)
+    assert first.markdown.index("## Table of Contents") < positions[0]
+    # Image ids are random UUIDs, so compare the structure with those normalized.
+    assert _normalize_media(first.markdown) == _normalize_media(second.markdown)
+
+
+def test_failing_worker_is_retried_then_replaced_with_a_warning() -> None:
+    plan = make_plan()
+    counter: dict[str, int] = {}
+    model = make_model(
+        plan,
+        mode="direct",
+        fail_section="why-it-matters",
+        fail_forever=True,
+        counter=counter,
+    )
+    sink = RecordingSink()
+    runtime = make_runtime(
+        model,
+        sink,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+    )
+
+    result = build_blog_graph(runtime).invoke(initial_state())
+    final = _final(result)
+
+    # At least 4 = two JSON modes x two attempts (one retry); the placeholder
+    # also triggers a repair pass, so the observed count is normally 8.
+    assert counter["why-it-matters"] >= 4
+    assert "worker_failed" in result["warnings"]
+    assert any(
+        error["section_id"] == "why-it-matters" and error["code"] == "worker_failed"
+        for error in result["worker_errors"]
+    )
+    assert "placeholder" in final.markdown.lower()
+    assert any(
+        thought.node == WORKER_NODE and thought.status == "warning" for thought in sink.thoughts
+    )
+
+
+def test_quality_repair_runs_once_and_not_twice() -> None:
+    plan = make_plan()
+    counter: dict[str, int] = {}
+    model = make_model(
+        plan,
+        mode="direct",
+        fail_section="why-it-matters",
+        fail_until_call=4,
+        counter=counter,
+    )
+    sink = RecordingSink()
+    runtime = make_runtime(
+        model,
+        sink,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+    )
+
+    result = build_blog_graph(runtime).invoke(initial_state())
+    final = _final(result)
+
+    assert result["repair_count"] == 1
+    # 4 failed invocations in the first pass (2 modes x 2 attempts), then the
+    # repair pass succeeds on its first mode. A second repair would exceed 5.
+    assert counter["why-it-matters"] == 5
+    quality_runs = [
+        thought
+        for thought in sink.thoughts
+        if thought.node == "quality" and thought.status == "running"
+    ]
+    assert len(quality_runs) == 2  # initial check + one re-check after repair
+    assert "repair_dispatch" in sink.nodes
+    assert result["quality"]["passed"] is True
+    assert "placeholder" not in final.markdown.lower()
+    # The first pass failed, but the single repair resolved it, so no exhaustion.
+    assert "quality_repair_exhausted" not in result["warnings"]
+    assert MERGE_UNAVAILABLE in result["warnings"]
+
+
+def test_image_failure_still_finalizes() -> None:
+    plan = make_plan()
+    model = make_model(plan, mode="direct")
+    sink = RecordingSink()
+    provider = FakeImageProvider(fail=True)
+    runtime = make_runtime(model, sink, image_provider=provider, storage=FakeStorage())
+
+    result = build_blog_graph(runtime).invoke(initial_state())
+    final = _final(result)
+
+    assert provider.calls
+    assert IMAGE_GENERATION_FAILED in result["warnings"]
+    assert final.images == []
+    assert final.markdown
+    assert any(thought.node == "finalize" for thought in sink.thoughts)
+
+
+def test_cache_hit_skips_tavily(tmp_path: Any) -> None:
+    from app.blog.cache import BlogCache
+
+    plan = make_plan()
+    state = initial_state(brief=make_brief(research_mode="always"))
+    cache = BlogCache(tmp_path)
+    first_tavily = FakeTavily()
+    first_sink = RecordingSink()
+    first_runtime = make_runtime(
+        make_model(plan, mode="research", cite=True),
+        first_sink,
+        tavily=first_tavily,
+        cache=cache,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+    )
+    build_blog_graph(first_runtime).invoke(dict(state))
+    assert first_tavily.calls
+
+    second_tavily = FakeTavily()
+    second_sink = RecordingSink()
+    second_runtime = make_runtime(
+        make_model(plan, mode="research", cite=True),
+        second_sink,
+        tavily=second_tavily,
+        cache=cache,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+    )
+    second_result = build_blog_graph(second_runtime).invoke(dict(state))
+
+    assert second_tavily.calls == []
+    assert len(second_result["research"]["sources"]) == 3  # type: ignore[index]
+    assert any("Reused cached research" in thought.message for thought in second_sink.thoughts)
+
+
+def test_finalize_persists_one_document_with_sources_and_images() -> None:
+    plan = make_plan()
+    sink = RecordingSink()
+    state = initial_state(brief=make_brief(research_mode="always"))
+    with in_memory_session() as (session, project_id):
+        seed_blog_document(session, project_id, state)
+        runtime = make_runtime(
+            make_model(plan, mode="research", cite=True),
+            sink,
+            session=session,
+            tavily=FakeTavily(),
+            image_provider=FakeImageProvider(),
+            storage=FakeStorage(),
+        )
+        result = build_blog_graph(runtime).invoke(state)
+        final = _final(result)
+
+        documents = list(
+            BlogDocumentRepository.list_for_conversation(
+                session, _uuid(state["conversation_id"]), _uuid(state["owner_id"])
+            )
+        )
+        assert len(documents) == 1
+        document = documents[0]
+        assert document.status == "ready"
+        assert document.content_markdown == final.markdown
+        assert document.cover_image_id is not None
+        assert len(BlogSourceRepository.list_for_blog(session, document.id)) == 3
+        # The planner resolves auto image mode to a cover-only policy, so the
+        # full run persists one image (the cover). Inline placement is covered
+        # by the isolated image tests in test_blog_images_nodes.py.
+        image_rows = BlogImageRepository.list_for_blog(session, document.id)
+        assert len(image_rows) == 1
+        assert image_rows[0].role == "cover"
+        assert FINALIZE_NOT_PERSISTED not in final.warnings
+
+
+def _uuid(value: Any) -> Any:
+    from uuid import UUID
+
+    return UUID(str(value))
