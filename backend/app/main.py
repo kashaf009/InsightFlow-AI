@@ -25,6 +25,7 @@ from .api.endpoints.runs import router as runs_router
 from .api.endpoints.validation import router as validation_router
 from .api.endpoints.versions import router as versions_router
 from .api.endpoints.workspace import router as workspace_router
+from .blog.orchestration import recover_stale_blog_tasks
 from .config.settings import Settings, get_settings
 from .core.errors import (
     AppError,
@@ -55,6 +56,12 @@ def _recover_agent_tasks(settings: Settings) -> None:
     recover_stale_tasks(settings, raw_storage, cleaned_storage)
 
 
+def _recover_blog_tasks(settings: Settings) -> None:
+    """Resume interrupted blog graph runs after a restart."""
+
+    recover_stale_blog_tasks(settings)
+
+
 def create_app() -> FastAPI:
     """Create the API with public health and shared HTTP safeguards."""
 
@@ -64,6 +71,7 @@ def create_app() -> FastAPI:
     async def lifespan(_application: FastAPI):
         event_bus.bind_loop(asyncio.get_running_loop())
         _recover_agent_tasks(settings)
+        _recover_blog_tasks(settings)
         yield
 
     application = FastAPI(

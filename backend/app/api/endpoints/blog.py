@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import UTC, datetime
 from datetime import time as time_of_day
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -48,6 +48,7 @@ from ...core.errors import (
     ConversationNotFoundError,
     ProjectNotFoundError,
 )
+from ...core.limiter import limiter
 from ...core.ownership import owner_id_for
 from ...db.models import (
     AgentTask,
@@ -77,6 +78,8 @@ from ...schemas.blog import (
     BlogMessageAccepted,
     BlogMessageCreate,
     BlogPreviewResponse,
+    BlogRegenerateRequest,
+    BlogReviseRequest,
     BlogSessionCreate,
     BlogSessionResponse,
     BlogSourceResponse,
@@ -98,6 +101,14 @@ logger = logging.getLogger(__name__)
 _THOUGHT_REPLAY_LIMIT = 200
 _STREAM_IDLE_TIMEOUT_SECONDS = 300
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "cancelled"}
+
+
+def _blog_rate_limit() -> str:
+    return get_settings().blog_rate_limit
+
+
+def _blog_pdf_rate_limit() -> str:
+    return get_settings().blog_pdf_rate_limit
 
 
 def _require_blog(settings: Settings) -> None:
@@ -371,6 +382,96 @@ def _pdf_filename(document: BlogDocument) -> str:
     return f"{safe}.pdf"
 
 
+def _start_followup(
+    session: Session,
+    settings: Settings,
+    conversation: Conversation,
+    owner_id: UUID,
+    *,
+    prior: BlogDocument,
+    brief: BlogBrief,
+    message: str,
+    status: Literal["processing", "revision_started"],
+    task_type: str,
+    force_refresh: bool,
+    revision_instruction: str | None = None,
+) -> BlogMessageAccepted:
+    """Create a new article version that supersedes an existing one."""
+
+    user_message = MessageRepository.create(
+        session,
+        conversation.id,
+        "user",
+        message[:500],
+        "text",
+        {"surface": "blog", "task_type": task_type},
+    )
+    relevant = blog_long_term(
+        session,
+        owner_id=owner_id,
+        project_id=conversation.project_id,
+        query=f"{brief.topic} {revision_instruction or ''}",
+        limit=5,
+    )
+
+    short_term = dict(blog_short_term(session, conversation))
+    excerpt = (prior.content_markdown or "").strip()[:1200]
+    context_lines = [f"Prior article version {prior.version}: {prior.title}."]
+    if excerpt:
+        context_lines.append(excerpt)
+    if revision_instruction:
+        context_lines.append(f"Revision request: {revision_instruction}")
+    base_summary = str(short_term.get("summary") or "").strip()
+    short_term["summary"] = "\n".join([*context_lines, base_summary])[:2500]
+
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=owner_id,
+        project_id=conversation.project_id,
+        conversation_id=conversation.id,
+        task_id=None,
+        version=BlogDocumentRepository.next_version(session, conversation.id),
+        supersedes_id=prior.id,
+        brief=brief.model_dump(mode="json"),
+        status="generating",
+    )
+    task_state: dict[str, Any] = {
+        "brief": brief.model_dump(mode="json"),
+        "message": message,
+        "message_id": str(user_message.id),
+        "document_id": str(document.id),
+        "version": document.version,
+        "short_term": short_term,
+        "relevant_memories": [
+            {"id": str(item.get("id")), "content": str(item.get("content", ""))[:400]}
+            for item in relevant
+        ],
+        "force_refresh": force_refresh,
+        "prior_document_id": str(prior.id),
+        "prior_markdown": excerpt,
+    }
+    if revision_instruction:
+        task_state["revision_instruction"] = revision_instruction
+
+    task = AgentTaskRepository.create(
+        session,
+        conversation.id,
+        conversation.project_id,
+        owner_id,
+        task_type,
+        state_json=task_state,
+    )
+    BlogDocumentRepository.attach_task(session, document, task.id)
+    ConversationRepository.touch(session, conversation)
+    start_blog_task(task.id, settings)
+    return BlogMessageAccepted(
+        message_id=user_message.id,
+        task_id=task.id,
+        document_id=document.id,
+        status=status,
+    )
+
+
 def _owned_conversation(
     session: Session, project_id: UUID, session_id: UUID, owner_id: UUID
 ) -> Conversation:
@@ -456,10 +557,12 @@ def delete_blog_session(
     "/api/v1/projects/{project_id}/blog/sessions/{session_id}/messages",
     response_model=BlogMessageAccepted,
 )
+@limiter.limit(_blog_rate_limit)
 def send_blog_message(
     project_id: UUID,
     session_id: UUID,
     payload: BlogMessageCreate,
+    request: Request,
     user: CurrentUser = Depends(get_current_user),
     session: Session = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
@@ -763,9 +866,11 @@ def get_blog_preview(
 
 
 @router.get("/api/v1/projects/{project_id}/blog/documents/{document_id}/pdf")
+@limiter.limit(_blog_pdf_rate_limit)
 def get_blog_pdf(
     project_id: UUID,
     document_id: UUID,
+    request: Request,
     user: CurrentUser = Depends(get_current_user),
     session: Session = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
@@ -839,6 +944,109 @@ def get_blog_media(
         content=content,
         media_type=content_type_for(image.storage_path),
         headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/blog/documents/{document_id}/revise",
+    response_model=BlogMessageAccepted,
+)
+@limiter.limit(_blog_rate_limit)
+def revise_blog_document(
+    project_id: UUID,
+    document_id: UUID,
+    payload: BlogReviseRequest,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogMessageAccepted:
+    """Queue a new version that applies a reader instruction to prior content."""
+
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    prior = _owned_document(session, project_id, document_id, owner_id)
+    conversation = ConversationRepository.get_for_owner(
+        session, prior.conversation_id, owner_id, surface="blog"
+    )
+    if conversation is None or conversation.project_id != project_id:
+        raise BlogNotFoundError()
+
+    instruction = " ".join(payload.instruction.split())[:4000]
+    if len(instruction) < 3:
+        raise AppError(
+            400,
+            "BLOG_REVISION_REQUIRED",
+            "Describe how the article should change.",
+            "Add a clear revision instruction and try again.",
+        )
+
+    if payload.brief is not None:
+        base = prior.brief_json if isinstance(prior.brief_json, dict) else {}
+        merged = {**base, **payload.brief.model_dump(exclude_unset=True)}
+        brief = _validate(BlogBrief, merged)
+    else:
+        brief = _validate(BlogBrief, prior.brief_json)
+    if brief is None:
+        brief = BlogBrief(topic=prior.title or "Improve this article")
+
+    return _start_followup(
+        session,
+        settings,
+        conversation,
+        owner_id,
+        prior=prior,
+        brief=brief,
+        message=f"Revise the previous article: {instruction}",
+        status="revision_started",
+        task_type="blog_revise",
+        force_refresh=False,
+        revision_instruction=instruction,
+    )
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/blog/documents/{document_id}/regenerate",
+    response_model=BlogMessageAccepted,
+)
+@limiter.limit(_blog_rate_limit)
+def regenerate_blog_document(
+    project_id: UUID,
+    document_id: UUID,
+    payload: BlogRegenerateRequest,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogMessageAccepted:
+    """Queue a fresh version of the article with the same brief."""
+
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    prior = _owned_document(session, project_id, document_id, owner_id)
+    conversation = ConversationRepository.get_for_owner(
+        session, prior.conversation_id, owner_id, surface="blog"
+    )
+    if conversation is None or conversation.project_id != project_id:
+        raise BlogNotFoundError()
+
+    brief = _validate(BlogBrief, prior.brief_json)
+    if brief is None:
+        brief = BlogBrief(topic=prior.title or "Refresh this article")
+
+    return _start_followup(
+        session,
+        settings,
+        conversation,
+        owner_id,
+        prior=prior,
+        brief=brief,
+        message=f"Regenerate the article with fresh research: {brief.topic}",
+        status="processing",
+        task_type="blog_generate",
+        force_refresh=payload.force_refresh,
     )
 
 
