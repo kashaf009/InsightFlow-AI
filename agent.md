@@ -61,7 +61,7 @@ Read it at the start of every session and follow the loop exactly.
 | B2 | Migration, models, repositories, contracts | Committed `834235f` |
 | B3 | Phase 2 adapters | Committed: 2.1–2.7 |
 | B4 | LangGraph graph | Completed: 3.1–3.8 committed (graph assembly + full fake runs) |
-| B5 | Orchestration, API, SSE, PDF endpoints | Pending |
+| B5 | Orchestration, API, SSE, PDF endpoints | In progress: 5.1 committed; orchestration next |
 | B6 | `/blog` workspace UI | Pending |
 | B7 | Preview, PDF actions, revisions | Pending |
 | B8 | Hardening and full verification | Pending |
