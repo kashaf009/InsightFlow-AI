@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 
 from .api.endpoints.analyses import router as analyses_router
+from .api.endpoints.blog import router as blog_router
 from .api.endpoints.chat import router as chat_router
 from .api.endpoints.cleaning import router as cleaning_router
 from .api.endpoints.dashboards import router as dashboards_router
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     application.include_router(projects_router)
     application.include_router(workspace_router)
     application.include_router(chat_router)
+    application.include_router(blog_router)
     application.include_router(dashboards_router)
     application.include_router(datasets_router)
     application.include_router(exports_router)

@@ -1,0 +1,845 @@
+"""Blog workspace endpoints: sessions, execution events, and deliverables."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+from datetime import UTC, datetime
+from datetime import time as time_of_day
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from ...blog.media import (
+    content_type_for,
+    image_id_from_uri,
+    read_media,
+    signed_media_url,
+    verify_media_token,
+)
+from ...blog.memory import blog_long_term, blog_short_term
+from ...blog.orchestration import find_client_request_task, start_blog_task
+from ...blog.pdf import build_blog_pdf
+from ...blog.schemas import (
+    BlogBrief,
+    BlogPlan,
+    QualityReport,
+    ResearchBundle,
+    SeoMetadata,
+    SourceRecord,
+)
+from ...config.settings import Settings, get_settings
+from ...core.auth import CurrentUser, get_current_user
+from ...core.errors import (
+    AppError,
+    BlogDisabledError,
+    BlogDocumentNotReadyError,
+    BlogMediaLinkInvalidError,
+    BlogNotFoundError,
+    BlogPDFError,
+    ConversationNotFoundError,
+    ProjectNotFoundError,
+)
+from ...core.ownership import owner_id_for
+from ...db.models import (
+    AgentTask,
+    AgentThought,
+    BlogDocument,
+    BlogImage,
+    BlogSource,
+    Conversation,
+    Message,
+)
+from ...db.readiness import assert_blog_schema
+from ...db.repositories.agent_tasks import AgentTaskRepository
+from ...db.repositories.agent_thoughts import AgentThoughtRepository
+from ...db.repositories.blog import (
+    BlogDocumentRepository,
+    BlogImageRepository,
+    BlogSourceRepository,
+)
+from ...db.repositories.conversations import ConversationRepository
+from ...db.repositories.messages import MessageRepository
+from ...db.repositories.projects import ProjectRepository
+from ...db.session import get_db_session
+from ...schemas.blog import (
+    BlogDocumentResponse,
+    BlogDocumentSummary,
+    BlogImageResponse,
+    BlogMessageAccepted,
+    BlogMessageCreate,
+    BlogPreviewResponse,
+    BlogSessionCreate,
+    BlogSessionResponse,
+    BlogSourceResponse,
+    BlogStateResponse,
+)
+from ...schemas.chat import (
+    AgentTaskResponse,
+    AgentThoughtResponse,
+    ConversationResponse,
+    MessageResponse,
+)
+from ...services.events import event_bus
+from ...services.storage import StorageAdapter, get_storage_for_bucket
+
+router = APIRouter(tags=["blog"])
+
+logger = logging.getLogger(__name__)
+
+_THOUGHT_REPLAY_LIMIT = 200
+_STREAM_IDLE_TIMEOUT_SECONDS = 300
+_TERMINAL_TASK_STATUSES = {"completed", "failed", "cancelled"}
+
+
+def _require_blog(settings: Settings) -> None:
+    if not (settings.blog_enabled and settings.blog_configured):
+        raise BlogDisabledError()
+
+
+def _session_response(conversation: Conversation) -> BlogSessionResponse:
+    return BlogSessionResponse(
+        id=conversation.id,
+        project_id=conversation.project_id,
+        title=conversation.title,
+        status=conversation.status,
+        surface=getattr(conversation, "surface", "blog") or "blog",
+        created_at=conversation.created_at,
+        updated_at=conversation.updated_at,
+    )
+
+
+def _task_response(task: AgentTask) -> AgentTaskResponse:
+    return AgentTaskResponse(
+        id=task.id,
+        conversation_id=task.conversation_id,
+        task_type=task.task_type,
+        status=task.status,
+        progress_percent=task.progress_percent,
+        current_step=task.current_step,
+        step_index=task.step_index,
+        completed_steps=list(task.completed_steps or []),
+        result_json=task.result_json,
+        error_json=task.error_json,
+        created_at=task.created_at,
+        updated_at=task.updated_at,
+    )
+
+
+def _thought_response(thought: AgentThought) -> AgentThoughtResponse:
+    return AgentThoughtResponse(
+        id=thought.id,
+        task_id=thought.task_id,
+        thought_type=thought.thought_type,
+        content=thought.content,
+        metadata_json=thought.metadata_json,
+        created_at=thought.created_at,
+    )
+
+
+def _message_response(message: Message) -> MessageResponse:
+    return MessageResponse(
+        id=message.id,
+        conversation_id=message.conversation_id,
+        role=message.role,
+        content=message.content,
+        content_type=message.content_type,
+        metadata_json=message.metadata_json,
+        created_at=message.created_at,
+    )
+
+
+def _document_summary(session: Session, document: BlogDocument) -> BlogDocumentSummary:
+    return BlogDocumentSummary(
+        id=document.id,
+        conversation_id=document.conversation_id,
+        version=document.version,
+        supersedes_id=document.supersedes_id,
+        status=document.status,
+        title=document.title,
+        slug=document.slug,
+        mode=document.mode,
+        word_count=document.word_count,
+        reading_time_minutes=document.reading_time_minutes,
+        has_pdf=bool(document.pdf_storage_path),
+        has_cover=document.cover_image_id is not None,
+        source_count=len(BlogSourceRepository.list_for_blog(session, document.id)),
+        image_count=len(BlogImageRepository.list_for_blog(session, document.id)),
+        created_at=document.created_at,
+        updated_at=document.updated_at,
+    )
+
+
+def _source_response(source: BlogSource) -> BlogSourceResponse:
+    published = source.published_at
+    if published is not None and not isinstance(published, datetime):
+        published = datetime.combine(published, time_of_day.min, tzinfo=UTC)
+    return BlogSourceResponse(
+        id=source.id,
+        source_key=source.source_key,
+        url=source.url,
+        title=source.title,
+        domain=source.domain,
+        snippet=source.snippet,
+        published_at=published,
+        credibility=source.credibility,
+        score=source.score,
+        used_in_sections=list(source.used_in_sections or []),
+    )
+
+
+def _image_response(settings: Settings, image: BlogImage) -> BlogImageResponse:
+    url = None
+    if image.status == "ready" and image.storage_path:
+        url = signed_media_url(settings, image_id=image.id, owner_id=image.owner_id)
+    return BlogImageResponse(
+        id=image.id,
+        role=image.role,
+        section_id=image.section_id,
+        anchor=image.anchor,
+        alt_text=image.alt_text,
+        caption=image.caption,
+        provider=image.provider,
+        model=image.model,
+        size=image.size,
+        width=image.width,
+        height=image.height,
+        status=image.status,
+        error_code=image.error_code,
+        url=url,
+    )
+
+
+def _owned_document(
+    session: Session, project_id: UUID, document_id: UUID, owner_id: UUID
+) -> BlogDocument:
+    document = BlogDocumentRepository.get_for_owner(session, document_id, owner_id)
+    if document is None or document.project_id != project_id:
+        raise BlogNotFoundError()
+    if document.status != "ready":
+        raise BlogDocumentNotReadyError()
+    return document
+
+
+def _task_payload(task: AgentTask) -> dict[str, Any]:
+    return {
+        "id": str(task.id),
+        "status": task.status,
+        "progress_percent": task.progress_percent,
+        "current_step": task.current_step,
+        "completed_steps": list(task.completed_steps or []),
+        "step_index": task.step_index,
+        "error": task.error_json,
+    }
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _blog_media_storage(settings: Settings = Depends(get_settings)) -> StorageAdapter:
+    return get_storage_for_bucket(settings, settings.blog_media_bucket)
+
+
+def _validate(model: Any, payload: Any) -> Any | None:
+    """Validate a persisted JSON blob, ignoring stale or partial shapes."""
+
+    if not isinstance(payload, dict) or not payload:
+        return None
+    try:
+        return model.model_validate(payload)
+    except Exception:
+        logger.debug("blog persisted payload did not validate", exc_info=False)
+        return None
+
+
+def _source_records(document: BlogDocument, sources: list[BlogSource]) -> list[SourceRecord]:
+    """Rebuild citable source records from the persisted research bundle."""
+
+    research = document.research_json
+    raw = research.get("sources") if isinstance(research, dict) else None
+    if isinstance(raw, list):
+        records = [record for item in raw if (record := _validate(SourceRecord, item)) is not None]
+        if records:
+            return records
+
+    records = []
+    for source in sources:
+        published = source.published_at
+        record = _validate(
+            SourceRecord,
+            {
+                "id": source.source_key or "source",
+                "url": source.url,
+                "title": source.title,
+                "domain": source.domain,
+                "snippet": source.snippet,
+                "published_at": published.isoformat() if published is not None else None,
+                "score": source.score,
+                "credibility": source.credibility,
+            },
+        )
+        if record is not None:
+            records.append(record)
+    return records
+
+
+def _document_response(
+    session: Session, settings: Settings, document: BlogDocument
+) -> BlogDocumentResponse:
+    sources = BlogSourceRepository.list_for_blog(session, document.id)
+    images = BlogImageRepository.list_for_blog(session, document.id)
+    return BlogDocumentResponse(
+        summary=_document_summary(session, document),
+        brief=document.brief_json if isinstance(document.brief_json, dict) else {},
+        plan=_validate(BlogPlan, document.plan_json),
+        research=_validate(ResearchBundle, document.research_json),
+        seo=_validate(SeoMetadata, document.seo_json),
+        quality=_validate(QualityReport, document.quality_json),
+        content_markdown=document.content_markdown or "",
+        sources=[_source_response(source) for source in sources],
+        images=[_image_response(settings, image) for image in images],
+        warnings=list(document.warnings_json or []),
+    )
+
+
+def _preview_etag(
+    document: BlogDocument, sources: list[BlogSource], images: list[BlogImage]
+) -> str:
+    fingerprint = json.dumps(
+        {
+            "document_id": str(document.id),
+            "version": document.version,
+            "markdown": document.content_markdown or "",
+            "sources": [source.source_key for source in sources],
+            "images": [str(image.id) for image in images],
+        },
+        sort_keys=True,
+    )
+    digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:24]
+    return f'"{digest}"'
+
+
+def _pdf_document_payload(document: BlogDocument) -> dict[str, Any]:
+    """Adapt the persisted row to the renderer's document contract."""
+
+    seo = document.seo_json if isinstance(document.seo_json, dict) else {}
+    return {
+        "title": document.title,
+        "markdown": document.content_markdown or "",
+        "meta_description": seo.get("meta_description", ""),
+        "seo": seo,
+        "mode": document.mode,
+        "word_count": document.word_count or 0,
+        "reading_time_minutes": document.reading_time_minutes or 1,
+        "generated_at": document.updated_at,
+    }
+
+
+def _pdf_image_resolver(storage: StorageAdapter, images: list[BlogImage]) -> Any:
+    """Resolve logical URIs, image ids, and storage keys to private bytes."""
+
+    by_id = {str(image.id): image for image in images}
+
+    def resolve(key: str) -> bytes | None:
+        candidate = key.strip()
+        image_id = image_id_from_uri(candidate) or candidate
+        image = by_id.get(image_id)
+        storage_key = image.storage_path if image is not None and image.storage_path else candidate
+        if not storage_key:
+            return None
+        return read_media(storage, storage_key)
+
+    return resolve
+
+
+def _pdf_key(document: BlogDocument) -> str:
+    return f"blog/{document.owner_id}/{document.id}/article-v{document.version}.pdf"
+
+
+def _pdf_filename(document: BlogDocument) -> str:
+    base = (document.slug or document.title or "article").strip().lower()
+    safe = re.sub(r"[^a-z0-9_-]+", "-", base).strip("-")[:80] or "article"
+    return f"{safe}.pdf"
+
+
+def _owned_conversation(
+    session: Session, project_id: UUID, session_id: UUID, owner_id: UUID
+) -> Conversation:
+    if ProjectRepository.get_for_owner(session, project_id, owner_id) is None:
+        raise ProjectNotFoundError()
+    conversation = ConversationRepository.get_for_owner(
+        session, session_id, owner_id, surface="blog"
+    )
+    if conversation is None or conversation.project_id != project_id:
+        raise ConversationNotFoundError()
+    return conversation
+
+
+@router.post("/api/v1/projects/{project_id}/blog/sessions", response_model=BlogSessionResponse)
+def create_blog_session(
+    project_id: UUID,
+    payload: BlogSessionCreate,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogSessionResponse:
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    if ProjectRepository.get_for_owner(session, project_id, owner_id) is None:
+        raise ProjectNotFoundError()
+    conversation = ConversationRepository.create(
+        session, project_id, owner_id, payload.title, surface="blog"
+    )
+    return _session_response(conversation)
+
+
+@router.get(
+    "/api/v1/projects/{project_id}/blog/sessions",
+    response_model=list[BlogSessionResponse],
+)
+def list_blog_sessions(
+    project_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> list[BlogSessionResponse]:
+    _require_blog(settings)
+    owner_id = owner_id_for(user)
+    if ProjectRepository.get_for_owner(session, project_id, owner_id) is None:
+        raise ProjectNotFoundError()
+    return [
+        _session_response(conversation)
+        for conversation in ConversationRepository.list_for_owner(
+            session, project_id, owner_id, surface="blog"
+        )
+    ]
+
+
+@router.delete(
+    "/api/v1/projects/{project_id}/blog/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_blog_session(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    _require_blog(settings)
+    owner_id = owner_id_for(user)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id)
+    try:
+        ConversationRepository.delete(session, conversation)
+    except SQLAlchemyError:
+        session.rollback()
+        raise AppError(
+            503,
+            "BLOG_SESSION_DELETE_FAILED",
+            "The blog session could not be deleted.",
+            "Try again in a moment.",
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/blog/sessions/{session_id}/messages",
+    response_model=BlogMessageAccepted,
+)
+def send_blog_message(
+    project_id: UUID,
+    session_id: UUID,
+    payload: BlogMessageCreate,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogMessageAccepted:
+    """Persist the user turn, create a generating document, and start the graph."""
+
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id)
+
+    topic = " ".join(payload.message.split())[:500]
+    if not topic:
+        raise AppError(
+            400,
+            "BLOG_TOPIC_REQUIRED",
+            "Describe the article you want to generate.",
+            "Add a topic and try again.",
+        )
+
+    brief = payload.brief.to_brief(topic) if payload.brief is not None else BlogBrief(topic=topic)
+    if payload.client_request_id:
+        existing = find_client_request_task(session, conversation.id, payload.client_request_id)
+        if existing is not None:
+            existing_state = existing.state_json if isinstance(existing.state_json, dict) else {}
+            return BlogMessageAccepted(
+                message_id=UUID(str(existing_state["message_id"])),
+                task_id=existing.id,
+                document_id=(
+                    UUID(str(existing_state["document_id"]))
+                    if existing_state.get("document_id")
+                    else None
+                ),
+                status="duplicate",
+            )
+
+    user_message = MessageRepository.create(
+        session, conversation.id, "user", topic, "text", {"surface": "blog"}
+    )
+    relevant = blog_long_term(
+        session,
+        owner_id=owner_id,
+        project_id=project_id,
+        query=f"{topic} {brief.audience}",
+        limit=5,
+    )
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=owner_id,
+        project_id=project_id,
+        conversation_id=conversation.id,
+        task_id=None,
+        version=BlogDocumentRepository.next_version(session, conversation.id),
+        brief=brief.model_dump(mode="json"),
+        status="generating",
+    )
+    task_state: dict[str, Any] = {
+        "brief": brief.model_dump(mode="json"),
+        "message": topic,
+        "message_id": str(user_message.id),
+        "document_id": str(document.id),
+        "version": document.version,
+        "short_term": blog_short_term(session, conversation),
+        "relevant_memories": [
+            {"id": str(item.get("id")), "content": str(item.get("content", ""))[:400]}
+            for item in relevant
+        ],
+        "force_refresh": False,
+    }
+    if payload.client_request_id:
+        task_state["client_request_id"] = payload.client_request_id
+
+    task = AgentTaskRepository.create(
+        session,
+        conversation.id,
+        project_id,
+        owner_id,
+        task_type="blog_generate",
+        state_json=task_state,
+    )
+    BlogDocumentRepository.attach_task(session, document, task.id)
+    ConversationRepository.touch(session, conversation)
+    start_blog_task(task.id, settings)
+    return BlogMessageAccepted(
+        message_id=user_message.id,
+        task_id=task.id,
+        document_id=document.id,
+        status="processing",
+    )
+
+
+@router.get(
+    "/api/v1/projects/{project_id}/blog/sessions/{session_id}/state",
+    response_model=BlogStateResponse,
+)
+def get_blog_state(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogStateResponse:
+    _require_blog(settings)
+    owner_id = owner_id_for(user)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id)
+
+    active_task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
+    documents = BlogDocumentRepository.list_for_conversation(session, conversation.id, owner_id)
+    task_state = (
+        active_task.state_json if active_task and isinstance(active_task.state_json, dict) else {}
+    )
+    active_document_id: UUID | None = None
+    if task_state.get("document_id"):
+        active_document_id = UUID(str(task_state["document_id"]))
+    elif documents:
+        active_document_id = documents[0].id
+
+    is_generating = active_task is not None and active_task.status in {
+        "pending",
+        "running",
+        "waiting_human",
+    }
+    return BlogStateResponse(
+        conversation=ConversationResponse(
+            id=conversation.id,
+            project_id=conversation.project_id,
+            title=conversation.title,
+            status=conversation.status,
+            created_at=conversation.created_at,
+            updated_at=conversation.updated_at,
+        ),
+        messages=[
+            _message_response(message)
+            for message in MessageRepository.list_for_conversation(session, conversation.id)
+        ],
+        active_task=_task_response(active_task) if active_task else None,
+        thoughts=[
+            _thought_response(thought)
+            for thought in AgentThoughtRepository.list_for_conversation(
+                session, conversation.id, limit=_THOUGHT_REPLAY_LIMIT
+            )
+        ],
+        documents=[_document_summary(session, document) for document in documents],
+        active_document_id=active_document_id,
+        is_generating=is_generating,
+    )
+
+
+@router.get("/api/v1/projects/{project_id}/blog/sessions/{session_id}/stream")
+async def stream_blog(
+    project_id: UUID,
+    session_id: UUID,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> StreamingResponse:
+    """Replay persisted blog activity, then tail live events until the turn ends."""
+
+    _require_blog(settings)
+    owner_id = owner_id_for(user)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id)
+    conversation_id = conversation.id
+
+    def thought_event(thought: AgentThought) -> str:
+        return _sse(
+            "thought",
+            {
+                "type": "thought",
+                "id": str(thought.id),
+                "task_id": str(thought.task_id),
+                "thought_type": thought.thought_type,
+                "content": thought.content,
+                "metadata": thought.metadata_json,
+                "created_at": thought.created_at.isoformat(),
+            },
+        )
+
+    def snapshot_events() -> tuple[list[str], bool]:
+        """Return replay events and whether the current run has finished."""
+
+        events: list[str] = []
+        task = AgentTaskRepository.get_latest_for_conversation(session, conversation_id)
+        if task is None:
+            return events, False
+        events.append(_sse("task", {"type": "task", "task": _task_payload(task)}))
+        finished = task.status in _TERMINAL_TASK_STATUSES
+        if finished:
+            events.append(_sse("done", {"type": "done", "task_id": str(task.id)}))
+        return events, finished
+
+    async def event_generator():
+        queue = event_bus.subscribe(conversation_id)
+        last_seen = datetime.min.replace(tzinfo=UTC)
+        try:
+            for thought in AgentThoughtRepository.list_for_conversation(
+                session, conversation_id, limit=_THOUGHT_REPLAY_LIMIT
+            ):
+                yield thought_event(thought)
+                last_seen = thought.created_at
+
+            replay, finished = snapshot_events()
+            for event in replay:
+                yield event
+            if finished:
+                return
+
+            idle_seconds = 0
+            while idle_seconds < _STREAM_IDLE_TIMEOUT_SECONDS:
+                if await request.is_disconnected():
+                    return
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                    yield _sse(event.get("type", "message"), event)
+                    if event.get("type") in {"done", "error"}:
+                        return
+                    continue
+                except TimeoutError:
+                    idle_seconds += 1
+
+                session.expire_all()
+                fresh = list(
+                    session.scalars(
+                        select(AgentThought)
+                        .where(AgentThought.conversation_id == conversation_id)
+                        .where(AgentThought.created_at > last_seen)
+                        .order_by(AgentThought.created_at, AgentThought.id)
+                    )
+                )
+                for thought in fresh:
+                    yield thought_event(thought)
+                    last_seen = thought.created_at
+
+                tail, finished = snapshot_events()
+                for event in tail:
+                    yield event
+                if finished:
+                    return
+                if idle_seconds % 15 == 0:
+                    yield ": keep-alive\n\n"
+        finally:
+            event_bus.unsubscribe(conversation_id, queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get(
+    "/api/v1/projects/{project_id}/blog/documents/{document_id}",
+    response_model=BlogDocumentResponse,
+)
+def get_blog_document(
+    project_id: UUID,
+    document_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogDocumentResponse:
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    document = _owned_document(session, project_id, document_id, owner_id)
+    return _document_response(session, settings, document)
+
+
+@router.get(
+    "/api/v1/projects/{project_id}/blog/documents/{document_id}/preview",
+    response_model=BlogPreviewResponse,
+)
+def get_blog_preview(
+    project_id: UUID,
+    document_id: UUID,
+    response: Response,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogPreviewResponse:
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    document = _owned_document(session, project_id, document_id, owner_id)
+    sources = BlogSourceRepository.list_for_blog(session, document.id)
+    images = BlogImageRepository.list_for_blog(session, document.id)
+    etag = _preview_etag(document, sources, images)
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "private, must-revalidate"
+    return BlogPreviewResponse(
+        document_id=document.id,
+        version=document.version,
+        title=document.title,
+        markdown=document.content_markdown or "",
+        sources=_source_records(document, sources),
+        images=[_image_response(settings, image) for image in images],
+        word_count=document.word_count or 0,
+        reading_time_minutes=document.reading_time_minutes or 1,
+        etag=etag,
+    )
+
+
+@router.get("/api/v1/projects/{project_id}/blog/documents/{document_id}/pdf")
+def get_blog_pdf(
+    project_id: UUID,
+    document_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    storage: StorageAdapter = Depends(_blog_media_storage),
+) -> Response:
+    """Render the article as a private PDF, reusing a fresh cached copy."""
+
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    document = _owned_document(session, project_id, document_id, owner_id)
+    sources = BlogSourceRepository.list_for_blog(session, document.id)
+    images = BlogImageRepository.list_for_blog(session, document.id)
+
+    payload: bytes | None = None
+    if document.pdf_storage_path and document.pdf_version == document.version:
+        payload = read_media(storage, document.pdf_storage_path)
+    if payload is None:
+        try:
+            payload = build_blog_pdf(
+                _pdf_document_payload(document),
+                sources,
+                images,
+                image_bytes_resolver=_pdf_image_resolver(storage, images),
+            )
+        except Exception:
+            logger.warning("blog pdf render failed", exc_info=False)
+            raise BlogPDFError() from None
+        key = _pdf_key(document)
+        try:
+            storage.put(key, payload, "application/pdf")
+        except Exception:
+            # Serving the rendered bytes matters more than caching them.
+            logger.warning("blog pdf cache write failed", exc_info=False)
+        else:
+            BlogDocumentRepository.update_pdf(session, document, key, document.version)
+
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{_pdf_filename(document)}"'},
+    )
+
+
+@router.get("/api/v1/blog/media/{image_id}")
+def get_blog_media(
+    image_id: UUID,
+    token: str,
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    storage: StorageAdapter = Depends(_blog_media_storage),
+) -> Response:
+    """Serve one private image to a holder of its short-lived capability token."""
+
+    assert_blog_schema(session)
+    owner_raw = token.split(".", 1)[0] if token else ""
+    try:
+        owner_id = UUID(owner_raw)
+    except (ValueError, AttributeError):
+        raise BlogMediaLinkInvalidError() from None
+    if not verify_media_token(settings, image_id=image_id, owner_id=owner_id, token=token):
+        raise BlogMediaLinkInvalidError()
+
+    image = BlogImageRepository.get_for_owner(session, image_id, owner_id)
+    if image is None or image.status != "ready" or not image.storage_path:
+        raise BlogMediaLinkInvalidError()
+    content = read_media(storage, image.storage_path)
+    if content is None:
+        raise BlogNotFoundError()
+    return Response(
+        content=content,
+        media_type=content_type_for(image.storage_path),
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+__all__ = ["router"]

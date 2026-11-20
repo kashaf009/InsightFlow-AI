@@ -1,0 +1,671 @@
+"""Blog API: owner scoping, lifecycle, streaming, documents, and deliverables."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from time import time
+from uuid import UUID, uuid4
+
+import jwt
+import pytest
+from app.api.endpoints import blog as blog_module
+from app.blog.media import _signature, signed_media_url
+from app.config.settings import Settings, get_settings
+from app.core.errors import StorageWriteError
+from app.db.base import Base
+from app.db.models import (
+    AgentTask,
+    BlogDocument,
+    BlogImage,
+    Conversation,
+    Project,
+)
+from app.db.repositories.agent_tasks import AgentTaskRepository
+from app.db.repositories.agent_thoughts import AgentThoughtRepository
+from app.db.repositories.blog import (
+    BlogDocumentRepository,
+    BlogImageRepository,
+    BlogSourceRepository,
+)
+from app.db.session import get_db_session
+from app.main import create_app
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from blog_fixtures import _tiny_png, make_plan, make_sources
+
+TEST_SECRET = "blog-api-test-secret-that-is-long-enough"
+USER_A = UUID("11111111-1111-4111-8111-111111111111")
+USER_B = UUID("22222222-2222-4222-8222-222222222222")
+PROJECT_A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+
+
+def auth_header(user_id: UUID = USER_A) -> dict[str, str]:
+    token = jwt.encode(
+        {"sub": str(user_id), "aud": "authenticated", "exp": int(time()) + 300},
+        TEST_SECRET,
+        algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def blog_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Session, list[UUID]]]:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session = Session(engine)
+    settings = Settings(
+        _env_file=None,
+        database_url="sqlite+pysqlite://",
+        supabase_jwt_secret=TEST_SECRET,
+        supabase_jwt_audience="authenticated",
+        euri_api_key="test-euri-key",
+        text_model="euri-auto",
+        image_model="euri-image-fast",
+        blog_media_signing_secret="test-blog-media-secret",
+        blog_enabled=True,
+    )
+    application = create_app()
+    application.dependency_overrides[get_settings] = lambda: settings
+
+    def override_db_session() -> Iterator[Session]:
+        yield session
+
+    application.dependency_overrides[get_db_session] = override_db_session
+    session.add(Project(id=PROJECT_A, owner_id=USER_A, name="My workspace"))
+    session.commit()
+
+    started: list[UUID] = []
+    monkeypatch.setattr(
+        blog_module, "start_blog_task", lambda task_id, _settings: started.append(task_id)
+    )
+    client = TestClient(application)
+    yield client, session, started
+    client.close()
+    session.close()
+    engine.dispose()
+
+
+class FakeMediaStorage:
+    """In-memory private object store for image and PDF bytes."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.content_types: dict[str, str] = {}
+
+    def put(self, key: str, content: bytes, content_type: str) -> None:
+        self.objects[key] = content
+        self.content_types[key] = content_type
+
+    def get(self, key: str) -> bytes:
+        if key not in self.objects:
+            raise StorageWriteError()
+        return self.objects[key]
+
+    def exists(self, key: str) -> bool:
+        return key in self.objects
+
+    def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
+
+
+@pytest.fixture
+def blog_media(
+    monkeypatch: pytest.MonkeyPatch,
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> tuple[TestClient, Session, FakeMediaStorage]:
+    client, session, _started = blog_api
+    storage = FakeMediaStorage()
+    monkeypatch.setattr(blog_module, "get_storage_for_bucket", lambda _settings, _bucket: storage)
+    return client, session, storage
+
+
+def _ready_document(
+    session: Session,
+    conversation_id: UUID,
+    *,
+    version: int = 1,
+    markdown: str | None = None,
+    topic: str = "Data quality for revenue teams",
+) -> BlogDocument:
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        conversation_id=conversation_id,
+        task_id=None,
+        version=version,
+        brief={"topic": topic},
+        status="generating",
+    )
+    sources = make_sources()
+    research = {
+        "queries": ["data quality"],
+        "summary": "Reliable records support better forecasts.",
+        "key_facts": [],
+        "sources": sources,
+        "gaps": [],
+    }
+    return BlogDocumentRepository.complete(
+        session,
+        document,
+        title=topic,
+        slug="data-quality-for-revenue-teams",
+        mode="direct",
+        markdown=markdown or "# Data quality\n\nTrustworthy records improve forecasting.\n",
+        word_count=42,
+        reading_time_minutes=1,
+        plan=make_plan(),
+        research=research,
+        seo={
+            "slug": "data-quality-for-revenue-teams",
+            "meta_title": "Data quality for revenue teams",
+            "meta_description": "A practical guide to trustworthy revenue data.",
+            "keywords": ["data quality"],
+        },
+        quality={"passed": True, "score": 0.92, "issues": [], "required_revisions": []},
+        warnings=["minor formatting warning"],
+    )
+
+
+def _add_sources_and_image(
+    session: Session, document: BlogDocument, storage: FakeMediaStorage | None = None
+) -> BlogImage:
+    BlogSourceRepository.replace_for_blog(session, document.id, make_sources())
+    image = BlogImageRepository.create(
+        session,
+        blog_id=document.id,
+        owner_id=USER_A,
+        role="cover",
+        section_id=None,
+        anchor="#intro",
+        prompt="An editorial illustration about trustworthy data",
+        negative_prompt=None,
+        alt_text="Abstract data illustration",
+        caption="Cover illustration",
+        provider="euri",
+        model="euri-image-fast",
+        size="1024x1024",
+        storage_path=f"blog/{USER_A}/{document.id}/cover.png",
+        width=1024,
+        height=1024,
+        byte_count=64,
+    )
+    if storage is not None:
+        storage.put(image.storage_path or "", _tiny_png(), "image/png")
+    BlogDocumentRepository.set_cover(session, document, image.id)
+    return image
+
+
+def _completed_task(session: Session, conversation_id: UUID) -> AgentTask:
+    task = AgentTaskRepository.create(
+        session,
+        conversation_id,
+        PROJECT_A,
+        USER_A,
+        "blog_generate",
+        state_json={},
+    )
+    return AgentTaskRepository.complete(session, task, {"status": "completed"})
+
+
+def _create_session(client: TestClient, title: str = "Blog") -> str:
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions",
+        json={"title": title},
+        headers=auth_header(),
+    )
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+def test_auth_is_required(blog_api: tuple[TestClient, Session, list[UUID]]) -> None:
+    client, _session, _started = blog_api
+
+    response = client.get(f"/api/v1/projects/{PROJECT_A}/blog/sessions")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+
+
+def test_sessions_are_owner_scoped_and_hide_from_chat(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+
+    mine = client.get(f"/api/v1/projects/{PROJECT_A}/blog/sessions", headers=auth_header())
+    other = client.get(f"/api/v1/projects/{PROJECT_A}/blog/sessions", headers=auth_header(USER_B))
+    chat = client.get(f"/api/v1/projects/{PROJECT_A}/chat/sessions", headers=auth_header())
+
+    assert [item["id"] for item in mine.json()] == [session_id]
+    assert mine.json()[0]["surface"] == "blog"
+    # Another user cannot even see the project, let alone its blog sessions.
+    assert other.status_code == 404
+    assert other.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+    assert chat.json() == []
+
+
+def test_state_enforces_project_and_owner_boundaries(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    other_project = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+    session.add(Project(id=other_project, owner_id=USER_A, name="Other"))
+    session.commit()
+
+    wrong_project = client.get(
+        f"/api/v1/projects/{other_project}/blog/sessions/{session_id}/state",
+        headers=auth_header(),
+    )
+    wrong_owner = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/state",
+        headers=auth_header(USER_B),
+    )
+
+    assert wrong_project.status_code == 404
+    assert wrong_owner.status_code == 404
+
+
+def test_send_creates_task_and_generating_document(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, started = blog_api
+    session_id = _create_session(client)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={
+            "message": "Write a guide to data quality",
+            "brief": {"audience": "data leaders", "research_mode": "always"},
+            "client_request_id": "client-1",
+        },
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "processing"
+    assert body["task_id"] and body["document_id"]
+    assert started == [UUID(body["task_id"])]
+
+    from app.db.models import AgentTask
+
+    task = session.get(AgentTask, UUID(body["task_id"]))
+    assert task is not None
+    assert task.task_type == "blog_generate"
+    assert task.status == "pending"
+    assert task.state_json["brief"]["topic"] == "Write a guide to data quality"
+    assert task.state_json["client_request_id"] == "client-1"
+
+    document = BlogDocumentRepository.get_for_owner(session, UUID(body["document_id"]), USER_A)
+    assert document is not None
+    assert document.status == "generating"
+
+
+def test_client_request_id_is_deduplicated(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, started = blog_api
+    session_id = _create_session(client)
+    url = f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages"
+    payload = {"message": "Write a guide to data quality", "client_request_id": "client-1"}
+
+    first = client.post(url, json=payload, headers=auth_header()).json()
+    duplicate = client.post(url, json=payload, headers=auth_header()).json()
+
+    assert first["status"] == "processing"
+    assert duplicate["status"] == "duplicate"
+    assert duplicate["task_id"] == first["task_id"]
+    assert duplicate["document_id"] == first["document_id"]
+    assert len(started) == 1
+
+
+def test_state_shape_reports_active_work(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+    sent = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    ).json()
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/state",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["is_generating"] is True
+    assert body["active_task"]["task_type"] == "blog_generate"
+    assert body["active_document_id"] == sent["document_id"]
+    assert len(body["documents"]) == 1
+    assert body["documents"][0]["status"] == "generating"
+    assert any(message["role"] == "user" for message in body["messages"])
+    assert body["thoughts"] == []
+
+
+def test_disabled_blog_returns_standard_error(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    settings = Settings(
+        _env_file=None,
+        supabase_jwt_secret=TEST_SECRET,
+        supabase_jwt_audience="authenticated",
+        blog_enabled=False,
+    )
+    client.app.dependency_overrides[get_settings] = lambda: settings  # type: ignore[union-attr]
+
+    response = client.get(f"/api/v1/projects/{PROJECT_A}/blog/sessions", headers=auth_header())
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "BLOG_DISABLED"
+
+
+def test_delete_session_removes_only_blog_conversation(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    chat_id = UUID("c0c0c0c0-0000-4000-8000-000000000001")
+    session.add(
+        Conversation(
+            id=chat_id,
+            project_id=PROJECT_A,
+            owner_id=USER_A,
+            title="Chat",
+            surface="chat",
+        )
+    )
+    session.commit()
+
+    deleted = client.delete(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}",
+        headers=auth_header(),
+    )
+    state = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/state",
+        headers=auth_header(),
+    )
+    chat_state = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{chat_id}/state",
+        headers=auth_header(),
+    )
+
+    assert deleted.status_code == 204
+    assert state.status_code == 404
+    assert chat_state.status_code == 200
+
+
+def test_stream_replays_thoughts_task_and_done(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    conversation_id = UUID(session_id)
+    task = _completed_task(session, conversation_id)
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        conversation_id,
+        "blog.router",
+        "Chose a direct route",
+        {"node": "router"},
+    )
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/stream",
+        headers={**auth_header(), "Accept": "text/event-stream"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    assert "event: thought" in response.text
+    assert "Chose a direct route" in response.text
+    assert "event: task" in response.text
+    assert "event: done" in response.text
+    assert "human_input" not in response.text
+
+
+def test_stream_is_owner_and_project_scoped(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+    other_project = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+
+    wrong_user = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/stream",
+        headers=auth_header(USER_B),
+    )
+    wrong_project = client.get(
+        f"/api/v1/projects/{other_project}/blog/sessions/{session_id}/stream",
+        headers=auth_header(),
+    )
+
+    assert wrong_user.status_code == 404
+    assert wrong_project.status_code == 404
+
+
+def test_document_returns_full_payload(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    _add_sources_and_image(session, document, storage)
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"]["status"] == "ready"
+    assert body["summary"]["source_count"] == 3
+    assert body["summary"]["image_count"] == 1
+    assert body["summary"]["has_cover"] is True
+    assert "Trustworthy records" in body["content_markdown"]
+    assert body["plan"]["title"] == "Data Quality for Revenue Teams"
+    assert body["research"]["summary"] == "Reliable records support better forecasts."
+    assert body["seo"]["slug"] == "data-quality-for-revenue-teams"
+    assert body["quality"]["passed"] is True
+    assert body["warnings"] == ["minor formatting warning"]
+    assert [source["source_key"] for source in body["sources"]] == ["s1", "s2", "s3"]
+    assert body["images"][0]["url"].startswith("/api/v1/blog/media/")
+
+
+def test_document_not_ready_returns_standard_error(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, _storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        conversation_id=conversation_id,
+        task_id=None,
+        version=1,
+        brief={"topic": "Pending article"},
+        status="generating",
+    )
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "BLOG_DOCUMENT_NOT_READY"
+
+
+def test_document_is_owner_and_project_scoped(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, _storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    other_project = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+
+    wrong_user = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}",
+        headers=auth_header(USER_B),
+    )
+    wrong_project = client.get(
+        f"/api/v1/projects/{other_project}/blog/documents/{document.id}",
+        headers=auth_header(),
+    )
+
+    assert wrong_user.status_code == 404
+    assert wrong_user.json()["error"]["code"] == "BLOG_NOT_FOUND"
+    assert wrong_project.status_code == 404
+
+
+def test_preview_etag_changes_when_content_is_regenerated(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    _add_sources_and_image(session, document, storage)
+    url = f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/preview"
+
+    first = client.get(url, headers=auth_header())
+    assert first.status_code == 200
+    body = first.json()
+    assert body["etag"] == first.headers["etag"]
+    assert body["etag"].startswith('"') and body["etag"].endswith('"')
+    assert "token=" in body["images"][0]["url"]
+    assert body["sources"][0]["id"] == "s1"
+
+    BlogDocumentRepository.complete(
+        session,
+        document,
+        title=document.title,
+        slug=document.slug,
+        mode=document.mode,
+        markdown="# Data quality\n\nRegenerated with a different conclusion.\n",
+        word_count=48,
+        reading_time_minutes=1,
+    )
+    second = client.get(url, headers=auth_header())
+
+    assert second.status_code == 200
+    assert second.json()["etag"] != body["etag"]
+    assert second.headers["etag"] == second.json()["etag"]
+
+
+def test_pdf_returns_bytes_and_caches_one_copy(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    _add_sources_and_image(session, document, storage)
+    url = f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/pdf"
+
+    first = client.get(url, headers=auth_header())
+    assert first.status_code == 200
+    assert first.headers["content-type"].startswith("application/pdf")
+    assert 'filename="data-quality-for-revenue-teams.pdf"' in first.headers["content-disposition"]
+    assert first.content.startswith(b"%PDF-")
+    session.expire_all()
+    cached = session.get(BlogDocument, document.id)
+    assert cached is not None
+    assert cached.pdf_storage_path
+    assert len(storage.objects) == 2  # cover image plus cached PDF
+
+    second = client.get(url, headers=auth_header())
+    assert second.content == first.content
+    assert len(storage.objects) == 2
+
+
+def test_pdf_render_failure_returns_standard_error(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session, _storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    monkeypatch.setattr(blog_module, "build_blog_pdf", lambda *_args, **_kwargs: 1 / 0)
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/pdf",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "BLOG_PDF_FAILED"
+
+
+def test_media_returns_bytes_for_a_valid_capability_link(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    image = _add_sources_and_image(session, document, storage)
+    settings: Settings = client.app.dependency_overrides[get_settings]()  # type: ignore[union-attr]
+    url = signed_media_url(settings, image_id=image.id, owner_id=USER_A)
+    assert url is not None
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "private, max-age=3600"
+    assert response.content == _tiny_png()
+
+
+def test_media_rejects_expired_and_foreign_tokens(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    image = _add_sources_and_image(session, document, storage)
+    settings: Settings = client.app.dependency_overrides[get_settings]()  # type: ignore[union-attr]
+    secret = settings.resolved_blog_media_secret or ""
+
+    expired_at = int(time()) - 10
+    expired = f"{USER_A}.{expired_at}.{_signature(secret, str(image.id), str(USER_A), expired_at)}"
+    foreign = signed_media_url(settings, image_id=image.id, owner_id=USER_B)
+    assert foreign is not None
+
+    expired_response = client.get(f"/api/v1/blog/media/{image.id}?token={expired}")
+    foreign_response = client.get(foreign)
+    missing_response = client.get(f"/api/v1/blog/media/{image.id}")
+
+    assert expired_response.status_code == 403
+    assert expired_response.json()["error"]["code"] == "BLOG_MEDIA_LINK_INVALID"
+    assert foreign_response.status_code == 403
+    assert missing_response.status_code == 422
+
+
+def test_media_rejects_unknown_image(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, _session, _storage = blog_media
+    settings: Settings = client.app.dependency_overrides[get_settings]()  # type: ignore[union-attr]
+    unknown = uuid4()
+    url = signed_media_url(settings, image_id=unknown, owner_id=USER_A)
+    assert url is not None
+
+    response = client.get(url)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "BLOG_MEDIA_LINK_INVALID"
