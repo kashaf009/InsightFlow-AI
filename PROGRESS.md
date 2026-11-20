@@ -45,7 +45,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B2 | Phase 1 — migration `0007`, models, repositories, contracts | [x] Committed |
 | B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [x] Completed — adapters 2.1–2.7 committed |
 | B4 | Phase 3 — LangGraph graph, workers, merge subgraph, fake tests | [x] Completed — 3.1–3.8 committed (graph assembly + full fake runs) |
-| B5 | Phase 4 — orchestration, API, SSE, PDF endpoints | [ ] Pending |
+| B5 | Phase 4 — orchestration, API, SSE, PDF endpoints | [~] In progress — 5.1–5.2 committed (errors + orchestration); API endpoints next |
 | B6 | Phase 5 — `/blog` workspace, API client, store, navigation | [ ] Pending |
 | B7 | Phase 6 — preview, PDF actions, revisions, states | [ ] Pending |
 | B8 | Phase 7 — hardening, docs, full verification | [ ] Pending |
@@ -139,6 +139,8 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 | B4.6 | Phase 3 §5.2: image pipeline — `image_decider` (LLM `ImagePlan` constrained by policy, hard cap, one inline per section, textual-section exclusion, deterministic fallback), `image_prompts` (structured refinement with safety negative-prompt injection and fallback), `image_generate` (bounded-concurrency provider calls, private `blog-media` storage with UUID ids, warning-on-failure for provider/storage errors), and `image_place` (idempotent `blog-media://ID` Markdown blocks at heading anchors, cover fallback note). | `test_blog_images_nodes.py` → 14 passed; combined blog suite (incl. new file) → 198 passed; full `ruff check app tests` + `ruff format --check app tests` clean (196 files) | [x] Committed |
 | B4.7 | Phase 3 §5.2: `finalize` — single-writer TOC (unique anchors, inserted before first H2) and References (only when sources exist), derived `FinalBlog` (word count, reading time, ready images, SEO/warnings), owner-scoped persistence of document/sources/images/cover via `BlogRuntime.session`, short-term summary + blog preference memory refresh, `done` trace event, and `finalize_not_persisted` degradation without hiding the article. | `test_blog_finalize.py` → 12 passed; combined blog suite (incl. new file) → 210 passed; full `ruff check app tests` + `ruff format --check app tests` clean (198 files) | [x] Committed |
 | B4.8 | Phase 3 §5.1/§5.4: `graph.py` compiles the full 15-node LangGraph — conditional router (research/direct), `Send` fan-out, bounded quality-repair loop using `Overwrite` to replace stale drafts so `reduce` sees regenerated sections; `blog_fixtures.py` fakes plus full fake-run acceptance tests for direct/research routes, 3-source persistence, deterministic ordering, worker retry/placeholder, single repair cycle, image-failure degradation, Tavily cache hits, one document with sources + cover, and a thought from every node. | `test_blog_graph.py` → 9 passed; combined blog suite → 219 passed (210 baseline + 9); full backend `pytest -q` → 717 passed; full `ruff check app tests` + `ruff format --check app tests` clean (201 files) | [x] Committed |
+| B5.1 | Phase 4 §6.2: blog API error classes (`BlogDisabled`, `BlogNotFound`, `BlogDocumentNotReady`, `BlogResearch`, `BlogImage`, `BlogPDF`, `BlogMediaLinkInvalid`) mapped onto the shared `AppError` envelope. | `test_blog_errors.py` → 8 passed (stable codes/status + standard JSON envelope); ruff clean | [x] Committed (`654f8f8`) |
+| B5.2 | Phase 4 §6.1: `blog/orchestration.py` — lease claim/release, real-adapter runtime wiring, `stream_mode="updates"` node progress (router 5 → workers 30–65 → finalize 100), per-node `AgentTask` checkpoints + task SSE snapshots, persisted `blog.*` thoughts, `client_request_id` dedupe helper, stable-code failure envelopes with safe details, and stale-task recovery. | `test_blog_orchestration.py` → 11 passed (incl. real graph driven end-to-end with fake adapters); combined blog suite → 238 passed (219 + 8 + 11); focused ruff clean | [x] Committed |
 | P1 (Scenario 7) | Cross-conversation long-term memory retrieval verified; added tests. | `test_memory_service.py` + `test_memory_embeddings.py` → 22 passed | [x] Committed (`30637b2`) |
 | P2 (follow-up memory) | Follow-up path retrieves relevant long-term memory into task state/message (deterministic). | `test_chat_api.py`/memory suites green (per session) | [x] Committed (`cfc1a77`) |
 | P3 (chat UX/state) | Uploads shown in chat; refresh restore via localStorage + server state. | Frontend gates green (40 passed at time) | [x] Committed (`dd05bb5`) |
@@ -157,7 +159,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 ---
 
 ## Next pending actions (priority order)
-1. **Phase 4 (B5)**: orchestration, API, SSE, and PDF endpoints.
+1. **Phase 4 (B5)**: API sessions/send/state (5.3), SSE + document/preview/PDF/media (5.4), revise/regenerate + recovery wiring (5.5).
 2. **Live verification**: authenticated browser pass for dashboard/report generation, PDF/Excel download, regenerate, and Scenario 1/3/4/5 flows in a running backend/CORS/auth environment.
 3. **Acceptance automation**: add focused API tests for file persistence restore, HITL restore, dashboard/report persistence/reopen where not already explicit.
 4. **Env-dependent verification**: live Postgres+pgvector; multi-worker SSE; authenticated browser checks.

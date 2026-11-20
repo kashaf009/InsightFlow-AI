@@ -1,0 +1,428 @@
+"""Durable execution wrapper around the compiled blog LangGraph.
+
+The graph itself stays free of transport and database-scheduling concerns. This
+module claims a task lease, wires the real adapters into a :class:`BlogRuntime`,
+streams node updates into progress checkpoints and SSE events, and marks the
+task complete or failed. It mirrors the analysis orchestrator's pattern without
+importing its internals.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..core.errors import AppError
+from ..db.models import AgentTask, Conversation
+from ..db.repositories.agent_tasks import AgentTaskRepository
+from ..db.repositories.agent_thoughts import AgentThoughtRepository
+from ..db.repositories.blog import BlogDocumentRepository
+from ..db.repositories.conversations import ConversationRepository
+from ..db.repositories.messages import MessageRepository
+from ..db.session import get_engine
+from ..services.events import event_bus
+from ..services.storage import get_storage_for_bucket
+from .cache import get_blog_cache
+from .graph import build_blog_graph
+from .llm import build_chat_model
+from .nodes import BlogRuntime, Thought, TraceSink
+from .tools.images import build_image_provider
+from .tools.tavily import build_tavily_client
+
+logger = logging.getLogger(__name__)
+
+BLOG_TASK_TYPES = ("blog_generate", "blog_revise")
+
+# Progress is monotonic; worker updates are spread across 30-65 as sections land.
+NODE_PROGRESS: dict[str, int] = {
+    "router": 5,
+    "research": 15,
+    "orchestrator": 25,
+    "dispatch": 28,
+    "reduce": 72,
+    "merge": 78,
+    "quality": 82,
+    "repair_dispatch": 84,
+    "seo": 86,
+    "image_decider": 90,
+    "image_prompts": 92,
+    "image_generate": 94,
+    "image_place": 96,
+    "finalize": 100,
+}
+WORKER_PROGRESS_START = 30
+WORKER_PROGRESS_END = 65
+NODE_LABELS: dict[str, str] = {
+    "router": "Choosing a research strategy",
+    "research": "Gathering credible sources",
+    "orchestrator": "Planning the article outline",
+    "dispatch": "Starting section writers",
+    "write_section": "Writing sections",
+    "reduce": "Collecting the draft",
+    "merge": "Joining the sections",
+    "quality": "Reviewing quality",
+    "repair_dispatch": "Improving weak sections",
+    "seo": "Preparing metadata",
+    "image_decider": "Deciding on images",
+    "image_prompts": "Designing image prompts",
+    "image_generate": "Generating images",
+    "image_place": "Placing images",
+    "finalize": "Publishing the article",
+}
+
+GENERATION_FAILED_MESSAGE = "I couldn't generate this article. Please try again."
+
+
+def start_blog_task(task_id: UUID | str, settings: Any, *, engine: Any = None) -> None:
+    """Schedule a blog task on the running event loop without blocking it."""
+
+    asyncio.create_task(asyncio.to_thread(run_blog_task, task_id, settings, engine=engine))
+
+
+def recover_stale_blog_tasks(settings: Any) -> int:
+    """Restart expired blog tasks, mirroring the analysis recovery path."""
+
+    database_url = getattr(settings, "resolved_database_url", None)
+    if not database_url:
+        return 0
+    try:
+        with Session(get_engine(database_url)) as session:
+            task_ids = [
+                task.id
+                for task in AgentTaskRepository.list_recoverable(session)
+                if task.task_type in BLOG_TASK_TYPES
+            ]
+    except Exception:
+        logger.warning("stale blog task recovery skipped", exc_info=False)
+        return 0
+    for task_id in task_ids:
+        start_blog_task(task_id, settings)
+    return len(task_ids)
+
+
+class _PersistingTraceSink(TraceSink):
+    """Persist each node thought and broadcast it to connected browsers."""
+
+    def __init__(self, session: Session, task: AgentTask, conversation_id: UUID) -> None:
+        self.session = session
+        self.task_id = task.id
+        self.conversation_id = conversation_id
+
+    def emit(self, thought: Thought) -> None:
+        try:
+            metadata = {"node": thought.node, "status": thought.status, **thought.metadata}
+            row = AgentThoughtRepository.create(
+                self.session,
+                self.task_id,
+                self.conversation_id,
+                f"blog.{thought.node}",
+                thought.message,
+                metadata,
+            )
+            event_bus.publish(
+                self.conversation_id,
+                {
+                    "type": "thought",
+                    "id": str(row.id),
+                    "task_id": str(self.task_id),
+                    "thought_type": row.thought_type,
+                    "content": row.content,
+                    "metadata": metadata,
+                    "created_at": row.created_at.isoformat(),
+                },
+            )
+        except Exception:
+            # Tracing must never interrupt generation.
+            logger.warning("blog thought persistence failed", exc_info=False)
+
+
+def _build_runtime(
+    settings: Any, session: Session, task: AgentTask, conversation: Conversation
+) -> BlogRuntime:
+    """Wire the real adapters into one run's runtime."""
+
+    del conversation  # the trace sink only needs ids carried by the task
+    cache = get_blog_cache(settings)
+    storage = get_storage_for_bucket(settings, settings.blog_media_bucket)
+    return BlogRuntime(
+        settings=settings,
+        model=build_chat_model(settings),
+        trace=_PersistingTraceSink(session, task, task.conversation_id),
+        tavily=build_tavily_client(settings, cache=cache),
+        image_provider=build_image_provider(settings),
+        cache=cache,
+        storage=storage,
+        session=session,
+    )
+
+
+def _initial_state(task: AgentTask, state_json: dict[str, Any]) -> dict[str, Any]:
+    """Turn a task's durable JSON payload into the graph's initial state."""
+
+    return {
+        "task_id": str(task.id),
+        "conversation_id": str(task.conversation_id),
+        "project_id": str(task.project_id),
+        "owner_id": str(task.owner_id),
+        "document_id": state_json.get("document_id"),
+        "version": int(state_json.get("version") or 1),
+        "brief": state_json.get("brief"),
+        "user_message": state_json.get("message") or "",
+        "short_term": state_json.get("short_term") or {},
+        "relevant_memories": state_json.get("relevant_memories") or [],
+        "force_refresh": bool(state_json.get("force_refresh", False)),
+    }
+
+
+def _progress_for(node: str, completed: list[str], state: dict[str, Any]) -> int:
+    if node == "write_section":
+        plan = state.get("plan") or {}
+        sections = plan.get("sections") or [] if isinstance(plan, dict) else []
+        total = max(1, len(sections))
+        done = min(total, sum(1 for step in completed if step == node) + 1)
+        span = WORKER_PROGRESS_END - WORKER_PROGRESS_START
+        return WORKER_PROGRESS_START + round(span * done / total)
+    return NODE_PROGRESS.get(node, 50)
+
+
+def _task_payload(task: AgentTask) -> dict[str, Any]:
+    """Return the same compact task shape the chat SSE clients already consume."""
+
+    return {
+        "id": str(task.id),
+        "status": task.status,
+        "progress_percent": task.progress_percent,
+        "current_step": task.current_step,
+        "completed_steps": list(task.completed_steps or []),
+        "step_index": task.step_index,
+        "error": task.error_json,
+    }
+
+
+def _publish_task(task: AgentTask) -> None:
+    event_bus.publish(task.conversation_id, {"type": "task", "task": _task_payload(task)})
+
+
+def _checkpoint(
+    session: Session,
+    task: AgentTask,
+    *,
+    node: str,
+    completed: list[str],
+    state: dict[str, Any],
+    state_json: dict[str, Any],
+) -> None:
+    AgentTaskRepository.checkpoint(
+        session,
+        task,
+        step_index=len(completed),
+        completed_steps=completed,
+        progress_percent=_progress_for(node, completed, state),
+        current_step=NODE_LABELS.get(node, node),
+        state_json=state_json,
+    )
+    _publish_task(task)
+
+
+def _fail_task(
+    session: Session,
+    task: AgentTask,
+    state_json: dict[str, Any],
+    *,
+    code: str,
+    message: str,
+    next_step: str,
+    detail: str | None = None,
+) -> None:
+    error: dict[str, Any] = {"code": code, "message": message, "next_step": next_step}
+    if detail:
+        error["detail"] = detail[:300]
+    AgentTaskRepository.fail(session, task, error, state_json=state_json)
+
+    document_id = state_json.get("document_id")
+    if document_id:
+        document = BlogDocumentRepository.get_for_owner(
+            session, UUID(str(document_id)), task.owner_id
+        )
+        if document is not None:
+            BlogDocumentRepository.update_status(session, document, "failed")
+
+    MessageRepository.create(
+        session,
+        task.conversation_id,
+        "assistant",
+        message,
+        "text",
+        {"error": error, "surface": "blog"},
+    )
+    _publish_task(task)
+    event_bus.publish(
+        task.conversation_id, {"type": "error", "error": error, "task_id": str(task.id)}
+    )
+    event_bus.publish(
+        task.conversation_id, {"type": "done", "task_id": str(task.id), "status": "failed"}
+    )
+
+
+def run_blog_task(
+    task_id: UUID | str,
+    settings: Any,
+    *,
+    engine: Any = None,
+    graph_factory: Any = None,
+    runtime_factory: Any = None,
+) -> None:
+    """Run one claimed blog task to completion, then release its lease.
+
+    ``graph_factory`` and ``runtime_factory`` are injection points for tests;
+    production uses the compiled LangGraph and real adapters by default.
+    """
+
+    active_engine = engine or get_engine(settings.resolved_database_url or "")
+    build_graph = graph_factory or build_blog_graph
+    build_runtime = runtime_factory or _build_runtime
+
+    with Session(active_engine) as session:
+        task = session.get(AgentTask, UUID(str(task_id)))
+        if task is None or task.task_type not in BLOG_TASK_TYPES:
+            return
+        if task.status in {"completed", "failed", "cancelled"}:
+            return
+        if not AgentTaskRepository.claim(session, task.id):
+            return
+
+        session.expire_all()
+        task = session.get(AgentTask, task.id)
+        assert task is not None
+        conversation = ConversationRepository.get_for_owner(
+            session, task.conversation_id, task.owner_id, surface="blog"
+        )
+        if conversation is None:
+            _fail_task(
+                session,
+                task,
+                dict(task.state_json or {}),
+                code="BLOG_NOT_FOUND",
+                message="This blog session is no longer available.",
+                next_step="Create a new blog session and try again.",
+            )
+            return
+
+        state_json = dict(task.state_json or {})
+        completed: list[str] = []
+        state = _initial_state(task, state_json)
+        try:
+            runtime = build_runtime(settings, session, task, conversation)
+            graph = build_graph(runtime)
+            for update in graph.stream(state, stream_mode="updates"):
+                for node, patch in update.items():
+                    if isinstance(patch, dict):
+                        state.update(patch)
+                    completed.append(node)
+                    persistent = dict(state_json)
+                    persistent["graph_state"] = _snapshot(state)
+                    _checkpoint(
+                        session,
+                        task,
+                        node=node,
+                        completed=completed,
+                        state=state,
+                        state_json=persistent,
+                    )
+
+            final = state.get("final")
+            result_json = {
+                "document_id": state_json.get("document_id"),
+                "warnings": list(state.get("warnings") or []),
+            }
+            if isinstance(final, dict):
+                result_json.update(
+                    {
+                        "title": final.get("title"),
+                        "slug": final.get("slug"),
+                        "mode": final.get("mode"),
+                        "word_count": final.get("word_count"),
+                    }
+                )
+            persistent = dict(state_json)
+            persistent["graph_state"] = _snapshot(state)
+            AgentTaskRepository.complete(session, task, result_json, state_json=persistent)
+            _publish_task(task)
+            event_bus.publish(
+                task.conversation_id,
+                {"type": "done", "task_id": str(task.id), "status": "completed"},
+            )
+        except AppError as exc:
+            _fail_task(
+                session,
+                task,
+                state_json,
+                code=exc.code,
+                message=exc.message,
+                next_step=exc.next_step,
+            )
+        except Exception as exc:  # a failed run must still release its lease
+            # Only the exception type is user-facing; raw provider text can carry
+            # URLs or identifiers that must never reach an error envelope.
+            logger.warning("blog task failed type=%s", type(exc).__name__)
+            _fail_task(
+                session,
+                task,
+                state_json,
+                code="BLOG_GENERATION_FAILED",
+                message=GENERATION_FAILED_MESSAGE,
+                next_step="Retry the request. If it continues, provide the request ID to support.",
+                detail=type(exc).__name__,
+            )
+
+
+def _snapshot(state: dict[str, Any]) -> dict[str, Any]:
+    """Keep the durable checkpoint small and JSON-safe."""
+
+    keys = (
+        "mode",
+        "route_reason",
+        "plan",
+        "merged",
+        "quality",
+        "seo",
+        "image_plan",
+        "final",
+        "repair_count",
+        "warnings",
+        "progress",
+    )
+    return {key: state[key] for key in keys if key in state}
+
+
+def find_client_request_task(
+    session: Session, conversation_id: UUID, client_request_id: str
+) -> AgentTask | None:
+    """Return the newest task in a conversation with the same client request id."""
+
+    statement = (
+        select(AgentTask)
+        .where(AgentTask.conversation_id == conversation_id)
+        .order_by(AgentTask.created_at.desc())
+        .limit(25)
+    )
+    for task in session.scalars(statement):
+        state_json = task.state_json if isinstance(task.state_json, dict) else {}
+        if state_json.get("client_request_id") == client_request_id:
+            return task
+    return None
+
+
+__all__ = [
+    "BLOG_TASK_TYPES",
+    "NODE_PROGRESS",
+    "find_client_request_task",
+    "recover_stale_blog_tasks",
+    "run_blog_task",
+    "start_blog_task",
+]

@@ -647,6 +647,90 @@ class AgentApplyForbiddenError(AppError):
         )
 
 
+class BlogDisabledError(AppError):
+    """The blog workspace is not enabled on this server."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            403,
+            "BLOG_DISABLED",
+            "The blog workspace is not available on this server.",
+            "Contact an administrator to enable the blog workspace.",
+        )
+
+
+class BlogNotFoundError(AppError):
+    """A blog session, document, or image is absent or belongs to another user."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "BLOG_NOT_FOUND",
+            "Blog content not found.",
+            "Check the blog ID and try again.",
+        )
+
+
+class BlogDocumentNotReadyError(AppError):
+    """A document exists but generation has not finished yet."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "BLOG_DOCUMENT_NOT_READY",
+            "This article is still being generated.",
+            "Wait for generation to finish, then retry the request.",
+        )
+
+
+class BlogResearchError(AppError):
+    """Research could not be retrieved and the brief requires it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            502,
+            "BLOG_RESEARCH_FAILED",
+            "Research sources could not be retrieved.",
+            "Retry the request, or write the article without research.",
+        )
+
+
+class BlogImageError(AppError):
+    """A requested article image could not be generated or delivered."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            502,
+            "BLOG_IMAGE_FAILED",
+            "An article image could not be generated.",
+            "Retry the request. The article is still available without generated images.",
+        )
+
+
+class BlogPDFError(AppError):
+    """The PDF for an article could not be prepared."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "BLOG_PDF_FAILED",
+            "The PDF could not be prepared.",
+            "Retry the request. If it continues, provide the request ID to support.",
+        )
+
+
+class BlogMediaLinkInvalidError(AppError):
+    """A private image capability token is expired, tampered with, or unowned."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            403,
+            "BLOG_MEDIA_LINK_INVALID",
+            "This image link is invalid or has expired.",
+            "Open the article again to get a fresh image link.",
+        )
+
+
 def request_id_for(request: Request) -> str:
     """Return the middleware-assigned request ID or create a safe fallback."""
 
