@@ -75,7 +75,9 @@ describe("blog workspace model", () => {
   it("resolves fixed and custom word counts within bounds", () => {
     expect(resolveTargetWordCount("1200", "")).toBe(1200);
     expect(resolveTargetWordCount("custom", "1500")).toBe(1500);
+    expect(resolveTargetWordCount("custom", "5000")).toBe(5000);
     expect(resolveTargetWordCount("custom", "100")).toBeNull();
+    expect(resolveTargetWordCount("custom", "5001")).toBeNull();
     expect(resolveTargetWordCount("custom", "9000")).toBeNull();
     expect(resolveTargetWordCount("custom", "abc")).toBeNull();
   });

@@ -178,7 +178,7 @@ export function BlogComposer({
           </label>
           {length === "custom" ? (
             <label className="ws-blog-field text-[11px] font-semibold uppercase tracking-[0.08em] text-blog-mist/80">
-              <span>Custom words (300–8000)</span>
+              <span>Custom words (300–5000)</span>
               <input
                 className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
                 disabled={locked}
