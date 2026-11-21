@@ -40,16 +40,6 @@ export default function BlogPage() {
     [router],
   );
 
-  // Keep these identities stable. AuthProvider replaces `session` (and therefore
-  // `signOut`) on every token-refresh event; if that flowed into
-  // `handleSessionExpired`, the workspace would reinitialize on each refresh.
-  const signOutRef = useRef(signOut);
-  const redirectRef = useRef(redirectToLogin);
-  useEffect(() => {
-    signOutRef.current = signOut;
-    redirectRef.current = redirectToLogin;
-  }, [redirectToLogin, signOut]);
-
   useEffect(() => {
     if (status === "signed-out") redirectToLogin();
   }, [redirectToLogin, status]);
@@ -76,20 +66,12 @@ export default function BlogPage() {
   const getRecovery = useCallback(() => {
     if (!recovery.current) {
       recovery.current = createBlogAuthRecovery({
-        // Read the token Supabase currently holds. An explicit refresh is only
-        // attempted by createBlogAuthRecovery if this returns the rejected one.
+        // getSession() refreshes an expired token itself, using Supabase's
+        // single-flight refresh. Forcing another refresh here would race the
+        // auto-refresh and can invalidate the rotating refresh token.
         getSession: async () => {
           if (!supabase) return { accessToken: null };
           const { data } = await supabase.auth.getSession();
-          return { accessToken: data.session?.access_token ?? null };
-        },
-        // `getSession()` exposes the cached token but does not refresh on
-        // demand. When the server rejects that exact token, force one refresh
-        // through the single shared client; calling this here keeps refresh
-        // serialized with Supabase's own auto-refresh and its rotating token.
-        refreshSession: async () => {
-          if (!supabase) return { accessToken: null };
-          const { data } = await supabase.auth.refreshSession();
           return { accessToken: data.session?.access_token ?? null };
         },
         onRecovered: (freshToken) => {
@@ -104,9 +86,8 @@ export default function BlogPage() {
 
   /**
    * A 401 from a blog endpoint is usually a stale access token. Recovery adopts
-   * a token Supabase already refreshed, or forces one refresh if Supabase still
-   * holds the rejected token. It never signs the user out while a live session
-   * exists; only a genuinely empty session returns to login.
+   * the token Supabase already refreshed and never signs the user out while a
+   * live session exists; only a genuinely empty session returns to login.
    */
   const handleSessionExpired = useCallback(
     async (failedToken: string): Promise<BlogAuthRecoveryResult> => {
@@ -114,12 +95,12 @@ export default function BlogPage() {
       if (result === "failed") {
         // Supabase holds no session. Clear any residual auth state so the
         // login page does not bounce straight back to /blog.
-        await signOutRef.current();
-        redirectRef.current("session_expired");
+        await signOut();
+        redirectToLogin("session_expired");
       }
       return result;
     },
-    [getRecovery],
+    [getRecovery, redirectToLogin, signOut],
   );
 
   const handleSignOut = useCallback(() => {
