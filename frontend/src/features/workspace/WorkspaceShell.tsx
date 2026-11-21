@@ -6,24 +6,14 @@ import React, { useRef, useState } from "react";
 
 import { WorkspaceOcean } from "./WorkspaceOcean";
 import { useWorkspaceMotion } from "./useWorkspaceMotion";
+import {
+  isWorkspaceNavActive,
+  workspaceNavItemClass,
+  workspaceNavigation,
+  type WorkspaceSection,
+} from "./workspace-nav";
 
-export type WorkspaceSection = "chat" | "dashboards" | "reports";
-
-const navigation: Array<{
-  label: string;
-  icon: string;
-  section: WorkspaceSection;
-  href: string;
-}> = [
-  { label: "Chat", icon: "forum", section: "chat", href: "/chat" },
-  {
-    label: "Dashboards",
-    icon: "dashboard",
-    section: "dashboards",
-    href: "/dashboards",
-  },
-  { label: "Reports", icon: "description", section: "reports", href: "/reports" },
-];
+export type { WorkspaceSection } from "./workspace-nav";
 
 export function WorkspaceShell({
   activeSection,
@@ -170,13 +160,9 @@ function WorkspaceNavigation({
       <p className="mb-3 hidden px-2 text-[13px] font-medium uppercase tracking-[0.12em] text-[#7f9ab9] lg:block">
         Workspace
       </p>
-      {navigation.map((item) => {
-        const isActive = item.section === activeSection;
-        const className = `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] transition-colors focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 lg:px-2.5 ${
-          isActive
-            ? "bg-[#0f3a63]/70 font-semibold text-[#7dd3fc] shadow-[inset_2px_0_0_#38bdf8]"
-            : "text-[#b6c9e2] hover:bg-[#12305c] hover:text-[#eef7ff]"
-        } ${mobile ? "justify-start" : "justify-center lg:justify-start"}`;
+      {workspaceNavigation.map((item) => {
+        const isActive = isWorkspaceNavActive(item, activeSection);
+        const className = workspaceNavItemClass(isActive, mobile);
 
         return (
           <Link

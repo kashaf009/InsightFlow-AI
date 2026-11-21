@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 
-type EmblemVariant = "chat" | "dashboard" | "report";
+type EmblemVariant = "chat" | "dashboard" | "report" | "blog";
 type Cleanup = () => void;
 
 const glowTextureCache = new WeakMap<
@@ -13,9 +13,10 @@ const glowTextureCache = new WeakMap<
 /**
  * A small, bounded 3D emblem for workspace headers and empty states.
  *
- * Three variants share one navy/blue material language: a conversational data
- * core, a dashboard column stack, and a report page stack. Each instance owns
- * one canvas, pauses off-screen, and disposes every geometry/material/texture.
+ * Four variants share one navy/blue material language: a conversational data
+ * core, a dashboard column stack, a report page stack, and an article page with
+ * an orbiting idea spark. Each instance owns one canvas, pauses off-screen, and
+ * disposes every geometry/material/texture.
  */
 export function WorkspaceEmblem3D({
   variant,
@@ -243,6 +244,50 @@ function createEmblem(
     }
 
     spin = { baseY: 0.15, speedY: 0.2, speedX: 0.05 };
+  }
+
+  if (variant === "blog") {
+    const pageGeometry = new THREE.BoxGeometry(0.92, 0.68, 0.045);
+    const pageMaterial = new THREE.MeshStandardMaterial({
+      color: 0x14335f,
+      metalness: 0.34,
+      roughness: 0.36,
+      emissive: 0x1d4e7e,
+      emissiveIntensity: 0.5,
+    });
+    const page = new THREE.Mesh(pageGeometry, pageMaterial);
+    page.rotation.x = -0.12;
+    page.add(new THREE.LineSegments(new THREE.EdgesGeometry(pageGeometry), edgeMaterial));
+    group.add(page);
+
+    const lineMaterial = new THREE.MeshBasicMaterial({
+      color: 0x9fdcff,
+      transparent: true,
+      opacity: 0.8,
+    });
+    [0.62, 0.5, 0.66, 0.44].forEach((width, index) => {
+      const line = new THREE.Mesh(
+        new THREE.BoxGeometry(width, 0.025, 0.01),
+        lineMaterial,
+      );
+      line.position.set(-0.08 + (0.66 - width) / 2, 0.18 - index * 0.12, 0.035);
+      page.add(line);
+    });
+    const title = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.05, 0.01), nodeMaterial);
+    title.position.set(-0.02, 0.33, 0.035);
+    page.add(title);
+
+    const frame = new THREE.Object3D();
+    frame.rotation.x = 0.4;
+    const spinner = new THREE.Object3D();
+    const idea = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), nodeMaterial);
+    idea.position.x = 1.0;
+    spinner.add(idea);
+    frame.add(spinner);
+    group.add(frame);
+    orbitRigs.push({ spinner, speed: 0.7 });
+
+    spin = { baseY: 0.2, speedY: 0.24, speedX: 0.06 };
   }
 
   const clock = new THREE.Clock();

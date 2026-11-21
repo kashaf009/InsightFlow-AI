@@ -62,7 +62,7 @@ Read it at the start of every session and follow the loop exactly.
 | B3 | Phase 2 adapters | Committed: 2.1–2.7 |
 | B4 | LangGraph graph | Completed: 3.1–3.8 committed (graph assembly + full fake runs) |
 | B5 | Orchestration, API, SSE, PDF endpoints, revisions | Completed: 5.1–5.5 committed |
-| B6 | `/blog` workspace UI | In progress: 6.1–6.2 committed (API client + SSE parser; store + state model); nav, workspace next |
+| B6 | `/blog` workspace UI | In progress: 6.1–6.3 committed (API client + SSE parser; store + state model; route + nav shell); chat-first workspace next |
 | B7 | Preview, PDF actions, revisions | Pending |
 | B8 | Hardening and full verification | Pending |
 
