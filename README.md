@@ -415,10 +415,53 @@ owner-scoped CSV/HTML export creation, private export objects, and short-lived
 signed downloads without adding a database migration or changing an existing
 API contract.
 
+## Blog Generation
+
+The Blog Generation agent is a separate workspace at `/blog` with its own shell,
+sessions, versioned documents, sources, images, and PDF output. It does not add
+tabs to the data-analysis workspace. A brief is routed to either research or
+direct drafting; the LangGraph pipeline plans sections, writes them in parallel,
+merges and quality-checks the draft, adds SEO metadata and optional images, then
+finalizes a versioned article. The preview renders sanitized Markdown, and older
+versions stay readable through the version picker.
+
+### Configuration
+
+Copy `backend/.env.example` to `backend/.env` and set the blog block. The required
+values for generation are:
+
+| Variable | Purpose |
+| --- | --- |
+| `BLOG_ENABLED` | Feature switch; `false` returns a safe `BLOG_DISABLED` error |
+| `EURI_API_KEY`, `EURI_BASE_URL` | Euri credentials shared with the analysis agent |
+| `TEXT_MODEL`, `IMAGE_MODEL` | `ChatOpenAI` text model and SDK image model |
+| `TAVILY_API_KEY` | Research adapter (optional for direct drafting) |
+| `BLOG_MEDIA_BUCKET`, `BLOG_MEDIA_SIGNING_SECRET` | Private image/PDF storage and signed links |
+| `BLOG_CACHE_DIR`, `BLOG_CACHE_TTL_HOURS` | File-backed cache root and TTL |
+| `BLOG_MAX_*`, `BLOG_RATE_LIMIT`, `BLOG_PDF_RATE_LIMIT` | Budgets and request limits |
+
+No new browser variables are needed; the frontend reuses
+`NEXT_PUBLIC_API_BASE_URL` and the Supabase auth variables from
+`frontend/.env.example`.
+
+### Run and verify
+
+Apply `supabase/migrations/0007_blog_agent.sql`, create the private
+`blog-media` bucket, then start the backend with `make run` and the frontend with
+`make run-frontend`. Sign in and open `/blog`, or follow the Blog card on the
+landing page. For a backend without a `--reload` watcher during visual QA, the
+SSE stream remains stable across session switches.
+
+```bash
+python -m pytest tests -q -k blog
+npm test --prefix frontend -- --run
+```
+
 ## Data retention and deletion
 
 MVP data remains stored until the user deletes the project or dataset. Project
 deletion is owner-only and cascades dependent metadata through the database
 foreign keys; another user's project is returned as not found. Export links are
-short-lived, using the configured signed-URL TTL. Supabase platform backups may
-have their own retention period.
+short-lived, using the configured signed-URL TTL. Deleting a blog session removes
+its versioned documents and the private images and cached PDFs from the blog
+media bucket. Supabase platform backups may have their own retention period.
