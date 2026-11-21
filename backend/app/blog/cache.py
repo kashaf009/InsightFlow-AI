@@ -211,6 +211,34 @@ class BlogCache:
                 logger.debug("blog cache clear failed", exc_info=False)
         return removed
 
+    def prune(self) -> int:
+        """Drop expired or corrupted entries and enforce the entry cap.
+
+        Called once on startup so files left behind by an earlier run do not
+        accumulate until their keys happen to be read again.
+        """
+
+        removed = 0
+        for path in self._entry_paths():
+            try:
+                entry = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self._safe_unlink(path)
+                removed += 1
+                continue
+            expires_at = entry.get("expires_at") if isinstance(entry, dict) else None
+            if (
+                not isinstance(entry, dict)
+                or "payload" not in entry
+                or not isinstance(expires_at, (int, float))
+                or expires_at <= self._clock()
+            ):
+                self._safe_unlink(path)
+                removed += 1
+        remaining = len(self._entry_paths())
+        self._prune_if_needed()
+        return removed + max(0, remaining - len(self._entry_paths()))
+
     # -- internals ---------------------------------------------------------
 
     def _ttl_for(self, kind: str, ttl_seconds: int | None) -> int:

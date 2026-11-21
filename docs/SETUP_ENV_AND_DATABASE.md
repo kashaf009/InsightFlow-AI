@@ -415,3 +415,42 @@ Run these checks in order.
 - Turn email confirmation back on.
 - Enable database backups appropriate to your plan and document the restore steps.
 - Rotate keys if any were ever pasted into chat, logs or a commit.
+
+---
+
+## 9. Blog agent setup
+
+The blog workspace needs one more migration, one private bucket, and a few
+server-side keys. All values belong in `backend/.env`; the frontend needs no new
+variables.
+
+1. Apply migration `0007_blog_agent.sql`. It adds `blog_documents`,
+   `blog_sources`, `blog_images`, the `conversations.surface` discriminator, and
+   the list-query indexes (`owner`/`updated_at`, `project`/`updated_at`,
+   `conversation`/`version`, `task_id`, image and source foreign keys). Never
+   edit an already-applied migration; create a new one for later changes.
+2. Add a fourth **private** bucket, `blog-media`, alongside the three existing
+   buckets:
+
+   ```sql
+   insert into storage.buckets (id, name, public)
+   values ('blog-media', 'blog-media', false)
+   on conflict (id) do nothing;
+   ```
+
+   Generated images and cached PDFs are written there with the service-role
+   key. The browser only receives HMAC-signed capability links; set
+   `BLOG_MEDIA_SIGNING_SECRET`, or let it fall back to
+   `EXPORT_SIGNING_SECRET`. Do not add public policies.
+3. In `backend/.env`, set `BLOG_ENABLED=true`, `EURI_API_KEY` (plus
+   `EURI_BASE_URL` if you are not using the default), `TEXT_MODEL` and
+   `IMAGE_MODEL`. Add `TAVILY_API_KEY` for research-backed briefs. The full
+   budget, cache, and rate-limit block is documented in
+   `backend/.env.example`; the defaults are safe for local use.
+4. Restart the backend. Stale task recovery runs on startup, and expired or
+   corrupted blog cache files under `BLOG_CACHE_DIR` are pruned on startup.
+   Deleting a blog session removes its documents and its stored media.
+
+If `BLOG_ENABLED=false`, blog endpoints return a safe `BLOG_DISABLED` envelope
+instead of calling the LLM or storage. `BLOG_ENABLED=true` without the required
+keys is treated as not configured and produces the same safe error.

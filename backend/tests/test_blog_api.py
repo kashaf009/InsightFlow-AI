@@ -11,7 +11,7 @@ import pytest
 from app.api.endpoints import blog as blog_module
 from app.blog.media import _signature, signed_media_url
 from app.config.settings import Settings, get_settings
-from app.core.errors import StorageWriteError
+from app.core.errors import StorageConfigurationError, StorageWriteError
 from app.db.base import Base
 from app.db.models import (
     AgentTask,
@@ -406,6 +406,50 @@ def test_delete_session_removes_only_blog_conversation(
     assert deleted.status_code == 204
     assert state.status_code == 404
     assert chat_state.status_code == 200
+
+
+def test_delete_session_cleans_up_generated_media(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, storage = blog_media
+    session_id = _create_session(client)
+    document = _ready_document(session, UUID(session_id))
+    image = _add_sources_and_image(session, document, storage)
+    key = image.storage_path or ""
+    pdf_key = f"blog/{USER_A}/{document.id}/article.pdf"
+    BlogDocumentRepository.update_pdf(session, document, pdf_key, document.version)
+    storage.put(pdf_key, _tiny_png(), "application/pdf")
+    assert key in storage.objects
+    assert pdf_key in storage.objects
+
+    deleted = client.delete(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}",
+        headers=auth_header(),
+    )
+
+    assert deleted.status_code == 204
+    assert key not in storage.objects
+    assert pdf_key not in storage.objects
+
+
+def test_delete_session_succeeds_when_media_storage_is_unavailable(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _session, _started = blog_api
+
+    def unavailable(_settings: Settings, _bucket: str) -> None:
+        raise StorageConfigurationError()
+
+    monkeypatch.setattr(blog_module, "get_storage_for_bucket", unavailable)
+    session_id = _create_session(client)
+
+    deleted = client.delete(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}",
+        headers=auth_header(),
+    )
+
+    assert deleted.status_code == 204
 
 
 def test_stream_replays_thoughts_task_and_done(
