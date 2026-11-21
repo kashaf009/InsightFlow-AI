@@ -10,6 +10,7 @@ import {
   type BlogAuthRecoveryResult,
 } from "@/features/blog/blog-auth-recovery";
 import { BlogWorkspace } from "@/features/blog/BlogWorkspace";
+import { asBlogAccessToken } from "@/lib/api/blog";
 import { blogLoginRedirect } from "@/features/blog/blog-workspace-model";
 
 export default function BlogPage() {
@@ -123,7 +124,7 @@ export default function BlogPage() {
 
   return (
     <BlogWorkspace
-      accessToken={token}
+      accessToken={asBlogAccessToken(token)}
       onSessionExpired={handleSessionExpired}
       onSignOut={handleSignOut}
     />

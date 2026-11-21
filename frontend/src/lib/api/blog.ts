@@ -1,5 +1,18 @@
 import { ApiError, apiBaseUrl, apiRequest } from "./client";
 
+/**
+ * Every blog endpoint takes an access token and a project id side by side. Both
+ * are plain strings at runtime, which makes swapping them easy and invisible to
+ * the compiler. These brands turn that mistake into a type error instead of a
+ * 401 with a JWT in the URL path.
+ */
+export type BlogAccessToken = string & { readonly __blogArg: "accessToken" };
+export type BlogProjectId = string & { readonly __blogArg: "projectId" };
+
+export const asBlogAccessToken = (value: string): BlogAccessToken =>
+  value as BlogAccessToken;
+export const asBlogProjectId = (value: string): BlogProjectId => value as BlogProjectId;
+
 export type BlogTone =
   | "analytical"
   | "conversational"
@@ -209,8 +222,8 @@ export type BlogStreamHandlers = {
 const RECONNECT_DELAYS_MS = [500, 1500];
 
 export function createBlogSession(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   title?: string,
 ): Promise<BlogSession> {
   return apiRequest<BlogSession>(
@@ -221,8 +234,8 @@ export function createBlogSession(
 }
 
 export function listBlogSessions(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
 ): Promise<BlogSession[]> {
   return apiRequest<BlogSession[]>(
     `/projects/${encodeURIComponent(projectId)}/blog/sessions`,
@@ -231,8 +244,8 @@ export function listBlogSessions(
 }
 
 export function deleteBlogSession(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   sessionId: string,
 ): Promise<void> {
   return apiRequest<void>(
@@ -243,8 +256,8 @@ export function deleteBlogSession(
 }
 
 export function sendBlogBrief(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   sessionId: string,
   message: string,
   brief: BlogBriefInput | null = null,
@@ -263,8 +276,8 @@ export function sendBlogBrief(
 }
 
 export function getBlogState(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   sessionId: string,
 ): Promise<BlogState> {
   return apiRequest<BlogState>(
@@ -276,8 +289,8 @@ export function getBlogState(
 }
 
 export function getBlogDocument(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   documentId: string,
 ): Promise<BlogDocument> {
   return apiRequest<BlogDocument>(
@@ -287,8 +300,8 @@ export function getBlogDocument(
 }
 
 export function getBlogPreview(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   documentId: string,
 ): Promise<BlogPreview> {
   return apiRequest<BlogPreview>(
@@ -300,8 +313,8 @@ export function getBlogPreview(
 }
 
 export function reviseBlog(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   documentId: string,
   instruction: string,
   brief?: BlogBriefInput,
@@ -318,8 +331,8 @@ export function reviseBlog(
 }
 
 export function regenerateBlog(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   documentId: string,
   forceRefresh = true,
 ): Promise<BlogMessageAccepted> {
@@ -333,8 +346,8 @@ export function regenerateBlog(
 }
 
 export async function downloadBlogPdf(
-  accessToken: string,
-  projectId: string,
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
   documentId: string,
   title: string,
 ): Promise<void> {
@@ -408,8 +421,8 @@ export function streamBlogEvents({
   onConnectionError,
   maxReconnects = RECONNECT_DELAYS_MS.length,
 }: BlogStreamHandlers & {
-  accessToken: string;
-  projectId: string;
+  accessToken: BlogAccessToken;
+  projectId: BlogProjectId;
   sessionId: string;
 }): () => void {
   const controller = new AbortController();
