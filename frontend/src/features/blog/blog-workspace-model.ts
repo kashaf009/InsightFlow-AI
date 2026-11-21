@@ -140,6 +140,11 @@ export function shouldRefreshExpiredToken(
   return Boolean(accessToken && !attemptedTokens.has(accessToken));
 }
 
+export function blogLoginRedirect(reason?: string): string {
+  const suffix = reason ? `&reason=${encodeURIComponent(reason)}` : "";
+  return `/login?next=${encodeURIComponent("/blog")}${suffix}`;
+}
+
 export type BlogViewState = "loading" | "error" | "generating" | "ready" | "empty";
 
 export function deriveBlogViewState({
