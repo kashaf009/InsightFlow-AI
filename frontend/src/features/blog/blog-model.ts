@@ -107,14 +107,52 @@ export type BlogSectionItem = {
   wordCount: number;
 };
 
-type PlanLike =
+export type BlogPlanLike =
   | { sections?: Array<{ id?: string; heading?: string }> }
   | null
   | undefined;
 
+/**
+ * The backend puts the section heading in the thought message rather than its
+ * metadata: "Writing section: X", "Drafted section: X (N words)", or
+ * "Section failed: X". Recover it there so the live checklist shows real
+ * headings before the document plan is available.
+ */
+export function headingFromSectionThought(thought: BlogThought): string {
+  const match =
+    /^(?:Writing section|Drafted section|Section failed):\s*(.*?)(?:\s*\(\d+\s+words\))?\s*$/.exec(
+      thought.content.trim(),
+    );
+  return match?.[1]?.trim() ?? "";
+}
+
+/** Build a plan-like section list from live worker thoughts before finalize. */
+export function planSectionsFromThoughts(
+  thoughts: BlogThought[],
+): NonNullable<BlogPlanLike> {
+  const sections: Array<{ id: string; heading: string }> = [];
+  const seen = new Set<string>();
+  for (const thought of dedupeBlogThoughts(thoughts)) {
+    if (thoughtNode(thought) !== "write_section") continue;
+    const id =
+      typeof thought.metadata_json.section_id === "string"
+        ? thought.metadata_json.section_id
+        : "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const metadataHeading =
+      typeof thought.metadata_json.heading === "string"
+        ? thought.metadata_json.heading.trim()
+        : "";
+    const heading = metadataHeading || headingFromSectionThought(thought) || id;
+    sections.push({ id, heading });
+  }
+  return { sections };
+}
+
 /** Derive the live section checklist from the plan and worker trace metadata. */
 export function buildSectionChecklist(
-  plan: PlanLike,
+  plan: BlogPlanLike,
   thoughts: BlogThought[],
 ): BlogSectionItem[] {
   const sections = plan?.sections;

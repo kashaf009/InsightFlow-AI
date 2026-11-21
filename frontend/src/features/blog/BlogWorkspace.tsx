@@ -1,13 +1,18 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "@/lib/api/client";
 import {
   createBlogSession,
   deleteBlogSession,
+  downloadBlogPdf,
+  getBlogDocument,
+  getBlogPreview,
   getBlogState,
   listBlogSessions,
+  regenerateBlog,
+  reviseBlog,
   sendBlogBrief,
   streamBlogEvents,
   type BlogBriefInput,
@@ -22,6 +27,7 @@ import {
   setActiveDocument,
   setDocuments,
   setMessages,
+  setPreview,
   setSession,
   setSessions,
   setStreaming,
@@ -31,18 +37,26 @@ import {
 } from "@/store/slices/blogSlice";
 import { ErrorState, SkeletonBlock } from "@/features/workspace/States";
 
+import { BlogActions, type BlogActionBusy } from "./BlogActions";
+import { BlogActivity } from "./BlogActivity";
 import { BlogComposer } from "./BlogComposer";
 import { BlogShell } from "./BlogShell";
 import { BlogEmptyState } from "./BlogEmptyState";
 import { BlogHeader } from "./BlogHeader";
+import { BlogPreview } from "./BlogPreview";
+import { BlogSectionChecklist } from "./BlogSectionChecklist";
 import { BlogSidebar } from "./BlogSidebar";
 import { BlogThread } from "./BlogThread";
 import type { BlogAuthRecoveryResult } from "./blog-auth-recovery";
+import { cacheBlogPreview, readBlogPreview } from "./blog-cache";
 import {
   activeBlogDocument,
   blogTaskStatusLabel,
+  buildSectionChecklist,
   mapBlogState,
+  planSectionsFromThoughts,
   thoughtFromStreamEvent,
+  type BlogPlanLike,
 } from "./blog-model";
 import {
   BLOG_SESSION_KEY,
@@ -86,9 +100,11 @@ export function BlogWorkspace({
     sessions,
     currentSessionId,
     messages,
+    thoughts,
     task,
     documents,
     activeDocumentId,
+    preview,
     isStreaming,
   } = useAppSelector((state) => state.blog);
 
@@ -100,11 +116,18 @@ export function BlogWorkspace({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [showMobilePreview, setShowMobilePreview] = useState(false);
+  const [documentPlan, setDocumentPlan] = useState<BlogPlanLike>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [actionBusy, setActionBusy] = useState<BlogActionBusy>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const activeSessionRef = useRef<string | null>(null);
   const loadRequestRef = useRef(0);
   const stopStreamRef = useRef<(() => void) | null>(null);
   const cacheRef = useRef<Map<string, BlogState>>(new Map());
+  const copyTimerRef = useRef<number | null>(null);
 
   /** Report a 401 with the token that failed so recovery can be serialized. */
   const reportAuthFailure = useCallback(
@@ -126,12 +149,42 @@ export function BlogWorkspace({
   );
 
   const activeDocument = activeBlogDocument(documents, activeDocumentId);
+  const documentId = activeDocument?.id ?? null;
+  const visiblePreview = preview && preview.document_id === documentId ? preview : null;
   const viewState = deriveBlogViewState({
     isLoading,
     error,
     messages,
     task,
   });
+  const checklist = useMemo(() => {
+    const plan = documentPlan ?? planSectionsFromThoughts(thoughts);
+    return buildSectionChecklist(plan, thoughts);
+  }, [documentPlan, thoughts]);
+
+  const loadPreview = useCallback(
+    async (targetDocumentId: string, isCancelled: () => boolean) => {
+      if (!projectId) return;
+      setIsPreviewLoading(true);
+      setPreviewError(null);
+      try {
+        const fresh = await getBlogPreview(accessToken, projectId, targetDocumentId);
+        if (isCancelled()) return;
+        dispatch(setPreview(fresh));
+        cacheBlogPreview(fresh);
+      } catch (caught) {
+        if (isCancelled()) return;
+        if (isBlogUnauthorized(caught)) {
+          await reportAuthFailure(caught);
+          return;
+        }
+        setPreviewError(formatError(caught, "The preview could not be loaded."));
+      } finally {
+        if (!isCancelled()) setIsPreviewLoading(false);
+      }
+    },
+    [accessToken, dispatch, projectId, reportAuthFailure],
+  );
 
   const readCachedState = useCallback((sessionId: string): BlogState | null => {
     const mem = cacheRef.current.get(sessionId);
@@ -340,6 +393,53 @@ export function BlogWorkspace({
     };
   }, [initializeWorkspace, stopStream]);
 
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
+
+  // Load the preview and plan for whichever document is active. A sanitized
+  // cache entry renders immediately, then the fresh response replaces it.
+  useEffect(() => {
+    if (!projectId || !documentId) {
+      dispatch(setPreview(null));
+      setDocumentPlan(null);
+      setPreviewError(null);
+      setIsPreviewLoading(false);
+      setActionError(null);
+      setCopied(false);
+      return;
+    }
+
+    let cancelled = false;
+    const isCancelled = () => cancelled;
+
+    dispatch(setPreview(readBlogPreview(documentId)));
+    setActionError(null);
+    setCopied(false);
+    void loadPreview(documentId, isCancelled);
+
+    void getBlogDocument(accessToken, projectId, documentId)
+      .then((document) => {
+        if (cancelled) return;
+        setDocumentPlan((document.plan as BlogPlanLike | null) ?? null);
+      })
+      .catch(async (caught) => {
+        if (cancelled) return;
+        if (isBlogUnauthorized(caught)) {
+          await reportAuthFailure(caught);
+        }
+        // A document that is still generating is expected; the checklist falls
+        // back to live worker thoughts.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, dispatch, documentId, loadPreview, projectId, reportAuthFailure]);
+
   const handleSend = useCallback(
     async (message: string, brief: BlogBriefInput) => {
       if (!projectId || !activeSessionRef.current || isSending) return;
@@ -489,6 +589,102 @@ export function BlogWorkspace({
     ],
   );
 
+  const handleCopy = useCallback(async () => {
+    const markdown = visiblePreview?.markdown ?? "";
+    if (!markdown) return;
+    setActionBusy("copy");
+    setActionError(null);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard is unavailable.");
+      }
+      await navigator.clipboard.writeText(markdown);
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      setActionError(
+        "The article could not be copied. Select the text and copy it manually.",
+      );
+    } finally {
+      setActionBusy(null);
+    }
+  }, [visiblePreview?.markdown]);
+
+  const handleDownloadPdf = useCallback(async () => {
+    if (!projectId || !activeDocument) return;
+    setActionBusy("pdf");
+    setActionError(null);
+    try {
+      await downloadBlogPdf(
+        accessToken,
+        projectId,
+        activeDocument.id,
+        activeDocument.title,
+      );
+    } catch (caught) {
+      if (isBlogUnauthorized(caught)) {
+        await reportAuthFailure(caught);
+        return;
+      }
+      setActionError(formatError(caught, "The PDF could not be generated."));
+    } finally {
+      setActionBusy(null);
+    }
+  }, [accessToken, activeDocument, projectId, reportAuthFailure]);
+
+  const startDocumentRun = useCallback(
+    async (kind: "revise" | "regenerate", instruction?: string) => {
+      if (!projectId || !activeDocument || !activeSessionRef.current) return;
+      const sessionId = activeSessionRef.current;
+      setActionBusy(kind);
+      setActionError(null);
+      try {
+        if (kind === "revise") {
+          await reviseBlog(accessToken, projectId, activeDocument.id, instruction ?? "");
+        } else {
+          await regenerateBlog(accessToken, projectId, activeDocument.id, true);
+        }
+        await loadState(projectId, sessionId, true);
+        if (activeSessionRef.current === sessionId) {
+          startStream(projectId, sessionId);
+        }
+      } catch (caught) {
+        if (isBlogUnauthorized(caught)) {
+          await reportAuthFailure(caught);
+          return;
+        }
+        setActionError(
+          formatError(
+            caught,
+            kind === "revise"
+              ? "The revision could not be started."
+              : "The article could not be regenerated.",
+          ),
+        );
+      } finally {
+        setActionBusy(null);
+      }
+    },
+    [accessToken, activeDocument, loadState, projectId, reportAuthFailure, startStream],
+  );
+
+  const handleRevise = useCallback(
+    (instruction: string) => {
+      void startDocumentRun("revise", instruction);
+    },
+    [startDocumentRun],
+  );
+
+  const handleRegenerate = useCallback(() => {
+    void startDocumentRun("regenerate");
+  }, [startDocumentRun]);
+
+  const handleRetryPreview = useCallback(() => {
+    if (!documentId) return;
+    void loadPreview(documentId, () => false);
+  }, [documentId, loadPreview]);
+
   const isBusy = isStreaming || isSending;
 
   return (
@@ -517,6 +713,15 @@ export function BlogWorkspace({
           />
 
           <div className="ws-blog-content">
+            {thoughts.length > 0 ? (
+              <div className="ws-blog-activity-wrap">
+                <BlogActivity
+                  isGenerating={isBusy && viewState === "generating"}
+                  thoughts={thoughts}
+                />
+                <BlogSectionChecklist items={checklist} />
+              </div>
+            ) : null}
             {viewState === "loading" ? (
               <div className="flex flex-col gap-4 px-4 py-6 lg:px-8">
                 <SkeletonBlock className="h-20 w-full" />
@@ -565,8 +770,8 @@ export function BlogWorkspace({
         <div
           className={`ws-blog-preview ${showMobilePreview ? "ws-blog-preview--open" : ""}`}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-[#1b3d6b] px-4 py-3">
-            <h2 className="font-display text-[15px] text-[#eef7ff]">Preview</h2>
+          <div className="ws-blog-preview-bar">
+            <h2 className="ws-blog-preview-bar-title">Preview</h2>
             <button
               aria-label="Close preview"
               className="ws-btn3d ws-btn3d--ghost xl:hidden"
@@ -578,32 +783,28 @@ export function BlogWorkspace({
               </span>
             </button>
           </div>
+
+          <BlogPreview
+            error={previewError}
+            isLoading={isPreviewLoading}
+            onRetry={handleRetryPreview}
+            preview={visiblePreview}
+          />
+
           {activeDocument ? (
-            <div className="flex flex-col gap-2 p-4" data-ws-reveal>
-              <span className="text-[11px] uppercase tracking-wide text-[#7f9ab9]">
-                Version {activeDocument.version} · {activeDocument.mode}
-              </span>
-              <h3 className="font-display text-[18px] text-[#eef7ff]">
-                {activeDocument.title}
-              </h3>
-              <p className="text-[13px] text-[#93aac8]">
-                {activeDocument.word_count ?? 0} words ·{" "}
-                {activeDocument.reading_time_minutes ?? 0} min read
-              </p>
-              <p className="mt-2 text-[12px] text-[#7f9ab9]">
-                Full preview, sources, and export arrive in the next workspace update.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
-              <span aria-hidden="true" className="ws-icon text-[28px] text-[#7dd3fc]">
-                article
-              </span>
-              <p className="text-[13px] text-[#93aac8]">
-                Your finished article will appear here.
-              </p>
-            </div>
-          )}
+            <BlogActions
+              busy={actionBusy}
+              canRegenerate={!isBusy}
+              canRevise={!isBusy}
+              copied={copied}
+              disabled={isBusy}
+              error={actionError}
+              onCopy={() => void handleCopy()}
+              onDownloadPdf={() => void handleDownloadPdf()}
+              onRegenerate={handleRegenerate}
+              onRevise={handleRevise}
+            />
+          ) : null}
         </div>
       </div>
     </BlogShell>
