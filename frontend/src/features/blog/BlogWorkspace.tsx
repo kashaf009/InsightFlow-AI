@@ -37,6 +37,7 @@ import { BlogEmptyState } from "./BlogEmptyState";
 import { BlogHeader } from "./BlogHeader";
 import { BlogSidebar } from "./BlogSidebar";
 import { BlogThread } from "./BlogThread";
+import type { BlogAuthRecoveryResult } from "./blog-auth-recovery";
 import {
   activeBlogDocument,
   blogTaskStatusLabel,
@@ -77,7 +78,7 @@ export function BlogWorkspace({
   onSignOut,
 }: {
   accessToken: string;
-  onSessionExpired: (failedToken: string) => void;
+  onSessionExpired: (failedToken: string) => Promise<BlogAuthRecoveryResult>;
   onSignOut: () => void;
 }) {
   const dispatch = useAppDispatch();
@@ -107,14 +108,19 @@ export function BlogWorkspace({
 
   /** Report a 401 with the token that failed so recovery can be serialized. */
   const reportAuthFailure = useCallback(
-    (caught: unknown) => {
+    async (caught: unknown) => {
       if (caught instanceof ApiError && process.env.NODE_ENV !== "production") {
         console.warn("[blog] authentication failure", {
           code: caught.code,
           requestId: caught.requestId,
         });
       }
-      onSessionExpired(accessToken);
+      const result = await onSessionExpired(accessToken);
+      if (result === "rejected") {
+        setError(
+          "We could not verify your session with the server. You are still signed in — try again in a moment.",
+        );
+      }
     },
     [accessToken, onSessionExpired],
   );
@@ -207,7 +213,7 @@ export function BlogWorkspace({
           return null;
         }
         if (isBlogUnauthorized(caught)) {
-          reportAuthFailure(caught);
+          await reportAuthFailure(caught);
           return null;
         }
         if (!silent) setError(formatError(caught, "The draft could not be loaded."));
@@ -314,7 +320,7 @@ export function BlogWorkspace({
       } catch (caught) {
         if (isCancelled?.()) return;
         if (isBlogUnauthorized(caught)) {
-          reportAuthFailure(caught);
+          await reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "The article workspace could not be opened."));
@@ -355,7 +361,7 @@ export function BlogWorkspace({
         }
       } catch (caught) {
         if (isBlogUnauthorized(caught)) {
-          reportAuthFailure(caught);
+          await reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "Your brief could not be sent. Try again."));
@@ -390,7 +396,7 @@ export function BlogWorkspace({
       await loadState(projectId, created.id, true);
     } catch (caught) {
       if (isBlogUnauthorized(caught)) {
-        reportAuthFailure(caught);
+        await reportAuthFailure(caught);
         return;
       }
       setError(formatError(caught, "A new draft could not be created."));
@@ -462,7 +468,7 @@ export function BlogWorkspace({
         }
       } catch (caught) {
         if (isBlogUnauthorized(caught)) {
-          reportAuthFailure(caught);
+          await reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "The draft could not be deleted."));

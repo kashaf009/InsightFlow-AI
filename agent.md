@@ -62,7 +62,7 @@ Read it at the start of every session and follow the loop exactly.
 | B3 | Phase 2 adapters | Committed: 2.1–2.7 |
 | B4 | LangGraph graph | Completed: 3.1–3.8 committed (graph assembly + full fake runs) |
 | B5 | Orchestration, API, SSE, PDF endpoints, revisions | Completed: 5.1–5.5 committed |
-| B6 | `/blog` workspace UI | In progress: 6.1–6.4 committed (API client + SSE parser; store + state model; route + nav shell; chat-first workspace core). B6.4 made `/blog` a dedicated article studio with its own shell and removed the B6.3 Blog item from the analysis nav; B6.5 activity/preview/actions next |
+| B6 | `/blog` workspace UI | In progress: 6.1–6.4 committed (API client + SSE parser; store + state model; route + nav shell; chat-first workspace core). B6.4 made `/blog` a dedicated article studio with its own shell and removed the B6.3 Blog item from the analysis nav; B6.5 activity/preview/actions next. Blog auth recovery was hardened so a blog 401 adopts Supabase's refreshed token and never signs out a live session |
 | B7 | Preview, PDF actions, revisions | Pending |
 | B8 | Hardening and full verification | Pending |
 

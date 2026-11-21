@@ -1,16 +1,18 @@
-export type BlogAuthRecoveryResult = "recovered" | "failed";
+export type BlogAuthRecoveryResult = "recovered" | "rejected" | "failed";
 
 export type BlogAuthRecoverySession = { accessToken: string | null };
 
 export type BlogAuthRecoveryOptions = {
-  /** Return the session Supabase currently holds locally. */
+  /**
+   * Return the session Supabase currently holds. `getSession()` refreshes an
+   * expired access token itself, using Supabase's own single-flight refresh and
+   * rotating-refresh-token handling. Do not force a second refresh here: a
+   * manual refresh can race the auto-refresh and invalidate the rotating
+   * refresh token, which signs the user out of every tab.
+   */
   getSession: () => Promise<BlogAuthRecoverySession>;
-  /** Force a refresh; return null when Supabase rejects the refresh token. */
-  refreshSession: () => Promise<BlogAuthRecoverySession | null>;
-  /** Called once per successful recovery so the caller can remount with a new token. */
-  onRecovered: () => void;
-  /** Total recoveries allowed per page mount; defaults to one. */
-  maxRecoveries?: number;
+  /** Called with the fresh token so the caller can remount with it directly. */
+  onRecovered: (accessToken: string) => void;
 };
 
 export type BlogAuthRecovery = {
@@ -19,50 +21,41 @@ export type BlogAuthRecovery = {
 };
 
 /**
- * Coordinates recovery from blog API 401s.
+ * Classifies a 401 from a blog endpoint.
  *
- * Several requests can 401 together when the access token goes stale. They must
- * share one recovery attempt: otherwise a second 401 signs the user out while
- * the first refresh is still in flight. Recovery is also bounded so a backend
- * that rejects every token cannot trap the page in a refresh/remount loop.
+ * - `recovered`: Supabase now holds a different access token; the caller should
+ *   retry with it. A successful refresh is never followed by a sign-out.
+ * - `rejected`: the session exists but the server rejected its current token.
+ *   This is a backend/configuration problem, not an expired session, so the
+ *   user must stay signed in and see a recoverable error.
+ * - `failed`: Supabase holds no session at all. Only then may the caller clear
+ *   auth state and return to the login screen.
+ *
+ * Concurrent 401s share one in-flight check so they cannot produce conflicting
+ * outcomes (for example, one recovering while another signs out).
  */
 export function createBlogAuthRecovery(
   options: BlogAuthRecoveryOptions,
 ): BlogAuthRecovery {
-  const maxRecoveries = options.maxRecoveries ?? 1;
-  const attempted = new Set<string>();
-  let recoveries = 0;
   let inFlight: Promise<BlogAuthRecoveryResult> | null = null;
 
   const run = async (failedToken?: string | null): Promise<BlogAuthRecoveryResult> => {
-    const token = failedToken ?? "";
-    const key = token || "<unknown>";
-
-    // Supabase may already have rotated the token; adopt it without refreshing.
+    let current: BlogAuthRecoverySession;
     try {
-      const current = await options.getSession();
-      if (current.accessToken && current.accessToken !== token) {
-        options.onRecovered();
-        return "recovered";
-      }
+      current = await options.getSession();
     } catch {
-      // Fall through to an explicit refresh.
+      // A storage/transport error is not proof that the session is gone.
+      return "rejected";
     }
 
-    if (recoveries >= maxRecoveries || attempted.has(key)) return "failed";
-    attempted.add(key);
-    recoveries += 1;
-
-    try {
-      const refreshed = await options.refreshSession();
-      if (refreshed?.accessToken) {
-        options.onRecovered();
-        return "recovered";
-      }
-    } catch {
-      // A rejected refresh means the session is genuinely gone.
+    if (!current.accessToken) return "failed";
+    if (current.accessToken !== (failedToken ?? "")) {
+      options.onRecovered(current.accessToken);
+      return "recovered";
     }
-    return "failed";
+    // Supabase considers this token current, so the server rejected a token it
+    // should accept. Never destroy a live session for that.
+    return "rejected";
   };
 
   return {
