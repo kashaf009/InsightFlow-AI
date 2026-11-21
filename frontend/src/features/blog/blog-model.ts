@@ -1,0 +1,223 @@
+import type {
+  BlogDocumentSummary,
+  BlogMessage,
+  BlogState,
+  BlogStreamEvent,
+  BlogTaskSnapshot,
+  BlogThought,
+} from "@/lib/api/blog";
+
+/** Labels mirror the backend graph's NODE_LABELS so activity reads consistently. */
+export const BLOG_NODE_LABELS: Record<string, string> = {
+  router: "Choosing a research strategy",
+  research: "Gathering credible sources",
+  orchestrator: "Planning the article outline",
+  dispatch: "Starting section writers",
+  write_section: "Writing sections",
+  reduce: "Collecting the draft",
+  merge: "Joining the sections",
+  quality: "Reviewing quality",
+  repair_dispatch: "Improving weak sections",
+  seo: "Preparing metadata",
+  image_decider: "Deciding on images",
+  image_prompts: "Designing image prompts",
+  image_generate: "Generating images",
+  image_place: "Placing images",
+  finalize: "Publishing the article",
+};
+
+export function blogNodeLabel(node: string): string {
+  return BLOG_NODE_LABELS[node] ?? node.replaceAll("_", " ");
+}
+
+export function thoughtNode(thought: BlogThought): string {
+  const node = thought.metadata_json.node;
+  return typeof node === "string" ? node : "unknown";
+}
+
+export function thoughtStatus(thought: BlogThought): string {
+  const status = thought.metadata_json.status;
+  return typeof status === "string" ? status : "info";
+}
+
+export function dedupeBlogThoughts(thoughts: BlogThought[]): BlogThought[] {
+  const seen = new Set<string>();
+  return thoughts.filter((thought) => {
+    if (seen.has(thought.id)) return false;
+    seen.add(thought.id);
+    return true;
+  });
+}
+
+export type BlogThoughtGroup = {
+  node: string;
+  label: string;
+  thoughts: BlogThought[];
+  status: string;
+  isCurrent: boolean;
+  durationMs: number | null;
+};
+
+/** Group thoughts by graph node in first-seen order, keeping each node's order. */
+export function groupBlogThoughts(thoughts: BlogThought[]): BlogThoughtGroup[] {
+  const groups: BlogThoughtGroup[] = [];
+  const indexByNode = new Map<string, number>();
+  for (const thought of dedupeBlogThoughts(thoughts)) {
+    const node = thoughtNode(thought);
+    let index = indexByNode.get(node);
+    if (index === undefined) {
+      index = groups.length;
+      indexByNode.set(node, index);
+      groups.push({
+        node,
+        label: blogNodeLabel(node),
+        thoughts: [],
+        status: "info",
+        isCurrent: false,
+        durationMs: null,
+      });
+    }
+    groups[index].thoughts.push(thought);
+    groups[index].status = thoughtStatus(thought);
+  }
+
+  let currentSet = false;
+  for (let index = groups.length - 1; index >= 0; index -= 1) {
+    const group = groups[index];
+    const first = Date.parse(group.thoughts[0]?.created_at ?? "");
+    const last = Date.parse(group.thoughts.at(-1)?.created_at ?? "");
+    group.durationMs =
+      Number.isFinite(first) && Number.isFinite(last) && last >= first
+        ? last - first
+        : null;
+    if (!currentSet && group.status === "running") {
+      group.isCurrent = true;
+      currentSet = true;
+    }
+  }
+  return groups;
+}
+
+export type BlogSectionStatus = "queued" | "writing" | "done" | "failed";
+
+export type BlogSectionItem = {
+  id: string;
+  heading: string;
+  status: BlogSectionStatus;
+  wordCount: number;
+};
+
+type PlanLike =
+  | { sections?: Array<{ id?: string; heading?: string }> }
+  | null
+  | undefined;
+
+/** Derive the live section checklist from the plan and worker trace metadata. */
+export function buildSectionChecklist(
+  plan: PlanLike,
+  thoughts: BlogThought[],
+): BlogSectionItem[] {
+  const sections = plan?.sections;
+  if (!Array.isArray(sections)) return [];
+
+  return sections.map((section, order) => {
+    const id = section.id || section.heading || `section-${order + 1}`;
+    const matching = dedupeBlogThoughts(thoughts).filter(
+      (thought) =>
+        thoughtNode(thought) === "write_section" &&
+        thought.metadata_json.section_id === id,
+    );
+    const statuses = new Set(matching.map(thoughtStatus));
+    let status: BlogSectionStatus = "queued";
+    if (statuses.has("warning") || statuses.has("failed")) status = "failed";
+    else if (statuses.has("completed")) status = "done";
+    else if (statuses.has("running")) status = "writing";
+
+    const wordCounts = matching
+      .map((thought) => thought.metadata_json.word_count)
+      .filter((value): value is number => typeof value === "number" && value >= 0);
+    return {
+      id,
+      heading: section.heading || id,
+      status,
+      wordCount: wordCounts.at(-1) ?? 0,
+    };
+  });
+}
+
+const ACTIVE_STATUSES = new Set(["pending", "running", "waiting_human"]);
+
+export function isBlogTaskActive(status: string | null | undefined): boolean {
+  return typeof status === "string" && ACTIVE_STATUSES.has(status);
+}
+
+const TASK_STATUS_LABELS: Record<string, string> = {
+  pending: "Queued",
+  running: "Writing your article",
+  waiting_human: "Waiting for input",
+  completed: "Article ready",
+  failed: "Generation failed",
+  cancelled: "Generation stopped",
+};
+
+export function blogTaskStatusLabel(status: string | null | undefined): string {
+  if (!status) return "Not started";
+  return TASK_STATUS_LABELS[status] ?? status.replaceAll("_", " ");
+}
+
+/** Normalize a state response into the slice payloads the workspace dispatches. */
+export type BlogStateReplay = {
+  messages: BlogMessage[];
+  thoughts: BlogThought[];
+  task: BlogTaskSnapshot | null;
+  documents: BlogDocumentSummary[];
+  activeDocumentId: string | null;
+  isGenerating: boolean;
+};
+
+export function mapBlogState(state: BlogState): BlogStateReplay {
+  const active = state.active_task;
+  return {
+    messages: state.messages,
+    thoughts: dedupeBlogThoughts(state.thoughts),
+    task: active
+      ? {
+          id: active.id,
+          status: active.status,
+          progress_percent: active.progress_percent,
+          current_step: active.current_step,
+          completed_steps: active.completed_steps,
+          step_index: active.step_index,
+          error: active.error_json,
+        }
+      : null,
+    documents: state.documents,
+    activeDocumentId: state.active_document_id ?? state.documents[0]?.id ?? null,
+    isGenerating: state.is_generating || isBlogTaskActive(active?.status),
+  };
+}
+
+/** Convert a thought SSE frame into the persisted shape used by the store. */
+export function thoughtFromStreamEvent(
+  event: BlogStreamEvent,
+  taskId?: string,
+): BlogThought | null {
+  if (event.type !== "thought" || !event.id) return null;
+  return {
+    id: event.id,
+    task_id: event.task_id ?? taskId ?? "",
+    thought_type: event.thought_type ?? "thought",
+    content: event.content ?? "",
+    metadata_json: event.metadata ?? {},
+    created_at: event.created_at ?? "",
+  };
+}
+
+export function activeBlogDocument(
+  documents: BlogDocumentSummary[],
+  activeDocumentId: string | null,
+): BlogDocumentSummary | null {
+  return (
+    documents.find((document) => document.id === activeDocumentId) ?? documents[0] ?? null
+  );
+}
