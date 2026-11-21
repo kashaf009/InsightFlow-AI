@@ -47,6 +47,14 @@ describe("BlogShell", () => {
     expect(render(true)).toContain("Sign out");
   });
 
+  it("exposes the GSAP motion roots", () => {
+    const markup = render();
+
+    expect(markup).toContain("data-blog-shell");
+    expect(markup).toContain("data-blog-header");
+    expect(markup).toContain("data-blog-page");
+  });
+
   it("keeps button icons centered with their labels", () => {
     const markup = render();
 
