@@ -66,12 +66,20 @@ export default function BlogPage() {
   const getRecovery = useCallback(() => {
     if (!recovery.current) {
       recovery.current = createBlogAuthRecovery({
-        // getSession() refreshes an expired token itself, using Supabase's
-        // single-flight refresh. Forcing another refresh here would race the
-        // auto-refresh and can invalidate the rotating refresh token.
+        // Read the token Supabase currently holds. An explicit refresh is only
+        // attempted by createBlogAuthRecovery if this returns the rejected one.
         getSession: async () => {
           if (!supabase) return { accessToken: null };
           const { data } = await supabase.auth.getSession();
+          return { accessToken: data.session?.access_token ?? null };
+        },
+        // `getSession()` exposes the cached token but does not refresh on
+        // demand. When the server rejects that exact token, force one refresh
+        // through the single shared client; calling this here keeps refresh
+        // serialized with Supabase's own auto-refresh and its rotating token.
+        refreshSession: async () => {
+          if (!supabase) return { accessToken: null };
+          const { data } = await supabase.auth.refreshSession();
           return { accessToken: data.session?.access_token ?? null };
         },
         onRecovered: (freshToken) => {
@@ -86,8 +94,9 @@ export default function BlogPage() {
 
   /**
    * A 401 from a blog endpoint is usually a stale access token. Recovery adopts
-   * the token Supabase already refreshed and never signs the user out while a
-   * live session exists; only a genuinely empty session returns to login.
+   * a token Supabase already refreshed, or forces one refresh if Supabase still
+   * holds the rejected token. It never signs the user out while a live session
+   * exists; only a genuinely empty session returns to login.
    */
   const handleSessionExpired = useCallback(
     async (failedToken: string): Promise<BlogAuthRecoveryResult> => {

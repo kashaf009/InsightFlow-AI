@@ -4,13 +4,19 @@ export type BlogAuthRecoverySession = { accessToken: string | null };
 
 export type BlogAuthRecoveryOptions = {
   /**
-   * Return the session Supabase currently holds. `getSession()` refreshes an
-   * expired access token itself, using Supabase's own single-flight refresh and
-   * rotating-refresh-token handling. Do not force a second refresh here: a
-   * manual refresh can race the auto-refresh and invalidate the rotating
-   * refresh token, which signs the user out of every tab.
+   * Return the session Supabase currently holds. This may still be the token
+   * the server rejected, because Supabase's auto-refresh is timer-driven and
+   * `getSession()` itself does not refresh on demand.
    */
   getSession: () => Promise<BlogAuthRecoverySession>;
+  /**
+   * Force exactly one explicit refresh through the shared Supabase client.
+   * `getSession()` only exposes the cached token, so it can keep returning the
+   * very token the server just rejected (expired, or signed by a rotated key).
+   * This is called only after `getSession()` confirms that state, and at most
+   * once per 401 batch, so it cannot loop or run concurrently with itself.
+   */
+  refreshSession?: () => Promise<BlogAuthRecoverySession>;
   /** Called with the fresh token so the caller can remount with it directly. */
   onRecovered: (accessToken: string) => void;
 };
@@ -23,11 +29,10 @@ export type BlogAuthRecovery = {
 /**
  * Classifies a 401 from a blog endpoint.
  *
- * - `recovered`: Supabase now holds a different access token; the caller should
- *   retry with it. A successful refresh is never followed by a sign-out.
- * - `rejected`: the session exists but the server rejected its current token.
- *   This is a backend/configuration problem, not an expired session, so the
- *   user must stay signed in and see a recoverable error.
+ * - `recovered`: a usable new token was found; the caller retries with it.
+ *   A successful refresh is never followed by a sign-out.
+ * - `rejected`: the session exists but the server keeps rejecting its token.
+ *   This is not proof the user signed out, so the error stays recoverable.
  * - `failed`: Supabase holds no session at all. Only then may the caller clear
  *   auth state and return to the login screen.
  *
@@ -49,12 +54,39 @@ export function createBlogAuthRecovery(
     }
 
     if (!current.accessToken) return "failed";
+
+    // Supabase already moved on (its auto-refresh timer or another tab).
     if (current.accessToken !== (failedToken ?? "")) {
       options.onRecovered(current.accessToken);
       return "recovered";
     }
-    // Supabase considers this token current, so the server rejected a token it
-    // should accept. Never destroy a live session for that.
+
+    /**
+     * The server rejected the exact token Supabase still reports as current.
+     * `getSession()` does not refresh on demand, so this is the one case where
+     * an explicit refresh is required: an expired access token, or a token
+     * signed by a key the backend no longer has. The shared client serializes
+     * refresh with its own auto-refresh, and the rotating refresh token is
+     * handled by Supabase, so one forced refresh is safe here.
+     */
+    if (options.refreshSession) {
+      try {
+        const refreshed = await options.refreshSession();
+        if (!refreshed.accessToken) {
+          // Supabase cleared the session while refreshing.
+          return "failed";
+        }
+        if (refreshed.accessToken !== current.accessToken) {
+          options.onRecovered(refreshed.accessToken);
+          return "recovered";
+        }
+      } catch {
+        // A failed refresh must never destroy a live session.
+        return "rejected";
+      }
+    }
+
+    // Still the same token: keep the user signed in with a retryable error.
     return "rejected";
   };
 
