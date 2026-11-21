@@ -1,4 +1,4 @@
-import { apiBaseUrl, apiRequest } from "./client";
+import { ApiError, apiBaseUrl, apiRequest } from "./client";
 
 export type BlogTone =
   | "analytical"
@@ -345,7 +345,24 @@ export async function downloadBlogPdf(
     { headers: { Authorization: `Bearer ${accessToken}` } },
   );
   if (!response.ok) {
-    throw new Error("The article PDF could not be generated.");
+    const envelope = (await response.json().catch(() => null)) as {
+      error?: {
+        code?: string;
+        message?: string;
+        next_step?: string;
+        request_id?: string;
+        details?: Record<string, unknown>;
+      };
+    } | null;
+    const detail = envelope?.error;
+    throw new ApiError(
+      response.status,
+      detail?.code ?? "HTTP_ERROR",
+      detail?.message ?? "The article PDF could not be generated.",
+      detail?.next_step ?? "Try again.",
+      detail?.request_id,
+      detail?.details,
+    );
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

@@ -15,7 +15,6 @@ import {
   parseCachedBlogState,
   resolveTargetWordCount,
   selectRestoredSession,
-  shouldRefreshExpiredToken,
   serializeCachedBlogState,
   validateBlogBrief,
 } from "./blog-workspace-model";
@@ -132,16 +131,6 @@ describe("blog workspace model", () => {
     expect(blogLoginRedirect("session_expired")).toBe(
       "/login?next=%2Fblog&reason=session_expired",
     );
-  });
-
-  it("allows one token refresh before a 401 becomes a sign-out", () => {
-    const attempted = new Set<string>();
-    expect(shouldRefreshExpiredToken("token-a", attempted)).toBe(true);
-    attempted.add("token-a");
-    expect(shouldRefreshExpiredToken("token-a", attempted)).toBe(false);
-    expect(shouldRefreshExpiredToken("token-b", attempted)).toBe(true);
-    expect(shouldRefreshExpiredToken(null, attempted)).toBe(false);
-    expect(shouldRefreshExpiredToken("", attempted)).toBe(false);
   });
 
   it("derives the workspace view from loading, error, task, and messages", () => {

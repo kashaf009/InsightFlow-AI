@@ -1,0 +1,109 @@
+import type { BlogPreview } from "@/lib/api/blog";
+
+export const BLOG_PREVIEW_CACHE_PREFIX = "insightflow.blog.preview.v1:";
+export const BLOG_PREVIEW_CACHE_TTL_MS = 5 * 60 * 1000;
+
+type StoredPreview = { preview: BlogPreview; cachedAt: number };
+
+const memory = new Map<string, StoredPreview>();
+
+/**
+ * Cached signed URLs may have expired. Drop image syntax from the markdown and
+ * clear image URLs so a cache hit never renders a stale signed link; the fresh
+ * preview response replaces these before the reader is shown images.
+ */
+export function stripStalePreviewImages(preview: BlogPreview): BlogPreview {
+  return {
+    ...preview,
+    markdown: preview.markdown.replace(/!\[[^\]]*\]\([^)]+\)/g, ""),
+    images: preview.images.map((image) => ({ ...image, url: null })),
+  };
+}
+
+export function blogPreviewCacheKey(documentId: string): string {
+  return BLOG_PREVIEW_CACHE_PREFIX + documentId;
+}
+
+/** Store a sanitized copy; raw signed URLs are deliberately never persisted. */
+export function cacheBlogPreview(preview: BlogPreview, now = Date.now()): void {
+  const entry: StoredPreview = {
+    preview: stripStalePreviewImages(preview),
+    cachedAt: now,
+  };
+  memory.set(preview.document_id, entry);
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      blogPreviewCacheKey(preview.document_id),
+      JSON.stringify(entry),
+    );
+  } catch {
+    // Cache is best-effort; a quota error must not block the preview.
+  }
+}
+
+function isStoredPreview(value: unknown, documentId: string): value is StoredPreview {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Partial<StoredPreview>;
+  if (typeof entry.cachedAt !== "number" || !Number.isFinite(entry.cachedAt))
+    return false;
+  const preview = entry.preview;
+  return Boolean(
+    preview &&
+      typeof preview === "object" &&
+      preview.document_id === documentId &&
+      typeof preview.markdown === "string" &&
+      Array.isArray(preview.images) &&
+      Array.isArray(preview.sources),
+  );
+}
+
+/** Read a fresh, sanitized cache entry, falling back to localStorage. */
+export function readBlogPreview(
+  documentId: string,
+  now = Date.now(),
+): BlogPreview | null {
+  let entry = memory.get(documentId);
+  const isFresh = (candidate: StoredPreview | undefined): boolean =>
+    Boolean(
+      candidate &&
+        candidate.cachedAt <= now &&
+        now - candidate.cachedAt <= BLOG_PREVIEW_CACHE_TTL_MS,
+    );
+
+  if (!isFresh(entry)) {
+    memory.delete(documentId);
+    entry = undefined;
+  }
+
+  if (!entry && typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(blogPreviewCacheKey(documentId));
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (isStoredPreview(parsed, documentId) && isFresh(parsed)) {
+        entry = parsed;
+        memory.set(documentId, parsed);
+      } else if (raw) {
+        window.localStorage.removeItem(blogPreviewCacheKey(documentId));
+      }
+    } catch {
+      entry = undefined;
+    }
+  }
+
+  return entry ? stripStalePreviewImages(entry.preview) : null;
+}
+
+export function clearBlogPreview(documentId: string): void {
+  memory.delete(documentId);
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(blogPreviewCacheKey(documentId));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function hasSamePreviewEtag(preview: BlogPreview | null, etag: string): boolean {
+  return Boolean(preview && preview.etag === etag);
+}

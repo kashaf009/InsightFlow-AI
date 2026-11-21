@@ -14,7 +14,9 @@ import {
   dedupeBlogThoughts,
   groupBlogThoughts,
   isBlogTaskActive,
+  headingFromSectionThought,
   mapBlogState,
+  planSectionsFromThoughts,
   thoughtFromStreamEvent,
   thoughtNode,
   thoughtStatus,
@@ -127,6 +129,43 @@ describe("blog state model", () => {
       { id: "conclusion", heading: "Conclusion", status: "failed", wordCount: 0 },
     ]);
     expect(buildSectionChecklist(null, thoughts)).toEqual([]);
+  });
+
+  it("recovers live section headings from worker thought messages", () => {
+    const writing = {
+      ...thought("t1", "write_section", "running", "2026-11-21T10:00:00Z", {
+        section_id: "s1",
+      }),
+      content: "Writing section: The market opportunity",
+    };
+    const drafted = {
+      ...thought("t2", "write_section", "completed", "2026-11-21T10:00:01Z", {
+        section_id: "s2",
+      }),
+      content: "Drafted section: Risks and mitigations (320 words)",
+    };
+    const failed = {
+      ...thought("t3", "write_section", "warning", "2026-11-21T10:00:02Z", {
+        section_id: "s3",
+      }),
+      content: "Section failed: Final recommendations",
+    };
+
+    expect(headingFromSectionThought(writing)).toBe("The market opportunity");
+    expect(headingFromSectionThought(drafted)).toBe("Risks and mitigations");
+    expect(headingFromSectionThought(failed)).toBe("Final recommendations");
+    expect(
+      headingFromSectionThought({ ...writing, content: "An unrelated message" }),
+    ).toBe("");
+
+    expect(planSectionsFromThoughts([writing, drafted, failed])).toEqual({
+      sections: [
+        { id: "s1", heading: "The market opportunity" },
+        { id: "s2", heading: "Risks and mitigations" },
+        { id: "s3", heading: "Final recommendations" },
+      ],
+    });
+    expect(planSectionsFromThoughts([])).toEqual({ sections: [] });
   });
 
   it("classifies and labels task statuses", () => {
