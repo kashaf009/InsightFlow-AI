@@ -77,7 +77,7 @@ export function BlogWorkspace({
   onSignOut,
 }: {
   accessToken: string;
-  onSessionExpired: () => void;
+  onSessionExpired: (failedToken: string) => void;
   onSignOut: () => void;
 }) {
   const dispatch = useAppDispatch();
@@ -104,6 +104,20 @@ export function BlogWorkspace({
   const loadRequestRef = useRef(0);
   const stopStreamRef = useRef<(() => void) | null>(null);
   const cacheRef = useRef<Map<string, BlogState>>(new Map());
+
+  /** Report a 401 with the token that failed so recovery can be serialized. */
+  const reportAuthFailure = useCallback(
+    (caught: unknown) => {
+      if (caught instanceof ApiError && process.env.NODE_ENV !== "production") {
+        console.warn("[blog] authentication failure", {
+          code: caught.code,
+          requestId: caught.requestId,
+        });
+      }
+      onSessionExpired(accessToken);
+    },
+    [accessToken, onSessionExpired],
+  );
 
   const activeDocument = activeBlogDocument(documents, activeDocumentId);
   const viewState = deriveBlogViewState({
@@ -193,14 +207,14 @@ export function BlogWorkspace({
           return null;
         }
         if (isBlogUnauthorized(caught)) {
-          onSessionExpired();
+          reportAuthFailure(caught);
           return null;
         }
         if (!silent) setError(formatError(caught, "The draft could not be loaded."));
         return null;
       }
     },
-    [accessToken, applyState, onSessionExpired, readCachedState],
+    [accessToken, applyState, readCachedState, reportAuthFailure],
   );
 
   const startStream = useCallback(
@@ -300,7 +314,7 @@ export function BlogWorkspace({
       } catch (caught) {
         if (isCancelled?.()) return;
         if (isBlogUnauthorized(caught)) {
-          onSessionExpired();
+          reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "The article workspace could not be opened."));
@@ -308,7 +322,7 @@ export function BlogWorkspace({
         if (!isCancelled?.()) setIsLoading(false);
       }
     },
-    [accessToken, dispatch, loadState, onSessionExpired, startStream, stopStream],
+    [accessToken, dispatch, loadState, reportAuthFailure, startStream, stopStream],
   );
 
   useEffect(() => {
@@ -341,7 +355,7 @@ export function BlogWorkspace({
         }
       } catch (caught) {
         if (isBlogUnauthorized(caught)) {
-          onSessionExpired();
+          reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "Your brief could not be sent. Try again."));
@@ -350,7 +364,7 @@ export function BlogWorkspace({
         setIsSending(false);
       }
     },
-    [accessToken, isSending, loadState, onSessionExpired, projectId, startStream],
+    [accessToken, isSending, loadState, projectId, reportAuthFailure, startStream],
   );
 
   const handleNewDraft = useCallback(async () => {
@@ -376,7 +390,7 @@ export function BlogWorkspace({
       await loadState(projectId, created.id, true);
     } catch (caught) {
       if (isBlogUnauthorized(caught)) {
-        onSessionExpired();
+        reportAuthFailure(caught);
         return;
       }
       setError(formatError(caught, "A new draft could not be created."));
@@ -388,8 +402,8 @@ export function BlogWorkspace({
     dispatch,
     isSending,
     loadState,
-    onSessionExpired,
     projectId,
+    reportAuthFailure,
     stopStream,
   ]);
 
@@ -448,7 +462,7 @@ export function BlogWorkspace({
         }
       } catch (caught) {
         if (isBlogUnauthorized(caught)) {
-          onSessionExpired();
+          reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "The draft could not be deleted."));
@@ -461,9 +475,9 @@ export function BlogWorkspace({
       deletingId,
       dispatch,
       loadState,
-      onSessionExpired,
       projectId,
       removeCachedState,
+      reportAuthFailure,
       sessions,
       stopStream,
     ],
