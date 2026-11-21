@@ -8,6 +8,7 @@ import { BlogActions } from "./BlogActions";
 import { BlogActivity } from "./BlogActivity";
 import { BlogPreview as BlogPreviewPane } from "./BlogPreview";
 import { BlogSectionChecklist } from "./BlogSectionChecklist";
+import { BlogWarningsBanner } from "./BlogWarningsBanner";
 import { SourceStrip } from "./SourceStrip";
 
 const thought = (
@@ -251,11 +252,63 @@ describe("BlogActions", () => {
     expect(pdfMarkup).toContain("disabled");
   });
 
-  it("shows action errors", () => {
+  it("shows action errors with a polite copy status region", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogActions, { ...base, error: "The PDF failed." }),
     );
     expect(markup).toContain('role="alert"');
     expect(markup).toContain("The PDF failed.");
+    expect(markup).toContain('aria-live="polite"');
+
+    const copiedMarkup = renderToStaticMarkup(
+      React.createElement(BlogActions, { ...base, copied: true }),
+    );
+    expect(copiedMarkup).toContain("Markdown copied to clipboard");
+  });
+
+  it("offers a retry button for a failed one-click action", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogActions, {
+        ...base,
+        error: "The PDF failed.",
+        errorKind: "pdf",
+        onRetryError: () => undefined,
+      }),
+    );
+    expect(markup).toContain("Try again");
+
+    const withoutKind = renderToStaticMarkup(
+      React.createElement(BlogActions, {
+        ...base,
+        error: "The PDF failed.",
+        onRetryError: () => undefined,
+      }),
+    );
+    expect(withoutKind).not.toContain("Try again");
+  });
+});
+
+describe("BlogWarningsBanner", () => {
+  it("shows advisory notes with a dismiss control", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogWarningsBanner, {
+        warnings: ["Image generation skipped", "One source was low confidence"],
+      }),
+    );
+    expect(markup).toContain("Generation notes (2)");
+    expect(markup).toContain("Image generation skipped");
+    expect(markup).toContain("One source was low confidence");
+    expect(markup).toContain('aria-label="Dismiss generation notes"');
+  });
+
+  it("renders nothing without warnings", () => {
+    expect(
+      renderToStaticMarkup(React.createElement(BlogWarningsBanner, { warnings: [] })),
+    ).toBe("");
+    expect(
+      renderToStaticMarkup(
+        React.createElement(BlogWarningsBanner, { warnings: ["", "  "] }),
+      ),
+    ).toBe("");
   });
 });

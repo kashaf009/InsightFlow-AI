@@ -4845,3 +4845,75 @@ body:has(.workspace-shell) {
     transition: none;
   }
 }
+
+/* Blog B7.1 — advisory warnings banner, copy status, retryable action errors. */
+.ws-blog-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 16px 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 10px;
+  background: rgba(250, 204, 21, 0.07);
+}
+
+.ws-blog-warnings-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #fde68a;
+}
+
+.ws-blog-warnings-title {
+  flex: 1 1 auto;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-blog-warnings-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fde68a;
+  cursor: pointer;
+}
+
+.ws-blog-warnings-dismiss:hover {
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.ws-blog-warnings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 23px;
+  color: #d6c78a;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ws-blog-copy-status {
+  min-height: 0;
+  color: #4ade80;
+  font-size: 11.5px;
+}
+
+.ws-blog-action-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-blog-action-error p {
+  flex: 1 1 220px;
+  margin: 0;
+}

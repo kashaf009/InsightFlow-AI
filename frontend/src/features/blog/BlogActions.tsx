@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 
 export type BlogActionBusy = "copy" | "pdf" | "revise" | "regenerate" | null;
+export type BlogActionErrorKind = Exclude<BlogActionBusy, null>;
 
 export function BlogActions({
   busy,
@@ -11,9 +12,11 @@ export function BlogActions({
   copied,
   disabled = false,
   error = null,
+  errorKind = null,
   onCopy,
   onDownloadPdf,
   onRegenerate,
+  onRetryError,
   onRevise,
 }: {
   busy: BlogActionBusy;
@@ -22,9 +25,11 @@ export function BlogActions({
   copied: boolean;
   disabled?: boolean;
   error?: string | null;
+  errorKind?: BlogActionErrorKind | null;
   onCopy: () => void;
   onDownloadPdf: () => void;
   onRegenerate: () => void;
+  onRetryError?: (() => void) | null;
   onRevise: (instruction: string) => void;
 }) {
   const [isRevising, setIsRevising] = useState(false);
@@ -86,6 +91,10 @@ export function BlogActions({
         </button>
       </div>
 
+      <span aria-live="polite" className="ws-blog-copy-status" role="status">
+        {copied ? "Markdown copied to clipboard" : ""}
+      </span>
+
       {isRevising ? (
         <form
           className="ws-blog-revise"
@@ -127,9 +136,22 @@ export function BlogActions({
       ) : null}
 
       {error ? (
-        <p className="ws-blog-action-error" role="alert">
-          {error}
-        </p>
+        <div className="ws-blog-action-error" role="alert">
+          <p>{error}</p>
+          {onRetryError && errorKind ? (
+            <button
+              className="ws-btn3d ws-btn3d--ghost"
+              disabled={locked}
+              onClick={onRetryError}
+              type="button"
+            >
+              <span aria-hidden="true" className="ws-icon text-[15px]">
+                refresh
+              </span>
+              Try again
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

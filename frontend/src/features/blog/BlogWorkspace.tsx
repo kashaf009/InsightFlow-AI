@@ -37,7 +37,11 @@ import {
 } from "@/store/slices/blogSlice";
 import { ErrorState, SkeletonBlock } from "@/features/workspace/States";
 
-import { BlogActions, type BlogActionBusy } from "./BlogActions";
+import {
+  BlogActions,
+  type BlogActionBusy,
+  type BlogActionErrorKind,
+} from "./BlogActions";
 import { BlogActivity } from "./BlogActivity";
 import { BlogComposer } from "./BlogComposer";
 import { BlogShell } from "./BlogShell";
@@ -45,6 +49,7 @@ import { BlogEmptyState } from "./BlogEmptyState";
 import { BlogHeader } from "./BlogHeader";
 import { BlogPreview } from "./BlogPreview";
 import { BlogSectionChecklist } from "./BlogSectionChecklist";
+import { BlogWarningsBanner } from "./BlogWarningsBanner";
 import { BlogSidebar } from "./BlogSidebar";
 import { BlogThread } from "./BlogThread";
 import type { BlogAuthRecoveryResult } from "./blog-auth-recovery";
@@ -121,6 +126,10 @@ export function BlogWorkspace({
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState<BlogActionBusy>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionErrorKind, setActionErrorKind] = useState<BlogActionErrorKind | null>(
+    null,
+  );
+  const [documentWarnings, setDocumentWarnings] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
 
   const activeSessionRef = useRef<string | null>(null);
@@ -406,9 +415,11 @@ export function BlogWorkspace({
     if (!projectId || !documentId) {
       dispatch(setPreview(null));
       setDocumentPlan(null);
+      setDocumentWarnings([]);
       setPreviewError(null);
       setIsPreviewLoading(false);
       setActionError(null);
+      setActionErrorKind(null);
       setCopied(false);
       return;
     }
@@ -418,6 +429,7 @@ export function BlogWorkspace({
 
     dispatch(setPreview(readBlogPreview(documentId)));
     setActionError(null);
+    setActionErrorKind(null);
     setCopied(false);
     void loadPreview(documentId, isCancelled);
 
@@ -425,6 +437,7 @@ export function BlogWorkspace({
       .then((document) => {
         if (cancelled) return;
         setDocumentPlan((document.plan as BlogPlanLike | null) ?? null);
+        setDocumentWarnings(Array.isArray(document.warnings) ? document.warnings : []);
       })
       .catch(async (caught) => {
         if (cancelled) return;
@@ -594,6 +607,7 @@ export function BlogWorkspace({
     if (!markdown) return;
     setActionBusy("copy");
     setActionError(null);
+    setActionErrorKind(null);
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error("Clipboard is unavailable.");
@@ -606,6 +620,7 @@ export function BlogWorkspace({
       setActionError(
         "The article could not be copied. Select the text and copy it manually.",
       );
+      setActionErrorKind("copy");
     } finally {
       setActionBusy(null);
     }
@@ -615,6 +630,7 @@ export function BlogWorkspace({
     if (!projectId || !activeDocument) return;
     setActionBusy("pdf");
     setActionError(null);
+    setActionErrorKind(null);
     try {
       await downloadBlogPdf(
         accessToken,
@@ -628,6 +644,7 @@ export function BlogWorkspace({
         return;
       }
       setActionError(formatError(caught, "The PDF could not be generated."));
+      setActionErrorKind("pdf");
     } finally {
       setActionBusy(null);
     }
@@ -639,6 +656,7 @@ export function BlogWorkspace({
       const sessionId = activeSessionRef.current;
       setActionBusy(kind);
       setActionError(null);
+      setActionErrorKind(null);
       try {
         if (kind === "revise") {
           await reviseBlog(accessToken, projectId, activeDocument.id, instruction ?? "");
@@ -662,6 +680,7 @@ export function BlogWorkspace({
               : "The article could not be regenerated.",
           ),
         );
+        setActionErrorKind(kind);
       } finally {
         setActionBusy(null);
       }
@@ -684,6 +703,14 @@ export function BlogWorkspace({
     if (!documentId) return;
     void loadPreview(documentId, () => false);
   }, [documentId, loadPreview]);
+
+  const handleRetryAction = useCallback(() => {
+    // Retry needs the instruction from the form, so revision errors are best
+    // handled by reopening the form; the other three actions are one-click.
+    if (actionErrorKind === "pdf") void handleDownloadPdf();
+    else if (actionErrorKind === "copy") void handleCopy();
+    else if (actionErrorKind === "regenerate") void startDocumentRun("regenerate");
+  }, [actionErrorKind, handleCopy, handleDownloadPdf, startDocumentRun]);
 
   const isBusy = isStreaming || isSending;
 
@@ -784,6 +811,8 @@ export function BlogWorkspace({
             </button>
           </div>
 
+          <BlogWarningsBanner key={documentId ?? "none"} warnings={documentWarnings} />
+
           <BlogPreview
             error={previewError}
             isLoading={isPreviewLoading}
@@ -799,9 +828,11 @@ export function BlogWorkspace({
               copied={copied}
               disabled={isBusy}
               error={actionError}
+              errorKind={actionErrorKind}
               onCopy={() => void handleCopy()}
               onDownloadPdf={() => void handleDownloadPdf()}
               onRegenerate={handleRegenerate}
+              onRetryError={actionErrorKind === "revise" ? null : handleRetryAction}
               onRevise={handleRevise}
             />
           ) : null}
