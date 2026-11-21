@@ -1,0 +1,173 @@
+import { ApiError } from "@/lib/api/client";
+import type {
+  BlogBriefInput,
+  BlogResearchMode,
+  BlogSession,
+  BlogState,
+  BlogTaskSnapshot,
+  BlogTone,
+} from "@/lib/api/blog";
+
+export const BLOG_SESSION_KEY = "insightflow.blog.session";
+export const BLOG_STATE_CACHE_PREFIX = "insightflow.blog.state.v1:";
+export const BLOG_STATE_CACHE_TTL_MS = 10 * 60 * 1000;
+
+export const BLOG_TONE_OPTIONS: Array<{ value: BlogTone; label: string }> = [
+  { value: "practical", label: "Practical" },
+  { value: "analytical", label: "Analytical" },
+  { value: "conversational", label: "Conversational" },
+  { value: "authoritative", label: "Authoritative" },
+  { value: "storytelling", label: "Storytelling" },
+];
+
+export const BLOG_LENGTH_OPTIONS = [
+  { value: "600", label: "Quick read · 600 words" },
+  { value: "1200", label: "Standard · 1,200 words" },
+  { value: "1800", label: "In depth · 1,800 words" },
+  { value: "2500", label: "Long form · 2,500 words" },
+  { value: "custom", label: "Custom length" },
+] as const;
+
+export type BlogLengthSelection = (typeof BLOG_LENGTH_OPTIONS)[number]["value"];
+
+export const BLOG_RESEARCH_OPTIONS: Array<{
+  value: BlogResearchMode;
+  label: string;
+}> = [
+  { value: "auto", label: "Auto" },
+  { value: "always", label: "Always research" },
+  { value: "never", label: "Direct" },
+];
+
+export const BLOG_IMAGE_OPTIONS: Array<{
+  value: "auto" | "always" | "never";
+  label: string;
+}> = [
+  { value: "auto", label: "Auto" },
+  { value: "always", label: "Include images" },
+  { value: "never", label: "Text only" },
+];
+
+export const BLOG_EXAMPLE_BRIEFS = [
+  "Explain how to build a data-quality checklist for a small analytics team.",
+  "Compare three approaches to weekly KPI reporting, with practical examples.",
+  "Write a beginner's guide to reading a cohort retention chart.",
+] as const;
+
+/** Restore the last session, falling back to the most recently updated one. */
+export function selectRestoredSession(
+  sessions: BlogSession[],
+  storedId: string | null,
+): BlogSession | null {
+  return (
+    sessions.find((session) => session.id === storedId) ??
+    [...sessions].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ??
+    null
+  );
+}
+
+export function validateBlogBrief(message: string): string | null {
+  const trimmed = message.trim();
+  if (!trimmed) return "Describe the article you want the agent to write.";
+  if (trimmed.length < 12)
+    return "Add a little more detail so the agent has a clear brief.";
+  if (trimmed.length > 4000) return "Keep your brief under 4,000 characters.";
+  return null;
+}
+
+export function isSubmitShortcut(
+  key: string,
+  metaKey: boolean,
+  ctrlKey: boolean,
+): boolean {
+  return key === "Enter" && (metaKey || ctrlKey);
+}
+
+export function resolveTargetWordCount(
+  selection: BlogLengthSelection,
+  customValue: string,
+): number | null {
+  if (selection !== "custom") return Number(selection);
+  const parsed = Number.parseInt(customValue, 10);
+  return Number.isFinite(parsed) && parsed >= 300 && parsed <= 8000 ? parsed : null;
+}
+
+export function normalizeKeywords(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,\n]/)
+        .map((keyword) => keyword.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ).slice(0, 8);
+}
+
+export type BlogBriefValues = {
+  audience: string;
+  tone: BlogTone | "";
+  researchMode: BlogResearchMode;
+  imageMode: "auto" | "always" | "never";
+  targetWordCount: number | null;
+  keywords: string[];
+};
+
+/** Only include controls the user actually chose; the backend supplies defaults. */
+export function buildBlogBriefInput(values: BlogBriefValues): BlogBriefInput {
+  const brief: BlogBriefInput = {
+    research_mode: values.researchMode,
+    image_mode: values.imageMode,
+  };
+  if (values.audience.trim()) brief.audience = values.audience.trim();
+  if (values.tone) brief.tone = values.tone;
+  if (values.targetWordCount !== null) brief.target_word_count = values.targetWordCount;
+  if (values.keywords.length > 0) brief.keywords = values.keywords;
+  return brief;
+}
+
+export function isBlogUnauthorized(caught: unknown): boolean {
+  return caught instanceof ApiError && caught.status === 401;
+}
+
+export type BlogViewState = "loading" | "error" | "generating" | "ready" | "empty";
+
+export function deriveBlogViewState({
+  isLoading,
+  error,
+  messages,
+  task,
+}: {
+  isLoading: boolean;
+  error: string | null;
+  messages: unknown[];
+  task: BlogTaskSnapshot | null;
+}): BlogViewState {
+  if (isLoading) return "loading";
+  if (error) return "error";
+  if (task && ["pending", "running", "waiting_human"].includes(task.status)) {
+    return "generating";
+  }
+  if (messages.length > 0) return "ready";
+  return "empty";
+}
+
+export function parseCachedBlogState(
+  raw: string | null,
+  now: number = Date.now(),
+): BlogState | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { cachedAt?: number; state?: BlogState };
+    if (!parsed?.state || typeof parsed.cachedAt !== "number") return null;
+    if (now < parsed.cachedAt || now - parsed.cachedAt > BLOG_STATE_CACHE_TTL_MS) {
+      return null;
+    }
+    return parsed.state;
+  } catch {
+    return null;
+  }
+}
+
+export function serializeCachedBlogState(state: BlogState, cachedAt: number): string {
+  return JSON.stringify({ cachedAt, state });
+}

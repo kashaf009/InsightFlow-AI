@@ -1,4 +1,4 @@
-export type WorkspaceSection = "chat" | "dashboards" | "reports" | "blog";
+export type WorkspaceSection = "chat" | "dashboards" | "reports";
 
 export type WorkspaceNavItem = {
   label: string;
@@ -16,7 +16,6 @@ export const workspaceNavigation: WorkspaceNavItem[] = [
     href: "/dashboards",
   },
   { label: "Reports", icon: "description", section: "reports", href: "/reports" },
-  { label: "Blog", icon: "article", section: "blog", href: "/blog" },
 ];
 
 export function isWorkspaceNavActive(

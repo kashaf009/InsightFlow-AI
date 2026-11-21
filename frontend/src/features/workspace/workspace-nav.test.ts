@@ -7,31 +7,32 @@ import {
 } from "./workspace-nav";
 
 describe("workspace navigation", () => {
-  it("exposes a blog item pointing at /blog", () => {
-    const blog = workspaceNavigation.find((item) => item.section === "blog");
-
-    expect(blog).toEqual({
-      label: "Blog",
-      icon: "article",
-      section: "blog",
-      href: "/blog",
-    });
+  it("keeps the analysis workspace sections intact", () => {
+    expect(workspaceNavigation.map((item) => item.section)).toEqual([
+      "chat",
+      "dashboards",
+      "reports",
+    ]);
+    expect(workspaceNavigation.map((item) => item.href)).toEqual([
+      "/chat",
+      "/dashboards",
+      "/reports",
+    ]);
   });
 
-  it("keeps every section unique with an absolute in-app href", () => {
-    const sections = workspaceNavigation.map((item) => item.section);
-    expect(new Set(sections).size).toBe(sections.length);
-    for (const item of workspaceNavigation) {
-      expect(item.href).toMatch(/^\/[a-z-]+$/);
-    }
+  it("keeps the blog workspace out of the analysis nav rail", () => {
+    expect(workspaceNavigation.some((item) => item.href === "/blog")).toBe(false);
+    expect(workspaceNavigation.some((item) => (item.section as string) === "blog")).toBe(
+      false,
+    );
   });
 
   it("marks only the matching section active", () => {
-    const blog = workspaceNavigation.find((item) => item.section === "blog");
     const chat = workspaceNavigation.find((item) => item.section === "chat");
-    expect(blog && isWorkspaceNavActive(blog, "blog")).toBe(true);
-    expect(chat && isWorkspaceNavActive(chat, "blog")).toBe(false);
-    expect(blog && isWorkspaceNavActive(blog, "reports")).toBe(false);
+    const reports = workspaceNavigation.find((item) => item.section === "reports");
+    expect(chat && isWorkspaceNavActive(chat, "chat")).toBe(true);
+    expect(chat && isWorkspaceNavActive(chat, "reports")).toBe(false);
+    expect(reports && isWorkspaceNavActive(reports, "reports")).toBe(true);
   });
 
   it("applies active styling and responsive alignment", () => {
