@@ -49,9 +49,9 @@ export const BLOG_IMAGE_OPTIONS: Array<{
 ];
 
 export const BLOG_EXAMPLE_BRIEFS = [
-  "Explain how to build a data-quality checklist for a small analytics team.",
-  "Compare three approaches to weekly KPI reporting, with practical examples.",
-  "Write a beginner's guide to reading a cohort retention chart.",
+  "Write a detailed, speculative blog on what GPT-6 Astra could mean for AI agents and everyday work.",
+  "Explain the Transformer architecture behind modern AI, from attention to training, in plain English.",
+  "Write a timeless guide to the Apollo moon landing and why it still matters for science and engineering.",
 ] as const;
 
 /** Restore the last session, falling back to the most recently updated one. */

@@ -77,6 +77,18 @@ describe("BlogEmptyState", () => {
       expect(markup).toContain(brief.replace(/'/g, "&#x27;"));
     }
   });
+
+  it("uses recognizable topic prompts", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogEmptyState, { onPickBrief: () => undefined }),
+    );
+
+    expect(markup).toContain("GPT-6 Astra");
+    expect(markup).toContain("Transformer architecture");
+    expect(markup).toContain("Apollo moon landing");
+    expect(markup).not.toContain("data-quality checklist");
+    expect(markup).not.toContain("cohort retention chart");
+  });
 });
 
 describe("BlogThread", () => {

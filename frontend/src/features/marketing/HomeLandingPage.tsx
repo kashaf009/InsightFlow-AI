@@ -11,6 +11,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { AgentEmblem3D } from "./AgentEmblem3D";
 import { Chart3D } from "./Chart3D";
 import { UnderwaterScene } from "./UnderwaterScene";
+import { agentHref } from "./home-agent-links";
 
 const heroWords = [
   { text: "Two", accent: false },
@@ -135,7 +136,8 @@ export function HomeLandingPage() {
   const [viewMode, setViewMode] = useState<ChartViewMode>("bar3d");
   const { session, status } = useAuth();
   const isSignedIn = status === "signed-in" && Boolean(session);
-  const startHref = isSignedIn ? "/chat" : "/signup?next=%2Fchat";
+  const startHref = agentHref("analysis", isSignedIn);
+  const blogHref = agentHref("blog", isSignedIn);
   const pageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -548,14 +550,20 @@ export function HomeLandingPage() {
               </span>
             </Link>
 
-            <article className="home-agent-card home-agent-card--soon home-tilt">
+            <Link
+              aria-label="Open the Blog Generation workspace"
+              className="home-agent-card home-agent-card--live home-tilt home-focus"
+              href={blogHref}
+            >
               <span aria-hidden="true" className="home-agent-glow" />
+              <span aria-hidden="true" className="home-agent-scan" />
               <span className="home-agent-top">
                 <span aria-hidden="true" className="home-agent-emblem">
                   <AgentEmblem3D variant="blog" />
                 </span>
-                <span className="home-agent-status home-agent-status--soon">
-                  Coming soon
+                <span className="home-agent-status home-agent-status--ready">
+                  <span className="home-status-dot" />
+                  Available
                 </span>
               </span>
               <span className="home-agent-title-row">
@@ -574,18 +582,15 @@ export function HomeLandingPage() {
                 ))}
               </span>
               <span className="home-agent-footer">
-                <Link
-                  className="home-agent-cta home-agent-cta--muted home-focus"
-                  href="/signup?next=%2Fchat"
-                >
-                  Get early access
+                <span className="home-agent-cta">
+                  Open studio
                   <span aria-hidden="true" className="home-icon">
-                    hourglass_top
+                    arrow_forward
                   </span>
-                </Link>
-                <span className="home-agent-meta">In development</span>
+                </span>
+                <span className="home-agent-meta">Research · Images · PDF</span>
               </span>
-            </article>
+            </Link>
           </div>
         </section>
 

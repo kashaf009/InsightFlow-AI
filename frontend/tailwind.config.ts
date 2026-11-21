@@ -14,6 +14,15 @@ const config: Config = {
         paper: "#f4f3ed",
         moss: "#47715b",
         mint: "#d9efdf",
+        blog: {
+          abyss: "#020a1a",
+          deep: "#071733",
+          ocean: "#0d2347",
+          aqua: "#38bdf8",
+          glow: "#7dd3fc",
+          foam: "#eef7ff",
+          mist: "#93aac8",
+        },
       },
       fontFamily: {
         display: ["var(--font-display)", "Georgia", "serif"],
