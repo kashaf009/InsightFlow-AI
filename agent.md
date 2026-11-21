@@ -64,7 +64,7 @@ Read it at the start of every session and follow the loop exactly.
 | B5 | Orchestration, API, SSE, PDF endpoints, revisions | Completed: 5.1–5.5 committed |
 | B6 | `/blog` workspace UI | Completed: 6.1–6.5 committed (API client + SSE parser; store + state model; route + nav shell; chat-first workspace core; activity/checklist/sources/preview/actions). B6.4 made `/blog` a dedicated article studio with its own shell and removed the B6.3 Blog item from the analysis nav; B6.5 added live activity, section checklist, source cards, sanitized Markdown preview with TOC/images, and copy/PDF/revise/regenerate actions. Blog auth recovery stays non-destructive; the /blog 401 root cause was a swapped `getBlogState(accessToken, projectId, sessionId)` call, now fixed and guarded by branded argument types |
 | B7 | Preview, PDF actions, revisions | Completed: B7.1 output polish (dismissible generation warnings, polite copy status, retryable action errors); B7.2 version-history picker over the `supersedes_id` lineage; B7.3 landing-page Blog card linked to `/blog`. Article studio restyled with Tailwind utilities, centered button icons, a dedicated Three.js atmosphere, and lazy GSAP choreography with reduced-motion/WebGL fallbacks. Live `/blog` browser QA still needs a backend run without `--reload` |
-| B8 | Hardening and full verification | Pending |
+| B8 | Hardening and full verification | Completed: session delete cleans up stored images and cached PDFs; startup prunes stale cache files; README/architecture/setup docs cover migration `0007`, the `blog-media` bucket, env vars, and the graph. `make test` green (backend 767, frontend 189), production build green. Live acceptance script still needs a running env |
 
 ## Phase 2 slices
 
