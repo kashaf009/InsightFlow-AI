@@ -39,10 +39,15 @@ export function BlogActions({
   const trimmed = instruction.trim();
 
   return (
-    <section aria-label="Article actions" className="ws-blog-actions">
+    <section
+      aria-label="Article actions"
+      className="ws-blog-actions !border-blog-glow/15 !bg-blog-abyss/40 !px-4 !pb-5 !pt-4 backdrop-blur"
+      data-blog-reveal
+    >
       <div className="ws-blog-actions-row">
         <button
-          className="ws-btn3d ws-btn3d--ghost"
+          className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3 !py-2 text-[11.5px] font-semibold"
+          data-blog-magnetic
           disabled={locked || busy === "copy"}
           onClick={onCopy}
           type="button"
@@ -54,7 +59,8 @@ export function BlogActions({
         </button>
 
         <button
-          className="ws-btn3d ws-btn3d--ghost"
+          className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3 !py-2 text-[11.5px] font-semibold"
+          data-blog-magnetic
           disabled={locked || busy === "pdf"}
           onClick={onDownloadPdf}
           type="button"
@@ -67,7 +73,8 @@ export function BlogActions({
 
         <button
           aria-expanded={isRevising}
-          className="ws-btn3d ws-btn3d--ghost"
+          className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3 !py-2 text-[11.5px] font-semibold"
+          data-blog-magnetic
           disabled={locked || !canRevise}
           onClick={() => setIsRevising((open) => !open)}
           type="button"
@@ -79,7 +86,8 @@ export function BlogActions({
         </button>
 
         <button
-          className="ws-btn3d ws-btn3d--ghost"
+          className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3 !py-2 text-[11.5px] font-semibold"
+          data-blog-magnetic
           disabled={locked || !canRegenerate}
           onClick={onRegenerate}
           type="button"
@@ -91,13 +99,17 @@ export function BlogActions({
         </button>
       </div>
 
-      <span aria-live="polite" className="ws-blog-copy-status" role="status">
+      <span
+        aria-live="polite"
+        className="ws-blog-copy-status min-h-0 text-[11.5px] text-emerald-300"
+        role="status"
+      >
         {copied ? "Markdown copied to clipboard" : ""}
       </span>
 
       {isRevising ? (
         <form
-          className="ws-blog-revise"
+          className="ws-blog-revise !rounded-xl !border !border-blog-glow/20 !bg-blog-deep/75 !p-3"
           onSubmit={(event) => {
             event.preventDefault();
             if (!trimmed || locked) return;
@@ -106,7 +118,10 @@ export function BlogActions({
             setIsRevising(false);
           }}
         >
-          <label className="ws-blog-revise-label" htmlFor="blog-revise">
+          <label
+            className="ws-blog-revise-label text-[11px] font-semibold uppercase tracking-[0.06em] text-blog-mist"
+            htmlFor="blog-revise"
+          >
             What should change?
           </label>
           <textarea
@@ -119,7 +134,8 @@ export function BlogActions({
           />
           <div className="ws-blog-revise-actions">
             <button
-              className="ws-btn3d ws-btn3d--ghost"
+              className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3 !py-2 text-[11.5px] font-semibold"
+              data-blog-magnetic
               onClick={() => {
                 setIsRevising(false);
                 setInstruction("");
@@ -128,7 +144,12 @@ export function BlogActions({
             >
               Cancel
             </button>
-            <button className="ws-btn3d" disabled={!trimmed || locked} type="submit">
+            <button
+              className="ws-btn3d ws-btn3d--primary !gap-2 !rounded-xl !px-3.5 !py-2 text-[11.5px] font-semibold"
+              data-blog-magnetic
+              disabled={!trimmed || locked}
+              type="submit"
+            >
               {busy === "revise" ? "Revising…" : "Start revision"}
             </button>
           </div>
@@ -136,11 +157,15 @@ export function BlogActions({
       ) : null}
 
       {error ? (
-        <div className="ws-blog-action-error" role="alert">
+        <div
+          className="ws-blog-action-error !rounded-xl !bg-red-400/10 !px-3 !py-2 text-[11.5px] !text-red-200"
+          role="alert"
+        >
           <p>{error}</p>
           {onRetryError && errorKind ? (
             <button
-              className="ws-btn3d ws-btn3d--ghost"
+              className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3 !py-2 text-[11.5px] font-semibold"
+              data-blog-magnetic
               disabled={locked}
               onClick={onRetryError}
               type="button"

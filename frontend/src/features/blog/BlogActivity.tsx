@@ -26,10 +26,13 @@ export function BlogActivity({
     <section
       aria-label="Generation activity"
       aria-live="polite"
-      className="ws-blog-panel ws-blog-activity"
+      className="ws-blog-panel ws-blog-activity !rounded-2xl !border !border-blog-glow/15 !bg-gradient-to-b !from-[#0a1f40]/80 !to-blog-deep/80 !shadow-[inset_0_1px_0_rgba(186,230,253,0.06),0_14px_36px_rgba(2,10,26,0.24)] !backdrop-blur-xl"
+      data-blog-reveal
     >
-      <header className="ws-blog-panel-head">
-        <h3 className="ws-blog-panel-title">Activity</h3>
+      <header className="ws-blog-panel-head !border-b !border-blog-glow/10 !px-4 !py-3">
+        <h3 className="ws-blog-panel-title font-display text-[15px] font-medium text-[#f4faff]">
+          Activity
+        </h3>
         {isGenerating ? (
           <span aria-label="Working" className="ws-blog-spinner" role="status" />
         ) : null}

@@ -4,6 +4,7 @@ import { AuthProvider } from "@/features/auth/AuthProvider";
 import { ReduxProvider } from "@/store/Provider";
 
 import "./globals.css";
+import "@/features/blog/blog-ui.css";
 
 export const metadata: Metadata = {
   title: "InsightFlow AI | Business intelligence with evidence",

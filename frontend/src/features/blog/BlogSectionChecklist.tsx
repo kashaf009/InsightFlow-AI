@@ -22,9 +22,15 @@ export function BlogSectionChecklist({ items }: { items: BlogSectionItem[] }) {
   const done = items.filter((item) => item.status === "done").length;
 
   return (
-    <section aria-label="Section progress" className="ws-blog-panel ws-blog-checklist">
-      <header className="ws-blog-panel-head">
-        <h3 className="ws-blog-panel-title">Sections</h3>
+    <section
+      aria-label="Section progress"
+      className="ws-blog-panel ws-blog-checklist !rounded-2xl !border !border-blog-glow/15 !bg-gradient-to-b !from-[#0a1f40]/80 !to-blog-deep/80 !shadow-[inset_0_1px_0_rgba(186,230,253,0.06),0_14px_36px_rgba(2,10,26,0.24)] !backdrop-blur-xl"
+      data-blog-reveal
+    >
+      <header className="ws-blog-panel-head !border-b !border-blog-glow/10 !px-4 !py-3">
+        <h3 className="ws-blog-panel-title font-display text-[15px] font-medium text-[#f4faff]">
+          Sections
+        </h3>
         <span className="ws-blog-panel-count">
           {done}/{items.length}
         </span>

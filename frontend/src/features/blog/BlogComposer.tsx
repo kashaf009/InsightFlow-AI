@@ -64,7 +64,8 @@ export function BlogComposer({
 
   return (
     <form
-      className="ws-card rounded-2xl p-4"
+      className="ws-card rounded-2xl border border-blog-glow/20 bg-gradient-to-b from-blog-ocean/90 to-blog-deep/95 p-4 shadow-[inset_0_1px_0_rgba(186,230,253,0.1),0_18px_46px_rgba(2,10,26,0.46)] transition-all duration-200 focus-within:-translate-y-0.5 focus-within:border-blog-aqua/50 focus-within:shadow-[inset_0_1px_0_rgba(186,230,253,0.16),0_22px_54px_rgba(2,10,26,0.5),0_0_0_1px_rgba(56,189,248,0.16)]"
+      data-blog-reveal
       onSubmit={(event) => {
         event.preventDefault();
         handleSubmit();
@@ -76,7 +77,7 @@ export function BlogComposer({
       <textarea
         aria-describedby={validationError ? "blog-brief-error" : undefined}
         aria-invalid={validationError ? true : undefined}
-        className="ws-blog-composer-input"
+        className="ws-blog-composer-input !rounded-2xl !border-blog-glow/20 !bg-[#030f24]/70 !p-4 !text-[15px] !leading-relaxed !shadow-[inset_0_1px_3px_rgba(2,10,26,0.5)] focus:!border-blog-aqua/80 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.16),0_0_30px_rgba(56,189,248,0.12)]"
         disabled={locked}
         id="blog-brief"
         onChange={(event) => {
@@ -95,7 +96,7 @@ export function BlogComposer({
       />
 
       {validationError ? (
-        <p className="mt-2 text-[13px] text-[#fca5a5]" id="blog-brief-error" role="alert">
+        <p className="mt-2 text-[13px] text-red-300" id="blog-brief-error" role="alert">
           {validationError}
         </p>
       ) : null}
@@ -103,7 +104,8 @@ export function BlogComposer({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <button
           aria-expanded={showOptions}
-          className="ws-btn3d ws-btn3d--ghost"
+          className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3.5 !py-2 text-[12.5px] font-semibold"
+          data-blog-magnetic
           disabled={locked}
           onClick={() => setShowOptions((current) => !current)}
           type="button"
@@ -114,11 +116,12 @@ export function BlogComposer({
           {showOptions ? "Hide options" : "Brief options"}
         </button>
         <div className="flex items-center gap-3">
-          <span className="hidden text-[12px] text-[#7f9ab9] sm:inline">
+          <span className="hidden rounded-md border border-blog-glow/15 bg-blog-deep/60 px-2 py-1 font-mono text-[11px] text-blog-mist/80 sm:inline">
             ⌘ / Ctrl + Enter
           </span>
           <button
-            className="ws-btn3d ws-btn3d--primary"
+            className="ws-btn3d ws-btn3d--primary !gap-2 !rounded-xl !px-4 !py-2 text-[12.5px] font-semibold"
+            data-blog-magnetic
             disabled={locked || !value.trim()}
             type="submit"
           >
@@ -132,20 +135,20 @@ export function BlogComposer({
 
       {showOptions ? (
         <div className="ws-blog-options mt-4 grid gap-3 sm:grid-cols-2" data-ws-reveal>
-          <label className="ws-blog-field">
+          <label className="ws-blog-field text-[11px] font-semibold uppercase tracking-[0.08em] text-blog-mist/80">
             <span>Audience</span>
             <input
-              className="ws-blog-field-input"
+              className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
               disabled={locked}
               onChange={(event) => setAudience(event.target.value)}
               placeholder="e.g. small business owners"
               value={audience}
             />
           </label>
-          <label className="ws-blog-field">
+          <label className="ws-blog-field text-[11px] font-semibold uppercase tracking-[0.08em] text-blog-mist/80">
             <span>Tone</span>
             <select
-              className="ws-blog-field-input"
+              className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
               disabled={locked}
               onChange={(event) => setTone(event.target.value as BlogTone | "")}
               value={tone}
@@ -158,10 +161,10 @@ export function BlogComposer({
               ))}
             </select>
           </label>
-          <label className="ws-blog-field">
+          <label className="ws-blog-field text-[11px] font-semibold uppercase tracking-[0.08em] text-blog-mist/80">
             <span>Length</span>
             <select
-              className="ws-blog-field-input"
+              className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
               disabled={locked}
               onChange={(event) => setLength(event.target.value as BlogLengthSelection)}
               value={length}
@@ -174,10 +177,10 @@ export function BlogComposer({
             </select>
           </label>
           {length === "custom" ? (
-            <label className="ws-blog-field">
+            <label className="ws-blog-field text-[11px] font-semibold uppercase tracking-[0.08em] text-blog-mist/80">
               <span>Custom words (300–8000)</span>
               <input
-                className="ws-blog-field-input"
+                className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
                 disabled={locked}
                 inputMode="numeric"
                 onChange={(event) => setCustomLength(event.target.value)}
@@ -186,10 +189,10 @@ export function BlogComposer({
               />
             </label>
           ) : null}
-          <label className="ws-blog-field">
+          <label className="ws-blog-field text-[11px] font-semibold uppercase tracking-[0.08em] text-blog-mist/80">
             <span>Research</span>
             <select
-              className="ws-blog-field-input"
+              className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
               disabled={locked}
               onChange={(event) =>
                 setResearchMode(event.target.value as BlogResearchMode)
@@ -203,10 +206,10 @@ export function BlogComposer({
               ))}
             </select>
           </label>
-          <label className="ws-blog-field">
+          <label className="ws-blog-field text-[11px] font-semibold uppercase tracking-[0.08em] text-blog-mist/80">
             <span>Images</span>
             <select
-              className="ws-blog-field-input"
+              className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
               disabled={locked}
               onChange={(event) =>
                 setImageMode(event.target.value as "auto" | "always" | "never")
@@ -223,7 +226,7 @@ export function BlogComposer({
           <label className="ws-blog-field sm:col-span-2">
             <span>Keywords (comma separated)</span>
             <input
-              className="ws-blog-field-input"
+              className="ws-blog-field-input !rounded-lg !border-blog-glow/20 !bg-[#04122b]/80 !text-[13px] !normal-case !tracking-normal focus:!border-blog-aqua/75 focus:!shadow-[0_0_0_2px_rgba(56,189,248,0.12)]"
               disabled={locked}
               onChange={(event) => setKeywords(event.target.value)}
               placeholder="data quality, cohort analysis"
