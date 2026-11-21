@@ -15,6 +15,8 @@ import {
   reviseBlog,
   sendBlogBrief,
   streamBlogEvents,
+  asBlogAccessToken,
+  asBlogProjectId,
   type BlogStreamEvent,
 } from "./blog";
 
@@ -62,7 +64,11 @@ describe("blog API client", () => {
     );
 
     await expect(
-      createBlogSession("access-token", "project 1", "Draft"),
+      createBlogSession(
+        asBlogAccessToken("access-token"),
+        asBlogProjectId("project 1"),
+        "Draft",
+      ),
     ).resolves.toMatchObject({ id: "session-1" });
     expect(fetch).toHaveBeenNthCalledWith(
       1,
@@ -74,11 +80,17 @@ describe("blog API client", () => {
       }),
     );
 
-    await expect(listBlogSessions("access-token", "project-1")).resolves.toMatchObject({
+    await expect(
+      listBlogSessions(asBlogAccessToken("access-token"), asBlogProjectId("project-1")),
+    ).resolves.toMatchObject({
       id: "session-1",
     });
     await expect(
-      deleteBlogSession("access-token", "project-1", "session 1"),
+      deleteBlogSession(
+        asBlogAccessToken("access-token"),
+        asBlogProjectId("project-1"),
+        "session 1",
+      ),
     ).resolves.toBeUndefined();
 
     expect(fetch).toHaveBeenNthCalledWith(
@@ -97,8 +109,8 @@ describe("blog API client", () => {
       "http://localhost:8000/api/v1/projects/project-1/blog/sessions/session-1/messages";
 
     await sendBlogBrief(
-      "access-token",
-      "project-1",
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
       "session-1",
       "Write a guide",
       {
@@ -107,7 +119,12 @@ describe("blog API client", () => {
       },
       "client-1",
     );
-    await sendBlogBrief("access-token", "project-1", "session-1", "Write another guide");
+    await sendBlogBrief(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "session-1",
+      "Write another guide",
+    );
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
@@ -136,9 +153,21 @@ describe("blog API client", () => {
       vi.fn().mockImplementation(() => jsonResponse({ ok: true })),
     );
 
-    await getBlogState("access-token", "project-1", "session 1");
-    await getBlogDocument("access-token", "project-1", "document 1");
-    await getBlogPreview("access-token", "project-1", "document 1");
+    await getBlogState(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "session 1",
+    );
+    await getBlogDocument(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document 1",
+    );
+    await getBlogPreview(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document 1",
+    );
 
     expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
       "http://localhost:8000/api/v1/projects/project-1/blog/sessions/session%201/state",
@@ -147,16 +176,46 @@ describe("blog API client", () => {
     ]);
   });
 
+  it("sends the access token as Bearer and the project id in the path", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getBlogState(
+      asBlogAccessToken("jwt-token"),
+      asBlogProjectId("project-uuid"),
+      "session-uuid",
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "http://localhost:8000/api/v1/projects/project-uuid/blog/sessions/session-uuid/state",
+    );
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer jwt-token");
+    expect(headers.get("Accept")).toBe("application/json");
+  });
+
   it("posts revision and regeneration payloads", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(() => jsonResponse({ status: "revision_started" })),
     );
 
-    await reviseBlog("access-token", "project-1", "document-1", "Shorten the intro.", {
-      tone: "authoritative",
-    });
-    await regenerateBlog("access-token", "project-1", "document-1", false);
+    await reviseBlog(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-1",
+      "Shorten the intro.",
+      {
+        tone: "authoritative",
+      },
+    );
+    await regenerateBlog(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-1",
+      false,
+    );
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
@@ -197,9 +256,11 @@ describe("blog API client", () => {
       ),
     );
 
-    const error = await getBlogDocument("access-token", "project-1", "document-1").catch(
-      (cause: unknown) => cause,
-    );
+    const error = await getBlogDocument(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-1",
+    ).catch((cause: unknown) => cause);
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({
@@ -226,8 +287,8 @@ describe("blog API client", () => {
     );
 
     await downloadBlogPdf(
-      "access-token",
-      "project-1",
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
       "document-1",
       "Data Quality Guide",
     );
@@ -255,7 +316,12 @@ describe("blog API client", () => {
     const createObjectURL = vi.spyOn(URL, "createObjectURL");
 
     await expect(
-      downloadBlogPdf("access-token", "project-1", "document-1", "Guide"),
+      downloadBlogPdf(
+        asBlogAccessToken("access-token"),
+        asBlogProjectId("project-1"),
+        "document-1",
+        "Guide",
+      ),
     ).rejects.toThrow("The article PDF could not be generated.");
     expect(createObjectURL).not.toHaveBeenCalled();
   });
@@ -292,8 +358,8 @@ describe("blog API client", () => {
     const events: BlogStreamEvent[] = [];
 
     const cleanup = streamBlogEvents({
-      accessToken: "access-token",
-      projectId: "project-1",
+      accessToken: asBlogAccessToken("access-token"),
+      projectId: asBlogProjectId("project-1"),
       sessionId: "session-1",
       onEvent: (event) => events.push(event),
       maxReconnects: 2,
@@ -335,8 +401,8 @@ describe("blog API client", () => {
     const events: BlogStreamEvent[] = [];
 
     const cleanup = streamBlogEvents({
-      accessToken: "access-token",
-      projectId: "project-1",
+      accessToken: asBlogAccessToken("access-token"),
+      projectId: asBlogProjectId("project-1"),
       sessionId: "session-1",
       onEvent: (event) => events.push(event),
       maxReconnects: 1,
@@ -358,8 +424,8 @@ describe("blog API client", () => {
   it("aborts the in-flight stream when cleanup is called", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(sseResponse([])));
     const cleanup = streamBlogEvents({
-      accessToken: "access-token",
-      projectId: "project-1",
+      accessToken: asBlogAccessToken("access-token"),
+      projectId: asBlogProjectId("project-1"),
       sessionId: "session-1",
       onEvent: () => {},
       maxReconnects: 0,
@@ -376,8 +442,8 @@ describe("blog API client", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
 
     const cleanup = streamBlogEvents({
-      accessToken: "access-token",
-      projectId: "project-1",
+      accessToken: asBlogAccessToken("access-token"),
+      projectId: asBlogProjectId("project-1"),
       sessionId: "session-1",
       onEvent: () => {},
       onConnectionError,

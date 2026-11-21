@@ -15,7 +15,10 @@ import {
   reviseBlog,
   sendBlogBrief,
   streamBlogEvents,
+  asBlogProjectId,
+  type BlogAccessToken,
   type BlogBriefInput,
+  type BlogProjectId,
   type BlogState,
 } from "@/lib/api/blog";
 import { openWorkspace } from "@/lib/api/workspace";
@@ -96,7 +99,7 @@ export function BlogWorkspace({
   onSessionExpired,
   onSignOut,
 }: {
-  accessToken: string;
+  accessToken: BlogAccessToken;
   onSessionExpired: (failedToken: string) => Promise<BlogAuthRecoveryResult>;
   onSignOut: () => void;
 }) {
@@ -113,7 +116,7 @@ export function BlogWorkspace({
     isStreaming,
   } = useAppSelector((state) => state.blog);
 
-  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<BlogProjectId | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -253,12 +256,12 @@ export function BlogWorkspace({
   }, [dispatch]);
 
   const loadState = useCallback(
-    async (activeProjectId: string, sessionId: string, silent = false) => {
+    async (activeProjectId: BlogProjectId, sessionId: string, silent = false) => {
       const requestId = ++loadRequestRef.current;
       const cached = readCachedState(sessionId);
       if (cached && activeSessionRef.current === sessionId) applyState(cached);
       try {
-        const state = await getBlogState(activeProjectId, accessToken, sessionId);
+        const state = await getBlogState(accessToken, activeProjectId, sessionId);
         if (
           requestId !== loadRequestRef.current ||
           activeSessionRef.current !== sessionId
@@ -286,7 +289,7 @@ export function BlogWorkspace({
   );
 
   const startStream = useCallback(
-    (activeProjectId: string, sessionId: string) => {
+    (activeProjectId: BlogProjectId, sessionId: string) => {
       stopStream();
       if (activeSessionRef.current !== sessionId) return;
       dispatch(setStreaming(true));
@@ -342,7 +345,7 @@ export function BlogWorkspace({
           setError("Your workspace could not be opened. Check the backend connection.");
           return;
         }
-        const activeProjectId = workspace.project_id;
+        const activeProjectId = asBlogProjectId(workspace.project_id);
         setProjectId(activeProjectId);
 
         let available = await listBlogSessions(accessToken, activeProjectId);
