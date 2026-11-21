@@ -52,11 +52,13 @@ import { BlogEmptyState } from "./BlogEmptyState";
 import { BlogHeader } from "./BlogHeader";
 import { BlogPreview } from "./BlogPreview";
 import { BlogSectionChecklist } from "./BlogSectionChecklist";
+import { BlogVersionPicker } from "./BlogVersionPicker";
 import { BlogWarningsBanner } from "./BlogWarningsBanner";
 import { BlogSidebar } from "./BlogSidebar";
 import { BlogThread } from "./BlogThread";
 import type { BlogAuthRecoveryResult } from "./blog-auth-recovery";
 import { cacheBlogPreview, readBlogPreview } from "./blog-cache";
+import { blogVersionSummary, buildBlogVersionOptions } from "./blog-version-model";
 import {
   activeBlogDocument,
   blogTaskStatusLabel,
@@ -133,6 +135,7 @@ export function BlogWorkspace({
     null,
   );
   const [documentWarnings, setDocumentWarnings] = useState<string[]>([]);
+  const [viewingDocumentId, setViewingDocumentId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const activeSessionRef = useRef<string | null>(null);
@@ -162,7 +165,16 @@ export function BlogWorkspace({
 
   const activeDocument = activeBlogDocument(documents, activeDocumentId);
   const documentId = activeDocument?.id ?? null;
-  const visiblePreview = preview && preview.document_id === documentId ? preview : null;
+  const viewedDocument = viewingDocumentId
+    ? (documents.find((document) => document.id === viewingDocumentId) ?? null)
+    : null;
+  const previewDocumentId = viewedDocument?.id ?? documentId;
+  const exportDocument = viewedDocument ?? activeDocument;
+  const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
+  const versionOptions = buildBlogVersionOptions(documents, documentId);
+  const versionSummary = blogVersionSummary(versionOptions, previewDocumentId);
+  const visiblePreview =
+    preview && preview.document_id === previewDocumentId ? preview : null;
   const viewState = deriveBlogViewState({
     isLoading,
     error,
@@ -412,10 +424,15 @@ export function BlogWorkspace({
     [],
   );
 
-  // Load the preview and plan for whichever document is active. A sanitized
-  // cache entry renders immediately, then the fresh response replaces it.
+  // A new generation or session always returns the preview to the latest draft.
   useEffect(() => {
-    if (!projectId || !documentId) {
+    setViewingDocumentId(null);
+  }, [documentId]);
+
+  // Load the preview and plan for the selected version. A sanitized cache
+  // entry renders immediately, then the fresh response replaces it.
+  useEffect(() => {
+    if (!projectId || !previewDocumentId) {
       dispatch(setPreview(null));
       setDocumentPlan(null);
       setDocumentWarnings([]);
@@ -430,13 +447,13 @@ export function BlogWorkspace({
     let cancelled = false;
     const isCancelled = () => cancelled;
 
-    dispatch(setPreview(readBlogPreview(documentId)));
+    dispatch(setPreview(readBlogPreview(previewDocumentId)));
     setActionError(null);
     setActionErrorKind(null);
     setCopied(false);
-    void loadPreview(documentId, isCancelled);
+    void loadPreview(previewDocumentId, isCancelled);
 
-    void getBlogDocument(accessToken, projectId, documentId)
+    void getBlogDocument(accessToken, projectId, previewDocumentId)
       .then((document) => {
         if (cancelled) return;
         setDocumentPlan((document.plan as BlogPlanLike | null) ?? null);
@@ -454,7 +471,14 @@ export function BlogWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [accessToken, dispatch, documentId, loadPreview, projectId, reportAuthFailure]);
+  }, [
+    accessToken,
+    dispatch,
+    loadPreview,
+    previewDocumentId,
+    projectId,
+    reportAuthFailure,
+  ]);
 
   const handleSend = useCallback(
     async (message: string, brief: BlogBriefInput) => {
@@ -630,7 +654,7 @@ export function BlogWorkspace({
   }, [visiblePreview?.markdown]);
 
   const handleDownloadPdf = useCallback(async () => {
-    if (!projectId || !activeDocument) return;
+    if (!projectId || !exportDocument) return;
     setActionBusy("pdf");
     setActionError(null);
     setActionErrorKind(null);
@@ -638,8 +662,8 @@ export function BlogWorkspace({
       await downloadBlogPdf(
         accessToken,
         projectId,
-        activeDocument.id,
-        activeDocument.title,
+        exportDocument.id,
+        exportDocument.title,
       );
     } catch (caught) {
       if (isBlogUnauthorized(caught)) {
@@ -651,7 +675,7 @@ export function BlogWorkspace({
     } finally {
       setActionBusy(null);
     }
-  }, [accessToken, activeDocument, projectId, reportAuthFailure]);
+  }, [accessToken, exportDocument, projectId, reportAuthFailure]);
 
   const startDocumentRun = useCallback(
     async (kind: "revise" | "regenerate", instruction?: string) => {
@@ -801,10 +825,20 @@ export function BlogWorkspace({
           className={`ws-blog-preview ${showMobilePreview ? "ws-blog-preview--open" : ""}`}
         >
           <div className="ws-blog-preview-bar">
-            <h2 className="ws-blog-preview-bar-title">Preview</h2>
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <h2 className="ws-blog-preview-bar-title">Preview</h2>
+              <BlogVersionPicker
+                isViewingOlder={isViewingOlder}
+                onBackToLatest={() => setViewingDocumentId(null)}
+                onSelect={setViewingDocumentId}
+                options={versionOptions}
+                selectedId={previewDocumentId}
+                summary={versionSummary}
+              />
+            </div>
             <button
               aria-label="Close preview"
-              className="ws-btn3d ws-btn3d--ghost xl:hidden"
+              className="ws-btn3d ws-btn3d--ghost ws-blog-preview-close xl:hidden"
               onClick={() => setShowMobilePreview(false)}
               type="button"
             >
@@ -826,8 +860,8 @@ export function BlogWorkspace({
           {activeDocument ? (
             <BlogActions
               busy={actionBusy}
-              canRegenerate={!isBusy}
-              canRevise={!isBusy}
+              canRegenerate={!isBusy && !isViewingOlder}
+              canRevise={!isBusy && !isViewingOlder}
               copied={copied}
               disabled={isBusy}
               error={actionError}
