@@ -6,6 +6,7 @@ import type { BlogSession, BlogState } from "@/lib/api/blog";
 import {
   BLOG_SESSION_KEY,
   BLOG_STATE_CACHE_TTL_MS,
+  blogLoginRedirect,
   buildBlogBriefInput,
   deriveBlogViewState,
   isBlogUnauthorized,
@@ -14,6 +15,7 @@ import {
   parseCachedBlogState,
   resolveTargetWordCount,
   selectRestoredSession,
+  shouldRefreshExpiredToken,
   serializeCachedBlogState,
   validateBlogBrief,
 } from "./blog-workspace-model";
@@ -123,6 +125,23 @@ describe("blog workspace model", () => {
     ).toBe(true);
     expect(isBlogUnauthorized(new ApiError(500, "SERVER", "Error", "Retry"))).toBe(false);
     expect(isBlogUnauthorized(new Error("offline"))).toBe(false);
+  });
+
+  it("builds the blog login redirect with and without a session-expiry reason", () => {
+    expect(blogLoginRedirect()).toBe("/login?next=%2Fblog");
+    expect(blogLoginRedirect("session_expired")).toBe(
+      "/login?next=%2Fblog&reason=session_expired",
+    );
+  });
+
+  it("allows one token refresh before a 401 becomes a sign-out", () => {
+    const attempted = new Set<string>();
+    expect(shouldRefreshExpiredToken("token-a", attempted)).toBe(true);
+    attempted.add("token-a");
+    expect(shouldRefreshExpiredToken("token-a", attempted)).toBe(false);
+    expect(shouldRefreshExpiredToken("token-b", attempted)).toBe(true);
+    expect(shouldRefreshExpiredToken(null, attempted)).toBe(false);
+    expect(shouldRefreshExpiredToken("", attempted)).toBe(false);
   });
 
   it("derives the workspace view from loading, error, task, and messages", () => {

@@ -129,6 +129,22 @@ export function isBlogUnauthorized(caught: unknown): boolean {
   return caught instanceof ApiError && caught.status === 401;
 }
 
+/**
+ * A blog API 401 may be a stale local access token rather than a lost session.
+ * Allow one refresh attempt per token before treating it as a real sign-out.
+ */
+export function shouldRefreshExpiredToken(
+  accessToken: string | null | undefined,
+  attemptedTokens: ReadonlySet<string>,
+): boolean {
+  return Boolean(accessToken && !attemptedTokens.has(accessToken));
+}
+
+export function blogLoginRedirect(reason?: string): string {
+  const suffix = reason ? `&reason=${encodeURIComponent(reason)}` : "";
+  return `/login?next=${encodeURIComponent("/blog")}${suffix}`;
+}
+
 export type BlogViewState = "loading" | "error" | "generating" | "ready" | "empty";
 
 export function deriveBlogViewState({
