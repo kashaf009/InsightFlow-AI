@@ -5,8 +5,7 @@ import { useCallback, useEffect } from "react";
 
 import { AuthPageShell } from "@/features/auth/AuthPageShell";
 import { useAuth } from "@/features/auth/AuthProvider";
-import { WorkspaceEmblem3D } from "@/features/workspace/WorkspaceEmblem3D";
-import { WorkspaceShell } from "@/features/workspace/WorkspaceShell";
+import { BlogWorkspace } from "@/features/blog/BlogWorkspace";
 
 const NEXT_PATH = "/blog";
 
@@ -19,6 +18,14 @@ export default function BlogPage() {
       router.replace(`/login?next=${encodeURIComponent(NEXT_PATH)}`);
     }
   }, [router, status]);
+
+  const handleSessionExpired = useCallback(() => {
+    void signOut().finally(() => {
+      router.replace(
+        `/login?next=${encodeURIComponent(NEXT_PATH)}&reason=session_expired`,
+      );
+    });
+  }, [router, signOut]);
 
   const handleSignOut = useCallback(() => {
     void signOut().finally(() => {
@@ -39,20 +46,11 @@ export default function BlogPage() {
   }
 
   return (
-    <WorkspaceShell activeSection="blog" onSignOut={handleSignOut}>
-      <section className="mx-auto w-full max-w-5xl px-5 py-10 lg:px-10">
-        <div className="ws-card flex flex-col items-start gap-5 p-8" data-ws-reveal>
-          <WorkspaceEmblem3D className="ws-emblem--header" variant="blog" />
-          <div>
-            <h1 className="font-display text-2xl text-[#eef7ff]">Your article studio</h1>
-            <p className="mt-2 max-w-xl text-[14px] text-[#93aac8]">
-              The blog workspace is getting ready. Soon you can brief the agent, watch it
-              research and draft, and review a finished article here.
-            </p>
-          </div>
-        </div>
-      </section>
-    </WorkspaceShell>
+    <BlogWorkspace
+      accessToken={session.access_token}
+      onSessionExpired={handleSessionExpired}
+      onSignOut={handleSignOut}
+    />
   );
 }
 
