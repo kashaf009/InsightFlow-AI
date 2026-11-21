@@ -176,6 +176,30 @@ def test_entry_cap_prunes_the_oldest_files(tmp_path: Path) -> None:
     assert reloaded.get("final", payloads[4]) == {"document": "topic-4"}
 
 
+def test_prune_removes_expired_and_corrupt_files_on_startup(tmp_path: Path) -> None:
+    clock = FakeClock()
+    cache = BlogCache(tmp_path, max_entries=10, clock=clock)
+    fresh = {"topic": "fresh"}
+    stale = {"topic": "stale"}
+    cache.set("final", fresh, {"ok": True}, ttl_seconds=60)
+    cache.set("final", stale, {"old": True}, ttl_seconds=10)
+
+    stale_path = _entry_path(cache, "final", stale)
+    expired = json.loads(stale_path.read_text(encoding="utf-8"))
+    expired["expires_at"] = clock.now - 1
+    stale_path.write_text(json.dumps(expired), encoding="utf-8")
+
+    corrupt = cache.root / "ff" / "corrupt.json"
+    corrupt.parent.mkdir(parents=True, exist_ok=True)
+    corrupt.write_text("not json", encoding="utf-8")
+
+    reloaded = BlogCache(tmp_path, max_entries=10, clock=clock)
+    assert reloaded.prune() == 2
+    assert len(_files(reloaded)) == 1
+    assert reloaded.get("final", fresh) == {"ok": True}
+    assert reloaded.get("final", stale) is None
+
+
 def test_lru_eviction_falls_back_to_the_file(tmp_path: Path) -> None:
     cache = BlogCache(tmp_path, lru_size=1)
     first = {"topic": "first"}

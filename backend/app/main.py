@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -25,6 +26,7 @@ from .api.endpoints.runs import router as runs_router
 from .api.endpoints.validation import router as validation_router
 from .api.endpoints.versions import router as versions_router
 from .api.endpoints.workspace import router as workspace_router
+from .blog.cache import get_blog_cache
 from .blog.orchestration import recover_stale_blog_tasks
 from .config.settings import Settings, get_settings
 from .core.errors import (
@@ -44,6 +46,8 @@ from .services.orchestrator import recover_stale_tasks
 from .services.run_tasks import recover_stale_ingestion_runs
 from .services.storage import get_storage_for_bucket
 
+logger = logging.getLogger(__name__)
+
 
 def _recover_agent_tasks(settings: Settings) -> None:
     """Resume checkpointed agent tasks after a restart without blocking startup."""
@@ -62,6 +66,18 @@ def _recover_blog_tasks(settings: Settings) -> None:
     recover_stale_blog_tasks(settings)
 
 
+def _prune_blog_cache(settings: Settings) -> None:
+    """Remove stale blog cache files left behind by an earlier process."""
+
+    try:
+        removed = get_blog_cache(settings).prune()
+    except Exception:
+        # Cache hygiene is best-effort and must never block application startup.
+        return
+    if removed:
+        logger.info("pruned %s stale blog cache entries", removed)
+
+
 def create_app() -> FastAPI:
     """Create the API with public health and shared HTTP safeguards."""
 
@@ -72,6 +88,7 @@ def create_app() -> FastAPI:
         event_bus.bind_loop(asyncio.get_running_loop())
         _recover_agent_tasks(settings)
         _recover_blog_tasks(settings)
+        _prune_blog_cache(settings)
         yield
 
     application = FastAPI(
