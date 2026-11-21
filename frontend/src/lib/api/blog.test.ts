@@ -147,6 +147,23 @@ describe("blog API client", () => {
     ]);
   });
 
+  it("sends the access token as Bearer and the project id in the path", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(() => jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getBlogState("jwt-token", "project-uuid", "session-uuid");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "http://localhost:8000/api/v1/projects/project-uuid/blog/sessions/session-uuid/state",
+    );
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer jwt-token");
+    expect(headers.get("Accept")).toBe("application/json");
+  });
+
   it("posts revision and regeneration payloads", async () => {
     vi.stubGlobal(
       "fetch",

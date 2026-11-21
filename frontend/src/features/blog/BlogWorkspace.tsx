@@ -258,7 +258,7 @@ export function BlogWorkspace({
       const cached = readCachedState(sessionId);
       if (cached && activeSessionRef.current === sessionId) applyState(cached);
       try {
-        const state = await getBlogState(activeProjectId, accessToken, sessionId);
+        const state = await getBlogState(accessToken, activeProjectId, sessionId);
         if (
           requestId !== loadRequestRef.current ||
           activeSessionRef.current !== sessionId
