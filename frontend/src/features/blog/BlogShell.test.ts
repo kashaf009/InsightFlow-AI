@@ -46,4 +46,12 @@ describe("BlogShell", () => {
     expect(render()).not.toContain("Sign out");
     expect(render(true)).toContain("Sign out");
   });
+
+  it("keeps button icons centered with their labels", () => {
+    const markup = render();
+
+    expect(markup).toContain("ws-btn3d]:!inline-flex");
+    expect(markup).toContain("ws-btn3d]:!items-center");
+    expect(markup).toContain("ws-icon]:!leading-none");
+  });
 });
