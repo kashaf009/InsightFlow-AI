@@ -173,4 +173,20 @@ describe("createBlogAuthRecovery", () => {
     await expect(recovery.handleExpired("stale")).resolves.toBe("rejected");
     expect(refreshSession).toHaveBeenCalledTimes(1);
   });
+
+  it("stops refreshing when the backend rejects the refreshed token too", async () => {
+    const refreshSession = vi.fn(async () => ({ accessToken: "fresh" }));
+    const getSession = vi.fn(async () => ({ accessToken: "stale" }));
+    const onRecovered = vi.fn();
+    const recovery = createBlogAuthRecovery({ getSession, refreshSession, onRecovered });
+
+    await expect(recovery.handleExpired("stale")).resolves.toBe("recovered");
+
+    // The server rejected the fresh token as well. Without a cooldown each
+    // 401 would mint another token and remount the workspace forever.
+    getSession.mockResolvedValue({ accessToken: "fresh" });
+    await expect(recovery.handleExpired("fresh")).resolves.toBe("rejected");
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+  });
 });

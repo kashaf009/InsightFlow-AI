@@ -40,6 +40,16 @@ export default function BlogPage() {
     [router],
   );
 
+  // Keep these identities stable. AuthProvider replaces `session` (and therefore
+  // `signOut`) on every token-refresh event; if that flowed into
+  // `handleSessionExpired`, the workspace would reinitialize on each refresh.
+  const signOutRef = useRef(signOut);
+  const redirectRef = useRef(redirectToLogin);
+  useEffect(() => {
+    signOutRef.current = signOut;
+    redirectRef.current = redirectToLogin;
+  }, [redirectToLogin, signOut]);
+
   useEffect(() => {
     if (status === "signed-out") redirectToLogin();
   }, [redirectToLogin, status]);
@@ -104,12 +114,12 @@ export default function BlogPage() {
       if (result === "failed") {
         // Supabase holds no session. Clear any residual auth state so the
         // login page does not bounce straight back to /blog.
-        await signOut();
-        redirectToLogin("session_expired");
+        await signOutRef.current();
+        redirectRef.current("session_expired");
       }
       return result;
     },
-    [getRecovery, redirectToLogin, signOut],
+    [getRecovery],
   );
 
   const handleSignOut = useCallback(() => {

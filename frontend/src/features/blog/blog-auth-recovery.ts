@@ -2,6 +2,13 @@ export type BlogAuthRecoveryResult = "recovered" | "rejected" | "failed";
 
 export type BlogAuthRecoverySession = { accessToken: string | null };
 
+/**
+ * A second forced refresh inside this window means the backend is rejecting
+ * every token we produce. Retrying would keep minting a new token and remounting
+ * the workspace, so stop and show the recoverable error instead.
+ */
+const REFRESH_COOLDOWN_MS = 60_000;
+
 export type BlogAuthRecoveryOptions = {
   /**
    * Return the session Supabase currently holds. This may still be the token
@@ -43,6 +50,7 @@ export function createBlogAuthRecovery(
   options: BlogAuthRecoveryOptions,
 ): BlogAuthRecovery {
   let inFlight: Promise<BlogAuthRecoveryResult> | null = null;
+  let lastForcedRefreshAt = 0;
 
   const run = async (failedToken?: string | null): Promise<BlogAuthRecoveryResult> => {
     let current: BlogAuthRecoverySession;
@@ -69,7 +77,11 @@ export function createBlogAuthRecovery(
      * refresh with its own auto-refresh, and the rotating refresh token is
      * handled by Supabase, so one forced refresh is safe here.
      */
-    if (options.refreshSession) {
+    if (
+      options.refreshSession &&
+      Date.now() - lastForcedRefreshAt >= REFRESH_COOLDOWN_MS
+    ) {
+      lastForcedRefreshAt = Date.now();
       try {
         const refreshed = await options.refreshSession();
         if (!refreshed.accessToken) {
