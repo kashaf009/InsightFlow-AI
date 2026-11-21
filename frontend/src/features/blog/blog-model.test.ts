@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+
+import type {
+  BlogDocumentSummary,
+  BlogState,
+  BlogStreamEvent,
+  BlogThought,
+} from "@/lib/api/blog";
+import {
+  activeBlogDocument,
+  blogNodeLabel,
+  blogTaskStatusLabel,
+  buildSectionChecklist,
+  dedupeBlogThoughts,
+  groupBlogThoughts,
+  isBlogTaskActive,
+  mapBlogState,
+  thoughtFromStreamEvent,
+  thoughtNode,
+  thoughtStatus,
+} from "./blog-model";
+
+function thought(
+  id: string,
+  node: string,
+  status: string,
+  createdAt: string,
+  metadata: Record<string, unknown> = {},
+): BlogThought {
+  return {
+    id,
+    task_id: "task-1",
+    thought_type: `blog.${node}`,
+    content: `Thought ${id}`,
+    metadata_json: { node, status, ...metadata },
+    created_at: createdAt,
+  };
+}
+
+const documentSummary = (id: string): BlogDocumentSummary => ({
+  id,
+  conversation_id: "session-1",
+  version: 1,
+  supersedes_id: null,
+  status: "ready",
+  title: "Article",
+  slug: "article",
+  mode: "direct",
+  word_count: 500,
+  reading_time_minutes: 3,
+  has_pdf: false,
+  has_cover: false,
+  source_count: 0,
+  image_count: 0,
+  created_at: "2026-11-21T10:00:00Z",
+  updated_at: "2026-11-21T10:00:00Z",
+});
+
+describe("blog state model", () => {
+  it("labels known and unknown nodes", () => {
+    expect(blogNodeLabel("write_section")).toBe("Writing sections");
+    expect(blogNodeLabel("custom_node")).toBe("custom node");
+  });
+
+  it("reads node and status from trace metadata", () => {
+    const item = thought("t1", "router", "completed", "2026-11-21T10:00:00Z");
+    expect(thoughtNode(item)).toBe("router");
+    expect(thoughtStatus(item)).toBe("completed");
+    expect(thoughtNode({ ...item, metadata_json: {} })).toBe("unknown");
+    expect(thoughtStatus({ ...item, metadata_json: {} })).toBe("info");
+  });
+
+  it("deduplicates thoughts by id", () => {
+    const items = [
+      thought("t1", "router", "completed", "2026-11-21T10:00:00Z"),
+      thought("t1", "router", "completed", "2026-11-21T10:00:00Z"),
+      thought("t2", "research", "running", "2026-11-21T10:01:00Z"),
+    ];
+    expect(dedupeBlogThoughts(items).map((item) => item.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("groups thoughts by node with the current spinner and a duration", () => {
+    const groups = groupBlogThoughts([
+      thought("t1", "router", "running", "2026-11-21T10:00:00Z"),
+      thought("t2", "router", "completed", "2026-11-21T10:00:02Z"),
+      thought("t3", "write_section", "running", "2026-11-21T10:00:03Z", {
+        section_id: "intro",
+      }),
+      thought("t4", "write_section", "running", "2026-11-21T10:00:07Z", {
+        section_id: "body",
+      }),
+    ]);
+
+    expect(groups.map((group) => group.node)).toEqual(["router", "write_section"]);
+    expect(groups[0].label).toBe("Choosing a research strategy");
+    expect(groups[0].thoughts.map((item) => item.id)).toEqual(["t1", "t2"]);
+    expect(groups[0].durationMs).toBe(2000);
+    expect(groups[0].isCurrent).toBe(false);
+    expect(groups[1].thoughts.map((item) => item.id)).toEqual(["t3", "t4"]);
+    expect(groups[1].isCurrent).toBe(true);
+  });
+
+  it("derives the section checklist from worker metadata", () => {
+    const plan = {
+      sections: [
+        { id: "intro", heading: "Introduction" },
+        { id: "body", heading: "Body" },
+        { id: "conclusion", heading: "Conclusion" },
+      ],
+    };
+    const thoughts = [
+      thought("t1", "write_section", "completed", "2026-11-21T10:00:00Z", {
+        section_id: "intro",
+        word_count: 120,
+      }),
+      thought("t2", "write_section", "running", "2026-11-21T10:00:01Z", {
+        section_id: "body",
+      }),
+      thought("t3", "write_section", "warning", "2026-11-21T10:00:02Z", {
+        section_id: "conclusion",
+      }),
+    ];
+
+    expect(buildSectionChecklist(plan, thoughts)).toEqual([
+      { id: "intro", heading: "Introduction", status: "done", wordCount: 120 },
+      { id: "body", heading: "Body", status: "writing", wordCount: 0 },
+      { id: "conclusion", heading: "Conclusion", status: "failed", wordCount: 0 },
+    ]);
+    expect(buildSectionChecklist(null, thoughts)).toEqual([]);
+  });
+
+  it("classifies and labels task statuses", () => {
+    expect(isBlogTaskActive("running")).toBe(true);
+    expect(isBlogTaskActive("waiting_human")).toBe(true);
+    expect(isBlogTaskActive("completed")).toBe(false);
+    expect(isBlogTaskActive(null)).toBe(false);
+    expect(blogTaskStatusLabel("running")).toBe("Writing your article");
+    expect(blogTaskStatusLabel(null)).toBe("Not started");
+    expect(blogTaskStatusLabel("custom_state")).toBe("custom state");
+  });
+
+  it("normalizes a state response for the store", () => {
+    const state: BlogState = {
+      conversation: {
+        id: "session-1",
+        project_id: "project-1",
+        title: null,
+        status: "active",
+        created_at: "2026-11-21T10:00:00Z",
+        updated_at: "2026-11-21T10:00:00Z",
+      },
+      messages: [],
+      thoughts: [
+        thought("t1", "router", "completed", "2026-11-21T10:00:00Z"),
+        thought("t1", "router", "completed", "2026-11-21T10:00:00Z"),
+      ],
+      active_task: {
+        id: "task-1",
+        conversation_id: "session-1",
+        task_type: "blog_generate",
+        status: "running",
+        progress_percent: 30,
+        current_step: "Writing sections",
+        step_index: 2,
+        completed_steps: ["router"],
+        result_json: null,
+        error_json: { code: "BLOG_RESEARCH_FAILED" },
+        created_at: "2026-11-21T10:00:00Z",
+        updated_at: "2026-11-21T10:00:00Z",
+      },
+      documents: [documentSummary("d1")],
+      active_document_id: null,
+      is_generating: false,
+    };
+
+    const replay = mapBlogState(state);
+
+    expect(replay.messages).toEqual([]);
+    expect(replay.thoughts.map((item) => item.id)).toEqual(["t1"]);
+    expect(replay.task).toMatchObject({
+      id: "task-1",
+      progress_percent: 30,
+      error: { code: "BLOG_RESEARCH_FAILED" },
+    });
+    expect(replay.documents[0].id).toBe("d1");
+    expect(replay.activeDocumentId).toBe("d1");
+    expect(replay.isGenerating).toBe(true);
+  });
+
+  it("converts thought stream events and ignores other frames", () => {
+    const event: BlogStreamEvent = {
+      type: "thought",
+      id: "t1",
+      task_id: "task-1",
+      thought_type: "blog.research",
+      content: "Found 3 sources",
+      metadata: { node: "research", status: "completed" },
+      created_at: "2026-11-21T10:00:00Z",
+    };
+
+    expect(thoughtFromStreamEvent(event)).toEqual({
+      id: "t1",
+      task_id: "task-1",
+      thought_type: "blog.research",
+      content: "Found 3 sources",
+      metadata_json: { node: "research", status: "completed" },
+      created_at: "2026-11-21T10:00:00Z",
+    });
+    expect(thoughtFromStreamEvent({ type: "done" })).toBeNull();
+    expect(thoughtFromStreamEvent({ type: "thought" })).toBeNull();
+    expect(thoughtFromStreamEvent({ type: "thought", id: "t2" }, "task-1")?.task_id).toBe(
+      "task-1",
+    );
+  });
+
+  it("selects the active document with a first-document fallback", () => {
+    const documents = [documentSummary("d1"), documentSummary("d2")];
+    expect(activeBlogDocument(documents, "d2")?.id).toBe("d2");
+    expect(activeBlogDocument(documents, "missing")?.id).toBe("d1");
+    expect(activeBlogDocument([], null)).toBeNull();
+  });
+});
