@@ -20,7 +20,9 @@ from sqlalchemy.orm import Session
 
 from ...blog.media import (
     content_type_for,
+    delete_media,
     image_id_from_uri,
+    list_image_keys,
     read_media,
     signed_media_url,
     verify_media_token,
@@ -47,6 +49,7 @@ from ...core.errors import (
     BlogPDFError,
     ConversationNotFoundError,
     ProjectNotFoundError,
+    StorageConfigurationError,
 )
 from ...core.limiter import limiter
 from ...core.ownership import owner_id_for
@@ -258,6 +261,31 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 def _blog_media_storage(settings: Settings = Depends(get_settings)) -> StorageAdapter:
     return get_storage_for_bucket(settings, settings.blog_media_bucket)
+
+
+def _blog_media_cleanup_storage(
+    settings: Settings = Depends(get_settings),
+) -> StorageAdapter | None:
+    """Best-effort storage for deletion; a broken config must not block cleanup."""
+
+    try:
+        return get_storage_for_bucket(settings, settings.blog_media_bucket)
+    except StorageConfigurationError:
+        logger.debug("blog media storage unavailable for session cleanup", exc_info=False)
+        return None
+
+
+def _blog_session_media_keys(session: Session, conversation_id: UUID, owner_id: UUID) -> list[str]:
+    """Collect every image and cached PDF key across all versions of a session."""
+
+    keys: list[str] = []
+    documents = BlogDocumentRepository.list_for_conversation(session, conversation_id, owner_id)
+    for document in documents:
+        if document.pdf_storage_path:
+            keys.append(document.pdf_storage_path)
+        images = BlogImageRepository.list_for_blog(session, document.id)
+        keys.extend(list_image_keys(images))
+    return keys
 
 
 def _validate(model: Any, payload: Any) -> Any | None:
@@ -536,10 +564,12 @@ def delete_blog_session(
     user: CurrentUser = Depends(get_current_user),
     session: Session = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
+    storage: StorageAdapter | None = Depends(_blog_media_cleanup_storage),
 ) -> Response:
     _require_blog(settings)
     owner_id = owner_id_for(user)
     conversation = _owned_conversation(session, project_id, session_id, owner_id)
+    media_keys = _blog_session_media_keys(session, session_id, owner_id)
     try:
         ConversationRepository.delete(session, conversation)
     except SQLAlchemyError:
@@ -550,6 +580,12 @@ def delete_blog_session(
             "The blog session could not be deleted.",
             "Try again in a moment.",
         ) from None
+
+    # Files are removed only after the rows are gone, so a failed DB delete
+    # never leaves documents pointing at missing media. Cleanup is best-effort:
+    # an unreachable bucket must not turn a successful delete into an error.
+    if storage is not None:
+        delete_media(storage, media_keys)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
