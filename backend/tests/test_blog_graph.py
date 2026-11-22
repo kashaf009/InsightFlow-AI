@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.blog.graph import build_blog_graph
+from app.blog.graph import REPAIR_NODE, build_blog_graph, fanout_after_quality
 from app.blog.nodes.dispatch import WORKER_NODE
 from app.blog.nodes.finalize import FINALIZE_NOT_PERSISTED
 from app.blog.nodes.images import IMAGE_GENERATION_FAILED
@@ -66,6 +66,12 @@ def _normalize_media(markdown: str) -> str:
     """Replace random blog-media UUIDs so two runs can be compared."""
 
     return re.sub(r"blog-media://[0-9a-f-]{36}", "blog-media://IMAGE_ID", markdown)
+
+
+def test_fanout_after_quality_runs_editors_in_parallel_or_repairs() -> None:
+    assert fanout_after_quality({}) == ["seo", "image_decider"]
+    assert fanout_after_quality({"repair_sections": []}) == ["seo", "image_decider"]
+    assert fanout_after_quality({"repair_sections": ["conclusion"]}) == [REPAIR_NODE]
 
 
 def test_direct_route_completes_without_tavily() -> None:

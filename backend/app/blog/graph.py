@@ -9,7 +9,9 @@ The only graph-specific logic lives here:
 * routing after the router (research vs. direct),
 * the ``Send`` fan-out from dispatch,
 * the bounded quality repair loop (drop the stale drafts for failing sections
-  with ``Overwrite``, then re-run only those workers).
+  with ``Overwrite``, then re-run only those workers),
+* the parallel post-quality editors (SEO and image planning read the same
+  settled draft, so they run in one superstep and join before prompt writing).
 """
 
 from __future__ import annotations
@@ -50,6 +52,18 @@ def route_after_router(state: BlogGraphState) -> str:
     """Send research briefs through Tavily; everything else goes straight to planning."""
 
     return "research" if state.get("mode") == "research" else "direct"
+
+
+def fanout_after_quality(state: BlogGraphState) -> list[str]:
+    """Repair first, otherwise run the independent editors in parallel.
+
+    SEO metadata and the image plan both read the final merged draft and do not
+    depend on each other, so they can share a superstep. Repair must stay
+    exclusive: it regenerates sections and passes through merge again, which
+    would make any editor output stale.
+    """
+
+    return [REPAIR_NODE] if route_after_quality(state) == "repair" else ["seo", "image_decider"]
 
 
 def dispatch_repair_sections(state: BlogGraphState) -> list[Send]:
@@ -144,11 +158,11 @@ def build_blog_graph(
     builder.add_edge("merge", "quality")
     builder.add_conditional_edges(
         "quality",
-        route_after_quality,
-        {"repair": REPAIR_NODE, "seo": "seo"},
+        fanout_after_quality,
+        [REPAIR_NODE, "seo", "image_decider"],
     )
     builder.add_conditional_edges(REPAIR_NODE, dispatch_repair_sections, [WORKER_NODE])
-    builder.add_edge("seo", "image_decider")
+    builder.add_edge("seo", "image_prompts")
     builder.add_edge("image_decider", "image_prompts")
     builder.add_edge("image_prompts", "image_generate")
     builder.add_edge("image_generate", "image_place")
@@ -163,5 +177,6 @@ __all__ = [
     "build_blog_graph",
     "build_repair_dispatch_node",
     "dispatch_repair_sections",
+    "fanout_after_quality",
     "route_after_router",
 ]
