@@ -171,7 +171,9 @@ def _message_response(message: Message) -> MessageResponse:
     )
 
 
-def _document_summary(session: Session, document: BlogDocument) -> BlogDocumentSummary:
+def _document_summary(
+    document: BlogDocument, *, source_count: int, image_count: int
+) -> BlogDocumentSummary:
     return BlogDocumentSummary(
         id=document.id,
         conversation_id=document.conversation_id,
@@ -185,8 +187,8 @@ def _document_summary(session: Session, document: BlogDocument) -> BlogDocumentS
         reading_time_minutes=document.reading_time_minutes,
         has_pdf=bool(document.pdf_storage_path),
         has_cover=document.cover_image_id is not None,
-        source_count=len(BlogSourceRepository.list_for_blog(session, document.id)),
-        image_count=len(BlogImageRepository.list_for_blog(session, document.id)),
+        source_count=source_count,
+        image_count=image_count,
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
@@ -337,7 +339,11 @@ def _document_response(
     sources = BlogSourceRepository.list_for_blog(session, document.id)
     images = BlogImageRepository.list_for_blog(session, document.id)
     return BlogDocumentResponse(
-        summary=_document_summary(session, document),
+        summary=_document_summary(
+            document,
+            source_count=len(sources),
+            image_count=len(images),
+        ),
         brief=document.brief_json if isinstance(document.brief_json, dict) else {},
         plan=_validate(BlogPlan, document.plan_json),
         research=_validate(ResearchBundle, document.research_json),
@@ -707,6 +713,9 @@ def get_blog_state(
 
     active_task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
     documents = BlogDocumentRepository.list_for_conversation(session, conversation.id, owner_id)
+    counts = BlogDocumentRepository.resource_counts(
+        session, [document.id for document in documents]
+    )
     task_state = (
         active_task.state_json if active_task and isinstance(active_task.state_json, dict) else {}
     )
@@ -741,7 +750,14 @@ def get_blog_state(
                 session, conversation.id, limit=_THOUGHT_REPLAY_LIMIT
             )
         ],
-        documents=[_document_summary(session, document) for document in documents],
+        documents=[
+            _document_summary(
+                document,
+                source_count=counts.get(document.id, (0, 0))[0],
+                image_count=counts.get(document.id, (0, 0))[1],
+            )
+            for document in documents
+        ],
         active_document_id=active_document_id,
         is_generating=is_generating,
     )

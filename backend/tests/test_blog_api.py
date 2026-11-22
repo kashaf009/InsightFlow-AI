@@ -17,6 +17,7 @@ from app.db.models import (
     AgentTask,
     BlogDocument,
     BlogImage,
+    BlogSource,
     Conversation,
     Project,
 )
@@ -30,7 +31,7 @@ from app.db.repositories.blog import (
 from app.db.session import get_db_session
 from app.main import create_app
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -353,6 +354,66 @@ def test_state_shape_reports_active_work(
     assert body["documents"][0]["status"] == "generating"
     assert any(message["role"] == "user" for message in body["messages"])
     assert body["thoughts"] == []
+
+
+def test_state_reports_resource_counts_for_every_version(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    conversation = session.scalar(select(Conversation).where(Conversation.id == UUID(session_id)))
+    assert conversation is not None
+
+    for version in (1, 2):
+        document = BlogDocumentRepository.create(
+            session,
+            owner_id=USER_A,
+            project_id=PROJECT_A,
+            conversation_id=conversation.id,
+            task_id=None,
+            version=version,
+            brief={"topic": "Data quality", "target_word_count": 600},
+            status="ready",
+        )
+        document.content_markdown = f"# Version {version}\n\n## Section\n\nBody."
+        for index, source in enumerate(make_sources()[: version + 1]):
+            session.add(
+                BlogSource(
+                    blog_id=document.id,
+                    source_key=f"v{version}-s{index}",
+                    url=source["url"],
+                    title=source["title"],
+                    domain=source["domain"],
+                    snippet=source["snippet"],
+                    score=source["score"],
+                    credibility=source["credibility"],
+                )
+            )
+        for index in range(version):
+            session.add(
+                BlogImage(
+                    blog_id=document.id,
+                    owner_id=USER_A,
+                    role="inline",
+                    prompt="a test image",
+                    alt_text="test",
+                    status="ready",
+                    storage_path=f"v{version}-{index}.png",
+                )
+            )
+    session.commit()
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/state",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    versions = {item["version"]: item for item in response.json()["documents"]}
+    assert versions[1]["source_count"] == 2
+    assert versions[1]["image_count"] == 1
+    assert versions[2]["source_count"] == 3
+    assert versions[2]["image_count"] == 2
 
 
 def test_disabled_blog_returns_standard_error(
