@@ -454,3 +454,31 @@ variables.
 If `BLOG_ENABLED=false`, blog endpoints return a safe `BLOG_DISABLED` envelope
 instead of calling the LLM or storage. `BLOG_ENABLED=true` without the required
 keys is treated as not configured and produces the same safe error.
+
+### 9.1 Live acceptance run
+
+`scripts/blog_acceptance.py` is the executable form of the manual acceptance
+script in `blog_plan.md` §9.4. It uses only the Python standard library and
+calls the real backend, Tavily, Euri, and storage. It checks routing, the graph
+trace, sources, images, preview, PDF export, revision lineage, restore after a
+reload, and deletion of rows and capability links.
+
+Start the backend **without `--reload`**: a reload during generation cancels
+the task and looks like a network failure. You need a signed-in user's Supabase
+access token and the UUID of a project they own. Neither belongs in a file that
+is committed.
+
+```bash
+BLOG_ACCESS_TOKEN=... BLOG_PROJECT_ID=... \
+  python3 scripts/blog_acceptance.py --yes
+```
+
+Optional: `BLOG_BASE_URL` (default `http://127.0.0.1:8000`),
+`BLOG_ACCEPTANCE_TIMEOUT` (default 900 seconds), and `BLOG_ACCEPTANCE_KEEP=1`
+to keep the generated session for inspection. Without `--keep`, a passing run
+deletes its own session; a failing run always keeps it and prints the ID. The
+script never prints the access token or signed media URLs.
+
+The run costs two text generations, at least one image generation, and two PDF
+renders. The default rate limit is `10/hour`, so one run is safe but repeated
+runs may need a lower `blog_rate_limit` for the test account.
