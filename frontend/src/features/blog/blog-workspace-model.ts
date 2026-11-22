@@ -89,7 +89,7 @@ export function resolveTargetWordCount(
 ): number | null {
   if (selection !== "custom") return Number(selection);
   const parsed = Number.parseInt(customValue, 10);
-  return Number.isFinite(parsed) && parsed >= 300 && parsed <= 8000 ? parsed : null;
+  return Number.isFinite(parsed) && parsed >= 300 && parsed <= 5000 ? parsed : null;
 }
 
 export function normalizeKeywords(raw: string): string[] {
