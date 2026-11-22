@@ -73,6 +73,27 @@ class BlogDocumentRepository:
         return list(session.scalars(statement))
 
     @staticmethod
+    def resource_counts(session: Session, document_ids: list[UUID]) -> dict[UUID, tuple[int, int]]:
+        """Return ``(source_count, image_count)`` for many documents in two reads."""
+
+        counts: dict[UUID, list[int]] = {document_id: [0, 0] for document_id in document_ids}
+        if not counts:
+            return {}
+        for document_id, total in session.execute(
+            select(BlogSource.blog_id, func.count())
+            .where(BlogSource.blog_id.in_(document_ids))
+            .group_by(BlogSource.blog_id)
+        ):
+            counts[document_id][0] = int(total)
+        for document_id, total in session.execute(
+            select(BlogImage.blog_id, func.count())
+            .where(BlogImage.blog_id.in_(document_ids))
+            .group_by(BlogImage.blog_id)
+        ):
+            counts[document_id][1] = int(total)
+        return {document_id: (values[0], values[1]) for document_id, values in counts.items()}
+
+    @staticmethod
     def get_latest_for_conversation(
         session: Session, conversation_id: UUID, owner_id: UUID
     ) -> BlogDocument | None:
