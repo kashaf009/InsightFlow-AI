@@ -482,3 +482,6 @@ script never prints the access token or signed media URLs.
 The run costs two text generations, at least one image generation, and two PDF
 renders. The default rate limit is `10/hour`, so one run is safe but repeated
 runs may need a lower `blog_rate_limit` for the test account.
+
+For the migration/bucket/index runbook and the browser QA checklist, see
+`docs/BLOG_LIVE_VERIFICATION.md`.
