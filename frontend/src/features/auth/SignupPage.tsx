@@ -131,14 +131,14 @@ export function SignupPage() {
   if (status === "unconfigured" || !supabase) return <AuthUnavailableMessage />;
 
   return (
-    <AuthPageShell>
+    <AuthPageShell showBrand>
       <section className="auth-content">
         <header className="auth-title-block">
           <div className="auth-eyebrow">
             <span aria-hidden="true" className="auth-dot" />
             INSIGHTFLOW INTELLIGENCE
           </div>
-          <h1 className="auth-title home-display">Create your account</h1>
+          <h1 className="auth-title auth-display">Create your account</h1>
           <p className="auth-subtitle">
             Start turning raw sales data into actionable answers.
           </p>
@@ -333,6 +333,27 @@ export function SignupPage() {
           )}
         </div>
 
+        <div className="auth-trust">
+          <span className="auth-trust-item">
+            <span aria-hidden="true" className="auth-icon">
+              verified
+            </span>
+            Verified KPIs
+          </span>
+          <span className="auth-trust-item">
+            <span aria-hidden="true" className="auth-icon">
+              history
+            </span>
+            Evidence trail
+          </span>
+          <span className="auth-trust-item">
+            <span aria-hidden="true" className="auth-icon">
+              lock
+            </span>
+            Private workspace
+          </span>
+        </div>
+
         <p className="auth-notice">
           Supabase manages identity securely. Your account session is used only to protect
           your InsightFlow workspace.
@@ -363,7 +384,7 @@ function ConfirmationView({
           <span aria-hidden="true" className="auth-dot" />
           Verification Link Dispatched
         </div>
-        <h2 className="auth-confirmation-heading home-display">Check your email</h2>
+        <h2 className="auth-confirmation-heading auth-display">Check your email</h2>
         <p className="auth-confirmation-copy">
           We sent a confirmation link to <strong>{email}</strong>. Click it to activate
           your account and continue to your workspace.
@@ -407,7 +428,7 @@ function AuthStatusMessage({ title, message }: { title: string; message: string 
           <span aria-hidden="true" className="auth-dot" />
           InsightFlow Intelligence
         </div>
-        <h1 className="auth-title home-display">{title}</h1>
+        <h1 className="auth-title auth-display">{title}</h1>
         <p className="auth-subtitle">{message}</p>
       </section>
     </AuthPageShell>
@@ -422,7 +443,7 @@ function AuthUnavailableMessage() {
           <span aria-hidden="true" className="auth-dot" />
           InsightFlow Intelligence
         </div>
-        <h1 className="auth-title home-display">Authentication is not configured</h1>
+        <h1 className="auth-title auth-display">Authentication is not configured</h1>
         <p className="auth-subtitle">
           Add the public Supabase URL and anon key to <code>frontend/.env.local</code>,
           then restart the frontend.

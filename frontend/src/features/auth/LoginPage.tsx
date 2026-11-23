@@ -88,14 +88,14 @@ export function LoginPage() {
   }
 
   return (
-    <AuthPageShell>
+    <AuthPageShell showBrand>
       <section className="auth-content">
         <header className="auth-title-block">
           <div className="auth-eyebrow">
             <span aria-hidden="true" className="auth-dot" />
             InsightFlow Intelligence
           </div>
-          <h1 className="auth-title home-display">Welcome back</h1>
+          <h1 className="auth-title auth-display">Welcome back</h1>
           <p className="auth-subtitle">
             Enter your credentials to access your sales workspace.
           </p>
@@ -222,6 +222,27 @@ export function LoginPage() {
           </div>
         </div>
 
+        <div className="auth-trust">
+          <span className="auth-trust-item">
+            <span aria-hidden="true" className="auth-icon">
+              verified
+            </span>
+            Verified KPIs
+          </span>
+          <span className="auth-trust-item">
+            <span aria-hidden="true" className="auth-icon">
+              history
+            </span>
+            Evidence trail
+          </span>
+          <span className="auth-trust-item">
+            <span aria-hidden="true" className="auth-icon">
+              lock
+            </span>
+            Private workspace
+          </span>
+        </div>
+
         <p className="auth-notice">
           Supabase securely manages identity. InsightFlow uses your verified session to
           protect project data through the API.
@@ -239,7 +260,7 @@ function AuthLoadingMessage({ message }: { message: string }) {
           <span aria-hidden="true" className="auth-dot" />
           InsightFlow Intelligence
         </div>
-        <h1 className="auth-title home-display">Loading</h1>
+        <h1 className="auth-title auth-display">Loading</h1>
         <p className="auth-subtitle">{message}</p>
       </section>
     </AuthPageShell>
@@ -254,7 +275,7 @@ function AuthUnavailableMessage() {
           <span aria-hidden="true" className="auth-dot" />
           InsightFlow Intelligence
         </div>
-        <h1 className="auth-title home-display">Authentication is not configured</h1>
+        <h1 className="auth-title auth-display">Authentication is not configured</h1>
         <p className="auth-subtitle">
           Add the public Supabase URL and anon key to <code>frontend/.env.local</code>,
           then restart the frontend.
