@@ -53,14 +53,14 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <AuthPageShell>
+    <AuthPageShell showBrand>
       <section className="auth-content">
         <header className="auth-title-block">
           <div className="auth-eyebrow">
             <span aria-hidden="true" className="auth-dot" />
             InsightFlow Intelligence
           </div>
-          <h1 className="auth-title home-display">Reset your password</h1>
+          <h1 className="auth-title auth-display">Reset your password</h1>
           <p className="auth-subtitle">We’ll send a secure link to your work email.</p>
         </header>
         <div className="auth-card">
@@ -79,18 +79,24 @@ export default function ForgotPasswordPage() {
               <label className="auth-label" htmlFor="reset-email">
                 Work email
               </label>
-              <input
-                autoComplete="email"
-                className="auth-input"
-                id="reset-email"
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@company.com"
-                required
-                type="email"
-                value={email}
-              />
+              <div className="auth-input-wrap">
+                <span aria-hidden="true" className="auth-input-icon auth-icon">
+                  mail
+                </span>
+                <input
+                  autoComplete="email"
+                  className="auth-input has-icon"
+                  id="reset-email"
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@company.com"
+                  required
+                  type="email"
+                  value={email}
+                />
+              </div>
             </div>
             <button
+              aria-busy={isSubmitting}
               className="auth-submit auth-focus"
               disabled={isSubmitting}
               type="submit"

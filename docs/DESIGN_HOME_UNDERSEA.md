@@ -64,12 +64,12 @@ motion:
 
 # Deep Current — InsightFlow AI Home Theme
 
-> **Scope.** This document describes the undersea marketing theme used by the
-> home page (`/`). The rest of the product — auth, chat workspace, dashboards,
-> reports — still uses the light **Calm Editorial Intelligence** system in
-> [`DESIGN.md`](./DESIGN.md). Keep the two systems separate: do not leak
-> `.home-*` tokens into app surfaces, and do not import the old paper palette
-> into the home page.
+> **Scope.** This document describes the Deep Current system used by the home
+> page (`/`), the authentication screens (`/login`, `/signup`,
+> `/forgot-password`, `/auth/callback`), and the authenticated workspace. Each
+> surface owns a separate class namespace — `.home-*`, `.auth-*`, and
+> `.workspace-*` / `.ws-*` — but all three share the same navy/blue palette and
+> glass materials. Do not leak one namespace's component classes into another.
 
 ## Brand & Style
 
@@ -263,8 +263,8 @@ App surfaces use **Geist** for UI, data labels, body copy, and headings, with
 product interfaces: it stays crisp at 11–13px on dark surfaces, has rigorous
 numerals, and its slightly technical geometry matches the Deep Current precision
 better than a humanist UI face or an editorial serif. Display headings are Geist
-500 with −0.025em tracking. Material Symbols stay for icons. Marketing
-(`Newsreader` + Plus Jakarta Sans) and auth type are unchanged.
+500 with −0.025em tracking. Material Symbols stay for icons. Marketing and auth
+use Newsreader for display and Plus Jakarta Sans for UI, as they did before.
 
 ### Palette mapping
 
@@ -347,6 +347,33 @@ Recharts grid lines use `#1b3d6b`, axes `#2a5486`, tick labels `#7f9ab9` /
 `#b6c9e2`, the line `#7dd3fc`, and bars `#38bdf8`. Tooltips set an explicit
 `#071733` background, `#2a5486` border, and `#eef7ff` text instead of inheriting
 light-theme defaults.
+
+### Auth surfaces
+
+Login, signup, and password reset share `AuthPageShell` and the `.auth-*`
+stylesheet in `frontend/src/features/auth/auth-ui.css`. They do not reuse
+`.home-*` component classes, but they do use the same palette, glass recipe, and
+Newsreader/Plus Jakarta pairing:
+
+- **Backdrop:** fixed navy gradient with two low-opacity radial blue glows and a
+  faint particle grid. The glow drifts slowly; reduced motion renders it still.
+- **Header/footer:** 78px glass bar with a 32px water-glyph mark, plus a hairline
+  abyss footer. Both stay on every auth state, including loading and errors.
+- **Form pages only:** a two-column shell pairs a decorative brand panel
+  (statement, three evidence points, depth meter) with the form. Status and
+  callback pages omit it so short messages stay focused. At ≤980px the panel is
+  hidden and the form centers.
+- **Card:** 26px glass panel, 1px `--auth-line` border, inset top highlight, and
+  34px padding. Primary action is the same blue pill as the home page with
+  `#03202a` label and a blue glow; focus rings use `--auth-glow`.
+- **Inputs:** navy fill, hairline border, ice text, mist placeholders, and a
+  3px blue focus halo. Invalid fields use the mapped error red.
+- **States:** confirmation, session-expired, and error banners keep their
+  existing roles/live regions but use dark mapped surfaces and legible text.
+  Password toggles and spinners stay vertically centered with their labels.
+
+Auth behaviour, validation, redirects, and Supabase calls are unchanged; this
+is a visual system only.
 
 ## Components
 
@@ -509,6 +536,9 @@ transitions collapse to 0.01ms.
 | Interactive 3D bar chart | `frontend/src/features/marketing/Chart3D.tsx` |
 | 3D agent emblems | `frontend/src/features/marketing/AgentEmblem3D.tsx` |
 | Theme tokens + `.home-*` CSS | `frontend/src/app/globals.css` (`.home-page` block) |
+| Auth shell, brand panel | `frontend/src/features/auth/AuthPageShell.tsx` |
+| Login, signup, reset screens | `frontend/src/features/auth/LoginPage.tsx`, `SignupPage.tsx`, `frontend/src/app/forgot-password/page.tsx` |
+| Theme tokens + `.auth-*` CSS | `frontend/src/features/auth/auth-ui.css` |
 | Workspace shell, nav, ocean mount | `frontend/src/features/workspace/WorkspaceShell.tsx` |
 | Workspace ambient ocean | `frontend/src/features/workspace/WorkspaceOcean.tsx` |
 | Workspace 3D emblems | `frontend/src/features/workspace/WorkspaceEmblem3D.tsx` |
@@ -517,10 +547,12 @@ transitions collapse to 0.01ms.
 | Favicon / app icon | `frontend/src/app/icon.svg` |
 | Route entry | `frontend/src/app/page.tsx` |
 
-**Class naming.** Home styles are prefixed `.home-` and live between `.home-page`
-and `.auth-page`; auth styles use `.auth-*`; app styles use `.workspace-*` /
-`.ws-*` in the final CSS block. Keep the three systems separate — new home UI
-extends `.home-*`, new app UI extends `.ws-*`, and neither borrows from auth.
+**Class naming.** Home styles are prefixed `.home-` and live in the `.home-page`
+block of `globals.css`; auth styles use `.auth-*` in
+`frontend/src/features/auth/auth-ui.css`; app styles use `.workspace-*` / `.ws-*`
+in the final `globals.css` block. Keep the three systems separate — new home UI
+extends `.home-*`, new auth UI extends `.auth-*`, new app UI extends `.ws-*`, and
+none borrows another surface's component classes.
 
 ## Do / Don't
 
