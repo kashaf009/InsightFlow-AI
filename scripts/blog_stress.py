@@ -37,14 +37,18 @@ sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend" / "tests")]
 
 import jwt  # noqa: E402
 from app.api.endpoints import blog as blog_module  # noqa: E402
+from app.blog import orchestration  # noqa: E402
 from app.blog.cache import BlogCache  # noqa: E402
 from app.blog.graph import build_blog_graph  # noqa: E402
 from app.config.settings import Settings, get_settings  # noqa: E402
+from app.core.limiter import limiter  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.models import BlogImage, BlogSource, Conversation, Project  # noqa: E402
+from app.db.repositories.agent_thoughts import AgentThoughtRepository  # noqa: E402
 from app.db.repositories.blog import BlogDocumentRepository  # noqa: E402
 from app.db.session import get_db_session  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.services.events import event_bus  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, event  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
@@ -331,6 +335,7 @@ def stress_graph(args: argparse.Namespace) -> None:
 
 _SELECT_TOTAL = {"count": 0}
 _COUNT_LOCK = threading.Lock()
+_BENCH_ENGINE: Any | None = None
 
 
 def _auth_header(user_id: UUID = OWNER) -> dict[str, str]:
@@ -343,8 +348,9 @@ def _auth_header(user_id: UUID = OWNER) -> dict[str, str]:
 
 
 def _api_client(versions: int) -> tuple[Any, str]:
-    for suffix in ("", "-wal", "-shm"):
-        Path(f"blog_stress.db{suffix}").unlink(missing_ok=True)
+    global _BENCH_ENGINE  # noqa: PLW0603 - benchmark-local engine handle
+    limiter.enabled = False  # stress runs must not hit the interactive rate limit
+    _clean_bench_db()
     engine = create_engine(
         "sqlite+pysqlite:///blog_stress.db",
         connect_args={"check_same_thread": False},
@@ -362,6 +368,7 @@ def _api_client(versions: int) -> tuple[Any, str]:
                 _SELECT_TOTAL["count"] += 1
 
     Base.metadata.create_all(engine)
+    _BENCH_ENGINE = engine
     with Session(engine) as seed:
         seed.add(Project(id=TEST_PROJECT, owner_id=OWNER, name="Blog stress project"))
         conversation = Conversation(
@@ -421,6 +428,7 @@ def _api_client(versions: int) -> tuple[Any, str]:
         euri_api_key="stress-euri-key",
         text_model="euri-auto",
         image_model="euri-image-fast",
+        rate_limit_enabled=False,
         blog_enabled=True,
     )
     application = create_app()
@@ -434,6 +442,128 @@ def _api_client(versions: int) -> tuple[Any, str]:
     application.dependency_overrides[blog_module._blog_media_cleanup_storage] = lambda: None
     client = TestClient(application)
     return client, session_id
+
+
+def _clean_bench_db() -> None:
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"blog_stress.db{suffix}").unlink(missing_ok=True)
+
+
+def _create_live_session(client: Any, headers: dict[str, str], index: int) -> str:
+    response = client.post(
+        f"/api/v1/projects/{TEST_PROJECT}/blog/sessions",
+        json={"title": f"Latency run {index}"},
+        headers=headers,
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"session create failed: HTTP {response.status_code}")
+    return str(response.json()["id"])
+
+
+def _fake_live_worker(engine: Any, session_id: str, delay_ms: int) -> Any:
+    """Persist and publish one thought, replacing the real graph for live timing."""
+
+    def worker(task_id: UUID | str, _settings: Any, **_kwargs: Any) -> None:
+        if delay_ms:
+            time.sleep(delay_ms / 1000)
+        # The browser starts SSE after the POST response. Wait for that
+        # subscription so the first thought is delivered live, like production.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with event_bus._lock:  # noqa: SLF001 - benchmark-only readiness probe
+                subscribed = str(session_id) in event_bus._subscribers  # noqa: SLF001
+            if subscribed:
+                break
+            time.sleep(0.001)
+        with Session(engine) as session:
+            thought = AgentThoughtRepository.create(
+                session,
+                UUID(str(task_id)),
+                UUID(session_id),
+                "blog.router",
+                "Choosing a research strategy",
+                {"node": "router", "status": "running"},
+            )
+        event_bus.publish(
+            session_id,
+            {
+                "type": "thought",
+                "id": str(thought.id),
+                "task_id": str(task_id),
+                "thought_type": thought.thought_type,
+                "content": thought.content,
+                "metadata": thought.metadata_json,
+                "created_at": thought.created_at.isoformat(),
+            },
+        )
+        event_bus.publish(session_id, {"type": "done", "task_id": str(task_id)})
+
+    return worker
+
+
+def stress_live(args: argparse.Namespace) -> None:
+    """Measure the request path a browser actually waits on, with faked work."""
+
+    client, _ = _api_client(versions=0)
+    original_worker = orchestration.run_blog_task
+    accepted_timings: list[float] = []
+    first_frames: list[float] = []
+    first_thoughts: list[float] = []
+    headers = _auth_header()
+
+    with client:
+        try:
+            for index in range(1, args.runs + 1):
+                session_id = _create_live_session(client, headers, index)
+                orchestration.run_blog_task = _fake_live_worker(
+                    _BENCH_ENGINE, session_id, args.latency_ms
+                )
+                post_started = time.perf_counter()
+                response = client.post(
+                    f"/api/v1/projects/{TEST_PROJECT}/blog/sessions/{session_id}/messages",
+                    json={
+                        "message": "Write a guide to data quality",
+                        "client_request_id": f"stress-{uuid4()}",
+                    },
+                    headers=headers,
+                )
+                accepted_ms = (time.perf_counter() - post_started) * 1000
+                if response.status_code != 200:
+                    raise RuntimeError(f"brief send failed: HTTP {response.status_code}")
+
+                first_frame: float | None = None
+                first_thought: float | None = None
+                stream_path = f"/api/v1/projects/{TEST_PROJECT}/blog/sessions/{session_id}/stream"
+                with client.stream("GET", stream_path, headers=headers) as stream:
+                    if stream.status_code != 200:
+                        raise RuntimeError(f"stream failed: HTTP {stream.status_code}")
+                    for line in stream.iter_lines():
+                        if not line.startswith("event:"):
+                            continue
+                        now = time.perf_counter()
+                        if first_frame is None:
+                            first_frame = (now - post_started) * 1000
+                        if line.split(":", 1)[1].strip() == "thought":
+                            first_thought = (now - post_started) * 1000
+                            break
+                if first_frame is None or first_thought is None:
+                    raise RuntimeError(f"run {index} produced no thought frame")
+
+                accepted_timings.append(accepted_ms)
+                first_frames.append(first_frame)
+                first_thoughts.append(first_thought)
+        finally:
+            orchestration.run_blog_task = original_worker
+            client.close()
+            _clean_bench_db()
+
+    print(
+        f"Live path: {args.runs} sends, fake worker latency {args.latency_ms} ms "
+        "(no network, no real graph)"
+    )
+    print("  " + summarize("POST to accepted", accepted_timings))
+    print("  " + summarize("POST to first SSE frame", first_frames))
+    print("  " + summarize("POST to first thought in chat", first_thoughts))
 
 
 def stress_api(args: argparse.Namespace) -> None:
@@ -457,8 +587,7 @@ def stress_api(args: argparse.Namespace) -> None:
         for future in as_completed(futures):
             timings.append(future.result())
     client.close()
-    for suffix in ("", "-wal", "-shm"):
-        Path(f"blog_stress.db{suffix}").unlink(missing_ok=True)
+    _clean_bench_db()
 
     print(
         f"API stress: {args.requests} GET /state requests, concurrency {args.concurrency}, "
@@ -488,9 +617,15 @@ def main() -> int:
     api.add_argument("--concurrency", type=int, default=8)
     api.add_argument("--versions", type=int, default=12)
 
+    live = sub.add_parser("live", help="time POST to accepted and first chat thought")
+    live.add_argument("--runs", type=int, default=8)
+    live.add_argument("--latency-ms", type=int, default=120)
+
     args = parser.parse_args()
     if args.mode == "graph":
         stress_graph(args)
+    elif args.mode == "live":
+        stress_live(args)
     else:
         stress_api(args)
     return 0

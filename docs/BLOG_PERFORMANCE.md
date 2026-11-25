@@ -19,6 +19,9 @@ cd backend
 # Owner-scoped state reads with 12 document versions.
 .venv/bin/python ../scripts/blog_stress.py api \
   --requests 120 --concurrency 8 --versions 12
+
+# Browser-visible send latency: POST, then the first streamed thought.
+.venv/bin/python ../scripts/blog_stress.py live --runs 8 --latency-ms 120
 ```
 
 `--latency-ms` emulates one provider round trip. It is applied to every
@@ -30,7 +33,13 @@ speed. `--research` adds the web-research branch; `--workers` and
 The `graph` report prints p50/p95 wall clock, throughput, article word count,
 and the first trace event for each node — the last of these makes sequential
 tails visible. The `api` report prints p50/p95 latency and the average number of
-`SELECT` statements per request.
+`SELECT` statements per request. The `live` report times the path the chat UI
+actually waits on: `POST /messages` to accepted response, `POST` to the first SSE
+frame, and `POST` to the first thought the thread can render. It replaces the
+graph worker with a fake that persists and publishes one thought, but keeps the
+real sync FastAPI endpoint, task scheduler, SSE replay/subscription, and SQLite
+database. It also starts the stream only after the POST response, matching the
+browser.
 
 ## Baseline after optimization
 
@@ -40,11 +49,18 @@ Measured on the same machine with the commands above:
 | --- | --- | --- |
 | `GET .../blog/sessions/{id}/state`, 12 versions | p50 73 ms, 30 SELECTs/request | p50 33 ms, 8 SELECTs/request |
 | Full graph, research, 6 sections, 120 ms latency | p50 1302 ms, 4.35 runs/s | p50 1171 ms, 4.65 runs/s |
+| Browser send path, 120 ms fake worker | POST failed with `500 INTERNAL_ERROR`; no SSE frame | POST accepted p50 12 ms, first thought p50 142 ms |
 
 With `--latency-ms 0`, a full six-section research run completes in about
 26 ms, so framework overhead is not the bottleneck: production latency is
-dominated by provider round trips. Optimize the number of sequential provider
-calls and the width of the existing fan-outs first.
+dominated by provider round trips. The `live` path with a zero-delay fake worker
+is about 8 ms from send to first thought, showing that the earlier `/state` wait
+and the sync-endpoint scheduling crash were the user-visible delays, not graph
+setup.
+
+In production the thought arrives after the first provider round trip, so the
+UI must show the optimistic user message and queued task before SSE; the first
+thought is an incremental update, not the first visible feedback.
 
 ## Changes made
 
