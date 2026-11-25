@@ -598,6 +598,49 @@ def test_stream_replays_thoughts_task_and_done(
     assert "human_input" not in response.text
 
 
+def test_stream_replays_typed_research_events(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    conversation_id = UUID(session_id)
+    task = _completed_task(session, conversation_id)
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        conversation_id,
+        "thought",
+        'Searching: "data quality benchmarks"',
+        {"phase": "search_query", "query": "data quality benchmarks"},
+    )
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        conversation_id,
+        "thought",
+        "Found: HBR — hbr.org",
+        {
+            "phase": "source_found",
+            "query": "data quality benchmarks",
+            "title": "HBR",
+            "url": "https://hbr.org/quality",
+            "domain": "hbr.org",
+            "score": 0.8,
+        },
+    )
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/stream",
+        headers={**auth_header(), "Accept": "text/event-stream"},
+    )
+
+    assert response.status_code == 200
+    assert "event: search_query" in response.text
+    assert "event: source" in response.text
+    assert "data quality benchmarks" in response.text
+    assert "https://hbr.org/quality" in response.text
+
+
 def test_stream_is_owner_and_project_scoped(
     blog_api: tuple[TestClient, Session, list[UUID]],
 ) -> None:

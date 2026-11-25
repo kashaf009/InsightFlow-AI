@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ...blog.events import thought_event_name
 from ...blog.media import (
     content_type_for,
     delete_media,
@@ -807,15 +808,17 @@ async def stream_blog(
     conversation_id = conversation.id
 
     def thought_event(thought: AgentThought) -> str:
+        metadata = thought.metadata_json if isinstance(thought.metadata_json, dict) else {}
+        event_name = thought_event_name(metadata)
         return _sse(
-            "thought",
+            event_name,
             {
-                "type": "thought",
+                "type": event_name,
                 "id": str(thought.id),
                 "task_id": str(thought.task_id),
                 "thought_type": thought.thought_type,
                 "content": thought.content,
-                "metadata": thought.metadata_json,
+                "metadata": metadata,
                 "created_at": thought.created_at.isoformat(),
             },
         )
@@ -855,7 +858,11 @@ async def stream_blog(
                     return
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=1.0)
-                    yield _sse(event.get("type", "message"), event)
+                    event_name = event.get("type", "message")
+                    if event_name == "thought":
+                        event_name = thought_event_name(event.get("metadata"))
+                        event = {**event, "type": event_name}
+                    yield _sse(event_name, event)
                     if event.get("type") in {"done", "error"}:
                         return
                     continue
