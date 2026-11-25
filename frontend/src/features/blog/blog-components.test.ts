@@ -141,6 +141,57 @@ describe("BlogThread", () => {
     expect(markup).toContain("Routing to the research path");
   });
 
+  it("shows the live step, ETA, and a stop control", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogThread, {
+        hasDocument: false,
+        isGenerating: true,
+        messages: [],
+        onStop: () => undefined,
+        task: {
+          ...task("running"),
+          estimate_range_label: "About 36–60s left",
+        },
+        thoughts: [
+          {
+            ...thought("q1", 'Searching: "data quality benchmarks"'),
+            metadata_json: { node: "research", status: "running", phase: "search_query" },
+          },
+          {
+            ...thought("s1", "Found: HBR — hbr.org"),
+            metadata_json: {
+              node: "research",
+              status: "completed",
+              phase: "source_found",
+              url: "https://hbr.org/quality",
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(markup).toContain("About 36–60s left");
+    expect(markup).toContain('role="progressbar"');
+    expect(markup).toContain('aria-valuenow="42"');
+    expect(markup).toContain("Searching: &quot;data quality benchmarks&quot;");
+    expect(markup).toContain('href="https://hbr.org/quality"');
+    expect(markup).toContain("Stop generation");
+  });
+
+  it("shows a distinct stopped state after a user cancel", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogThread, {
+        hasDocument: false,
+        isGenerating: false,
+        messages: [],
+        task: task("cancelled"),
+      }),
+    );
+
+    expect(markup).toContain("Stopped by you");
+    expect(markup).not.toContain("Generation stopped");
+  });
+
   it("offers a preview action once a document is ready", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogThread, {

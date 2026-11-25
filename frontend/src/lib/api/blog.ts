@@ -151,6 +151,10 @@ export type BlogTask = {
   completed_steps: string[];
   result_json: Record<string, unknown> | null;
   error_json: Record<string, unknown> | null;
+  started_at?: string | null;
+  estimated_remaining_seconds?: number | null;
+  estimated_total_seconds?: number | null;
+  estimate_range_label?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -188,6 +192,12 @@ export type BlogMessageAccepted = {
   status: "processing" | "revision_started" | "duplicate";
 };
 
+export type BlogCancelAccepted = {
+  task_id: string | null;
+  status: "cancelled" | "idle";
+  message: string;
+};
+
 /** Compact task snapshot broadcast by the blog SSE stream. */
 export type BlogTaskSnapshot = {
   id: string;
@@ -197,6 +207,10 @@ export type BlogTaskSnapshot = {
   completed_steps: string[];
   step_index: number;
   error: Record<string, unknown> | null;
+  started_at?: string | null;
+  estimated_remaining_seconds?: number | null;
+  estimated_total_seconds?: number | null;
+  estimate_range_label?: string | null;
 };
 
 export type BlogStreamEvent = {
@@ -272,6 +286,20 @@ export function sendBlogBrief(
     )}/messages`,
     accessToken,
     { body: JSON.stringify(body), method: "POST" },
+  );
+}
+
+export function cancelBlogGeneration(
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
+  sessionId: string,
+): Promise<BlogCancelAccepted> {
+  return apiRequest<BlogCancelAccepted>(
+    `/projects/${encodeURIComponent(projectId)}/blog/sessions/${encodeURIComponent(
+      sessionId,
+    )}/cancel`,
+    accessToken,
+    { body: "{}", method: "POST" },
   );
 }
 
@@ -404,7 +432,7 @@ export function parseBlogEventBlock(block: string): BlogStreamEvent | null {
 }
 
 export function isBlogTerminalEvent(event: BlogStreamEvent): boolean {
-  return event.type === "done" || event.type === "error";
+  return event.type === "done" || event.type === "error" || event.type === "cancelled";
 }
 
 /**

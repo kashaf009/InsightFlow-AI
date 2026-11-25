@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { ApiError } from "@/lib/api/client";
 import {
+  cancelBlogGeneration,
   createBlogSession,
   deleteBlogSession,
   downloadBlogPdf,
@@ -126,6 +127,7 @@ export function BlogWorkspace({
   const [projectId, setProjectId] = useState<BlogProjectId | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -327,9 +329,11 @@ export function BlogWorkspace({
         sessionId,
         onEvent: (event) => {
           if (activeSessionRef.current !== sessionId) return;
-          if (event.type === "thought") {
-            const thought = thoughtFromStreamEvent(event, event.task_id ?? "");
-            if (thought) dispatch(addThought(thought));
+          // Research narration arrives as typed frames; the model maps all of
+          // them into the same thought timeline used by state replay.
+          const thought = thoughtFromStreamEvent(event, event.task_id ?? "");
+          if (thought) {
+            dispatch(addThought(thought));
             return;
           }
           if (event.type === "task" && event.task) {
@@ -343,6 +347,11 @@ export function BlogWorkspace({
                 : "The article could not be generated.";
             setError(message);
             stopStream();
+            return;
+          }
+          if (event.type === "cancelled") {
+            stopStream();
+            void loadState(activeProjectId, sessionId, true);
             return;
           }
           if (event.type === "done") {
@@ -555,6 +564,9 @@ export function BlogWorkspace({
               completed_steps: [],
               step_index: 0,
               error: null,
+              estimated_remaining_seconds: 90,
+              estimated_total_seconds: 90,
+              estimate_range_label: "About 68–113s left",
             }),
           );
         }
@@ -573,6 +585,51 @@ export function BlogWorkspace({
     },
     [accessToken, dispatch, isSending, projectId, reportAuthFailure, startStream],
   );
+
+  const handleStop = useCallback(async () => {
+    const sessionId = activeSessionRef.current;
+    if (!projectId || !sessionId || isStopping) return;
+    setIsStopping(true);
+    try {
+      const result = await cancelBlogGeneration(accessToken, projectId, sessionId);
+      if (activeSessionRef.current !== sessionId) return;
+      stopStream();
+      if (result.task_id) {
+        dispatch(
+          updateTaskSnapshot({
+            id: result.task_id,
+            status: "cancelled",
+            progress_percent: task?.progress_percent ?? 0,
+            current_step: "Stopped by you",
+            completed_steps: task?.completed_steps ?? [],
+            step_index: task?.step_index ?? 0,
+            error: null,
+            estimate_range_label: "Done",
+            estimated_remaining_seconds: 0,
+            estimated_total_seconds: 0,
+          }),
+        );
+      }
+      void loadState(projectId, sessionId, true);
+    } catch (caught) {
+      if (isBlogUnauthorized(caught)) {
+        await reportAuthFailure(caught);
+        return;
+      }
+      setError(formatError(caught, "The article could not be stopped. Try again."));
+    } finally {
+      setIsStopping(false);
+    }
+  }, [
+    accessToken,
+    dispatch,
+    isStopping,
+    loadState,
+    projectId,
+    reportAuthFailure,
+    stopStream,
+    task,
+  ]);
 
   const handleNewDraft = useCallback(async () => {
     if (!projectId || isSending) return;
@@ -862,8 +919,10 @@ export function BlogWorkspace({
               <BlogThread
                 hasDocument={Boolean(activeDocument)}
                 isGenerating={isBusy && viewState === "generating"}
+                isStopping={isStopping}
                 messages={messages}
                 onPreview={() => setShowMobilePreview(true)}
+                onStop={() => void handleStop()}
                 task={task}
                 thoughts={thoughts}
               />
