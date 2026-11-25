@@ -404,6 +404,7 @@ Run these checks in order.
 | Upload says the data service is not ready | Apply all migrations, including `0002_phase_2_3_ingestion_runs.sql`, then restart the backend. The upload schema must include `dataset_versions.parquet_storage_path` and allow `runs.run_type = 'ingestion'`. |
 | Browser can read nothing from tables | Expected. RLS has no policies; data goes through FastAPI. |
 | Env change ignored in Next.js | Restart `next dev`; `NEXT_PUBLIC_` values are inlined at build time. |
+| `I couldn't complete the request. There is no file to analyze...` appears in a **blog** chat | A stale startup recovery run handed a blog task to the analysis pipeline. This is a recovery bug, not an upload mistake. See §9.1. |
 
 ---
 
@@ -455,7 +456,30 @@ If `BLOG_ENABLED=false`, blog endpoints return a safe `BLOG_DISABLED` envelope
 instead of calling the LLM or storage. `BLOG_ENABLED=true` without the required
 keys is treated as not configured and produces the same safe error.
 
-### 9.1 Live acceptance run
+### 9.1 Recovery invariant
+
+Analysis and blog runs share the `agent_tasks` table. Startup recovery must
+filter by `task_type`: `ANALYSIS_TASK_TYPES` for the analysis orchestrator and
+`BLOG_TASK_TYPES` for the blog graph. `run_task()` also rejects blog tasks
+defensively. Without that boundary, the analysis pipeline treats a blog brief as
+a missing upload and writes `NO_FILE` into the blog conversation.
+
+A `NO_FILE` error inside a blog conversation is therefore always a recovery bug,
+never a user upload mistake. Old damaged rows can be inspected offline:
+
+```bash
+python3 scripts/repair_blog_recovery.py
+```
+
+The dry run prints only task and conversation IDs. It never prints credentials
+or database URLs. With `--apply`, the script only touches failed blog tasks that
+have a brief and document ID but no upload or dataset reference. It clears the
+misleading error and either requeues the task for blog recovery or cancels it if
+a newer blog run already superseded it. The misleading assistant message is
+preserved by default; add `--remove-error-messages` to delete the exact message.
+Stop the backend before applying so no worker races with the repair.
+
+### 9.2 Live acceptance run
 
 `scripts/blog_acceptance.py` is the executable form of the manual acceptance
 script in `blog_plan.md` §9.4. It uses only the Python standard library and

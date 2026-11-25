@@ -9,6 +9,24 @@ Nothing here commits credentials. Use your Supabase project's SQL editor or a
 example `$SUPABASE_DB_URL`). Never paste a database password or service-role
 key into a tracked file.
 
+## Recovery invariant
+
+Analysis and blog runs share `agent_tasks`. Startup recovery must filter by
+`task_type`; `ANALYSIS_TASK_TYPES` belongs to the analysis orchestrator and
+`BLOG_TASK_TYPES` belongs to the blog graph. If a blog conversation ever shows
+`NO_FILE` / “There is no file to analyze”, it means the wrong worker recovered a
+blog task, not that the user forgot an upload. Before browser QA, run the
+offline dry run:
+
+```bash
+python3 scripts/repair_blog_recovery.py
+```
+
+It prints only task/conversation IDs. Use `python3 scripts/repair_blog_recovery.py
+--apply` with the backend stopped to repair damaged rows; the exact misleading
+message is kept unless `--remove-error-messages` is also passed. The full
+invariant is documented in `docs/SETUP_ENV_AND_DATABASE.md` §9.1.
+
 ## 1. Apply the migration
 
 The migration is idempotent (`if not exists`), but **never edit an
