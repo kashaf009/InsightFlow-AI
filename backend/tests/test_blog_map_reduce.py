@@ -281,6 +281,27 @@ def test_orchestrator_resolves_image_policy_never() -> None:
     assert all(section["requires_image"] is False for section in result["plan"]["sections"])
 
 
+def test_orchestrator_uses_a_fast_outline_for_short_default_briefs() -> None:
+    model = FakeModel({})
+    runtime, sink = _runtime(model)
+
+    result = build_orchestrator_node(runtime)(
+        {
+            "brief": _brief(
+                audience="business and data leaders",
+                target_word_count=600,
+            ),
+            "mode": "direct",
+        }
+    )
+
+    plan = BlogPlan.model_validate(result["plan"])
+    assert result["warnings"] == []
+    assert 480 <= sum(section.target_words for section in plan.sections) <= 720
+    assert model.calls == []
+    assert any(thought.metadata.get("fast_path") for thought in sink.thoughts)
+
+
 def test_orchestrator_falls_back_to_deterministic_outline_on_failure() -> None:
     model = FakeModel(fail_names={"BlogPlan"})
     runtime, sink = _runtime(model)

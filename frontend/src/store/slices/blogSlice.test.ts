@@ -11,7 +11,9 @@ import reducer, {
   addMessage,
   addSession,
   addThought,
+  removeMessage,
   removeSession,
+  replaceMessageId,
   resetBlog,
   setActiveDocument,
   setDocuments,
@@ -131,6 +133,30 @@ describe("blog store slice", () => {
     state = reducer(state, addMessage({ ...message, id: "m2" }));
 
     expect(state.messages.map((item) => item.id)).toEqual(["m1", "m2"]);
+  });
+
+  it("reconciles and rolls back optimistic user messages", () => {
+    const optimistic = {
+      id: "optimistic-1",
+      conversation_id: "session-1",
+      role: "user",
+      content: "Write an article",
+      content_type: "text",
+      metadata_json: { client_request_id: "request-1" },
+      created_at: "2026-11-21T10:00:00Z",
+    };
+    let state = reducer(undefined, addMessage(optimistic));
+    state = reducer(state, replaceMessageId({ from: optimistic.id, to: "m1" }));
+    expect(state.messages.map((item) => item.id)).toEqual(["m1"]);
+
+    state = reducer(state, addMessage(optimistic));
+    state = reducer(state, setMessages([{ ...optimistic, id: "m1" }]));
+    state = reducer(state, replaceMessageId({ from: optimistic.id, to: "m1" }));
+    expect(state.messages.map((item) => item.id)).toEqual(["m1"]);
+
+    state = reducer(state, addMessage(optimistic));
+    state = reducer(state, removeMessage(optimistic.id));
+    expect(state.messages.map((item) => item.id)).toEqual(["m1"]);
   });
 
   it("deduplicates thoughts replayed after a reconnect", () => {

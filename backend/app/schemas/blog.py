@@ -174,6 +174,14 @@ class BlogStateResponse(BaseModel):
     is_generating: bool
 
 
+class BlogCancelAccepted(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: UUID | None
+    status: Literal["cancelled", "idle"]
+    message: str
+
+
 class BlogMessageAccepted(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

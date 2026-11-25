@@ -9,6 +9,7 @@ import type {
 
 /** Labels mirror the backend graph's NODE_LABELS so activity reads consistently. */
 export const BLOG_NODE_LABELS: Record<string, string> = {
+  start: "Starting generation",
   router: "Choosing a research strategy",
   research: "Gathering credible sources",
   orchestrator: "Planning the article outline",
@@ -227,6 +228,10 @@ export function mapBlogState(state: BlogState): BlogStateReplay {
           completed_steps: active.completed_steps,
           step_index: active.step_index,
           error: active.error_json,
+          started_at: active.started_at ?? null,
+          estimated_remaining_seconds: active.estimated_remaining_seconds ?? null,
+          estimated_total_seconds: active.estimated_total_seconds ?? null,
+          estimate_range_label: active.estimate_range_label ?? null,
         }
       : null,
     documents: state.documents,
@@ -235,20 +240,65 @@ export function mapBlogState(state: BlogState): BlogStateReplay {
   };
 }
 
-/** Convert a thought SSE frame into the persisted shape used by the store. */
+const THOUGHT_STREAM_TYPES = new Set([
+  "thought",
+  "search_query",
+  "search_result",
+  "source",
+  "step",
+]);
+
+/** Convert any narration SSE frame into the persisted shape used by the store. */
 export function thoughtFromStreamEvent(
   event: BlogStreamEvent,
   taskId?: string,
 ): BlogThought | null {
-  if (event.type !== "thought" || !event.id) return null;
+  if (!THOUGHT_STREAM_TYPES.has(event.type) || !event.id) return null;
+  const metadata = event.metadata ?? {};
+  const phase =
+    typeof metadata.phase === "string"
+      ? metadata.phase
+      : event.type === "thought"
+        ? undefined
+        : event.type;
   return {
     id: event.id,
     task_id: event.task_id ?? taskId ?? "",
     thought_type: event.thought_type ?? "thought",
     content: event.content ?? "",
-    metadata_json: event.metadata ?? {},
+    metadata_json: phase ? { ...metadata, phase } : metadata,
     created_at: event.created_at ?? "",
   };
+}
+
+export function thoughtPhase(thought: BlogThought): string {
+  const phase = thought.metadata_json.phase;
+  return typeof phase === "string" ? phase : "";
+}
+
+/** Only http(s) links are safe to render as clickable research sources. */
+export function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Most recent narration lines for one task, oldest first for display. */
+export function liveBlogTimeline(
+  thoughts: BlogThought[],
+  taskId: string | null | undefined,
+  limit = 6,
+): BlogThought[] {
+  const candidates = taskId
+    ? thoughts.filter((thought) => thought.task_id === taskId)
+    : thoughts;
+  return dedupeBlogThoughts(candidates).slice(-limit);
 }
 
 export function activeBlogDocument(
@@ -258,4 +308,18 @@ export function activeBlogDocument(
   return (
     documents.find((document) => document.id === activeDocumentId) ?? documents[0] ?? null
   );
+}
+
+/** Latest streamed thought for a run, used by the inline chat progress card. */
+export function latestBlogThought(
+  thoughts: BlogThought[],
+  taskId: string | null | undefined,
+): BlogThought | null {
+  const candidates = taskId
+    ? thoughts.filter((thought) => thought.task_id === taskId)
+    : thoughts;
+  return candidates.reduce<BlogThought | null>((latest, thought) => {
+    if (latest === null || thought.created_at >= latest.created_at) return thought;
+    return latest;
+  }, null);
 }

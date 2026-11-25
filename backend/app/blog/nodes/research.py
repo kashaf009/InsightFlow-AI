@@ -25,13 +25,17 @@ from ..llm import BlogLLMError, LLMUsage, fence_untrusted, invoke_structured
 from ..schemas import BlogBrief, KeyFact, QueryPlan, ResearchBundle, SourceRecord
 from ..state import BlogGraphState
 from ..tools.tavily import TavilyResult, TavilySearchError
-from . import BlogNode, BlogRuntime, Thought
+from . import BlogNode, BlogRuntime, Thought, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
 
 RESEARCH_UNAVAILABLE = "research_unavailable"
 QUERY_PLAN_UNAVAILABLE = "query_plan_unavailable"
 EXTRACTION_UNAVAILABLE = "extraction_unavailable"
+
+SEARCH_QUERY_PHASE = "search_query"
+SEARCH_RESULT_PHASE = "search_result"
+SOURCE_FOUND_PHASE = "source_found"
 
 _TRACKING_PARAMS = frozenset(
     {
@@ -164,19 +168,14 @@ def build_research_node(runtime: BlogRuntime) -> BlogNode:
                     )
                     return _research_patch(bundle)
 
-        try:
-            results = tavily.search_many(queries)
-        except TavilySearchError:
-            logger.warning("blog research failed; falling back to direct", exc_info=False)
-            return _fallback(
-                runtime,
-                "Web research could not be completed, so the draft will use the brief.",
-            )
+        results, search_failed = _stream_search(runtime, tavily, queries)
         if not results:
-            return _fallback(
-                runtime,
-                "Web research returned no usable sources, so the draft will use the brief.",
+            message = (
+                "Web research could not be completed, so the draft will use the brief."
+                if search_failed
+                else "Web research returned no usable sources, so the draft will use the brief."
             )
+            return _fallback(runtime, message)
 
         sources = rank_sources(results, max_sources=runtime.settings.blog_max_sources)
         if not sources:
@@ -235,6 +234,95 @@ def build_research_node(runtime: BlogRuntime) -> BlogNode:
         return _research_patch(bundle)
 
     return research_node
+
+
+def _stream_search(
+    runtime: BlogRuntime,
+    tavily: Any,
+    queries: list[str],
+) -> tuple[list[TavilyResult], bool]:
+    """Search incrementally, narrating each query and page as it arrives."""
+
+    stream = getattr(tavily, "search_many_stream", None)
+    if stream is None:
+        return tavily.search_many(queries), False
+
+    results: list[TavilyResult] = []
+    failed = False
+    seen: set[str] = set()
+    try:
+        for event in stream(queries):
+            raise_if_cancelled(runtime)
+            if event.status == "started":
+                runtime.trace.emit(
+                    Thought(
+                        node="research",
+                        status="running",
+                        message=f"Searching: “{event.query}”",
+                        metadata={
+                            "phase": SEARCH_QUERY_PHASE,
+                            "query": event.query,
+                        },
+                    )
+                )
+                continue
+            if event.status == "failed":
+                failed = True
+                runtime.trace.emit(
+                    Thought(
+                        node="research",
+                        status="warning",
+                        message=f"Search for “{event.query}” was unavailable.",
+                        metadata={
+                            "phase": SEARCH_RESULT_PHASE,
+                            "query": event.query,
+                            "error_type": event.error_type,
+                        },
+                    )
+                )
+                continue
+
+            runtime.trace.emit(
+                Thought(
+                    node="research",
+                    status="completed",
+                    message=f"Found {len(event.results)} pages for “{event.query}”.",
+                    metadata={
+                        "phase": SEARCH_RESULT_PHASE,
+                        "query": event.query,
+                        "count": len(event.results),
+                    },
+                )
+            )
+            for result in event.results:
+                canonical = canonical_url(result.url)
+                if canonical is None:
+                    continue
+                key = canonical.rstrip("/").lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                results.append(result)
+                domain = urlparse(canonical).netloc.removeprefix("www.")
+                runtime.trace.emit(
+                    Thought(
+                        node="research",
+                        status="completed",
+                        message=f"Found: {result.title} — {domain}",
+                        metadata={
+                            "phase": SOURCE_FOUND_PHASE,
+                            "query": event.query,
+                            "title": result.title[:300],
+                            "url": canonical[:2000],
+                            "domain": domain[:200],
+                            "score": round(result.score, 4),
+                        },
+                    )
+                )
+    except TavilySearchError:
+        logger.warning("blog research failed; falling back to direct", exc_info=False)
+        return [], True
+    return results, failed
 
 
 def _plan_queries(

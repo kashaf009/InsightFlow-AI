@@ -63,6 +63,16 @@ def build_orchestrator_node(runtime: BlogRuntime) -> BlogNode:
             )
         )
 
+        if _can_use_fast_plan(brief, research, state):
+            runtime.trace.emit(
+                Thought(
+                    node="orchestrator",
+                    status="completed",
+                    message="Used a fast outline from the brief; no planner call needed.",
+                    metadata={"fast_path": True},
+                )
+            )
+
         plan, usage, warning_code = _plan(runtime, brief, research, state)
         section_tasks = _build_tasks(plan, brief, research, state)
 
@@ -95,12 +105,34 @@ def build_orchestrator_node(runtime: BlogRuntime) -> BlogNode:
     return orchestrator_node
 
 
+def _can_use_fast_plan(
+    brief: BlogBrief,
+    research: ResearchBundle | None,
+    state: BlogGraphState,
+) -> bool:
+    """Use the deterministic outline when the model cannot add much value."""
+
+    return (
+        state.get("mode") == "direct"
+        and research is None
+        and brief.target_word_count <= 900
+        and not brief.keywords
+        and not brief.must_include
+        and not brief.must_avoid
+        and brief.audience == "business and data leaders"
+        and brief.tone == "analytical"
+        and brief.language == "en"
+    )
+
+
 def _plan(
     runtime: BlogRuntime,
     brief: BlogBrief,
     research: ResearchBundle | None,
     state: BlogGraphState,
 ) -> tuple[BlogPlan, LLMUsage | None, str | None]:
+    if _can_use_fast_plan(brief, research, state):
+        return _fallback_plan(brief, research, runtime), None, None
     try:
         result = invoke_structured(
             runtime.model,

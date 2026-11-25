@@ -33,6 +33,8 @@ class AgentTaskRepository:
         owner_id: UUID,
         task_type: str,
         state_json: dict[str, Any] | None = None,
+        *,
+        current_step: str | None = "Queued",
     ) -> AgentTask:
         task = AgentTask(
             conversation_id=conversation_id,
@@ -41,6 +43,7 @@ class AgentTaskRepository:
             task_type=task_type,
             status="pending",
             progress_percent=0,
+            current_step=current_step,
             state_json=state_json or {},
             step_index=0,
             completed_steps=[],
@@ -206,6 +209,18 @@ class AgentTaskRepository:
         task.completed_at = datetime.now(UTC)
         if state_json is not None:
             task.state_json = state_json
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task
+
+    @staticmethod
+    def cancel(session: Session, task: AgentTask) -> AgentTask:
+        """Mark a task stopped and release its lease immediately."""
+
+        task.status = "cancelled"
+        task.lease_expires_at = None
+        task.updated_at = datetime.now(UTC)
         session.add(task)
         session.commit()
         session.refresh(task)

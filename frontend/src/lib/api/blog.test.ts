@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "./client";
 import {
+  cancelBlogGeneration,
   createBlogSession,
   deleteBlogSession,
   downloadBlogPdf,
@@ -144,6 +145,31 @@ describe("blog API client", () => {
       expect.objectContaining({
         body: JSON.stringify({ message: "Write another guide" }),
       }),
+    );
+  });
+
+  it("posts a stop request to the owner-scoped cancel route", async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      jsonResponse({
+        task_id: "task-1",
+        status: "cancelled",
+        message: "Stopped by you.",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      cancelBlogGeneration(
+        asBlogAccessToken("access-token"),
+        asBlogProjectId("project-1"),
+        "session 1",
+      ),
+    ).resolves.toMatchObject({ status: "cancelled", task_id: "task-1" });
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "http://localhost:8000/api/v1/projects/project-1/blog/sessions/session%201/cancel",
+    );
+    expect(fetchMock.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ method: "POST" }),
     );
   });
 
@@ -342,6 +368,7 @@ describe("blog API client", () => {
   it("classifies only done and error as terminal", () => {
     expect(isBlogTerminalEvent({ type: "done" })).toBe(true);
     expect(isBlogTerminalEvent({ type: "error" })).toBe(true);
+    expect(isBlogTerminalEvent({ type: "cancelled" })).toBe(true);
     expect(isBlogTerminalEvent({ type: "task" })).toBe(false);
     expect(isBlogTerminalEvent({ type: "thought" })).toBe(false);
   });

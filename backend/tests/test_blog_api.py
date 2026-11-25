@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from time import time
 from uuid import UUID, uuid4
@@ -9,6 +10,7 @@ from uuid import UUID, uuid4
 import jwt
 import pytest
 from app.api.endpoints import blog as blog_module
+from app.blog import orchestration
 from app.blog.media import _signature, signed_media_url
 from app.config.settings import Settings, get_settings
 from app.core.errors import StorageConfigurationError, StorageWriteError
@@ -311,6 +313,58 @@ def test_send_creates_task_and_generating_document(
     assert document.status == "generating"
 
 
+def test_send_queues_generation_from_sync_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+    worker_started = threading.Event()
+
+    monkeypatch.setattr(orchestration, "_scheduler_loop", None)
+    monkeypatch.setattr(orchestration, "run_blog_task", lambda *_a, **_k: worker_started.set())
+    monkeypatch.setattr(blog_module, "start_blog_task", orchestration.start_blog_task)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    assert worker_started.wait(timeout=2)
+
+
+def test_send_marks_rows_failed_when_scheduling_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+
+    def fail_to_schedule(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("no running event loop")
+
+    monkeypatch.setattr(blog_module, "start_blog_task", fail_to_schedule)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "BLOG_TASK_SCHEDULE_FAILED"
+    task = session.scalars(
+        select(AgentTask).where(AgentTask.conversation_id == UUID(session_id))
+    ).first()
+    document = session.scalars(
+        select(BlogDocument).where(BlogDocument.conversation_id == UUID(session_id))
+    ).first()
+    assert task is not None and task.status == "failed"
+    assert document is not None and document.status == "failed"
+
+
 def test_client_request_id_is_deduplicated(
     blog_api: tuple[TestClient, Session, list[UUID]],
 ) -> None:
@@ -349,11 +403,63 @@ def test_state_shape_reports_active_work(
     body = response.json()
     assert body["is_generating"] is True
     assert body["active_task"]["task_type"] == "blog_generate"
+    assert body["active_task"]["current_step"] == "Queued"
+    assert body["active_task"]["estimate_range_label"]
+    assert body["active_task"]["estimated_remaining_seconds"] > 0
     assert body["active_document_id"] == sent["document_id"]
     assert len(body["documents"]) == 1
     assert body["documents"][0]["status"] == "generating"
     assert any(message["role"] == "user" for message in body["messages"])
     assert body["thoughts"] == []
+
+
+def test_cancel_stops_the_active_blog_task(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    sent = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    ).json()
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/cancel",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "cancelled"
+    assert body["task_id"] == sent["task_id"]
+    session.expire_all()
+    task = session.get(AgentTask, UUID(sent["task_id"]))
+    assert task is not None
+    assert task.status == "cancelled"
+    assert task.lease_expires_at is None
+    document = session.get(BlogDocument, UUID(sent["document_id"]))
+    assert document is not None
+    assert document.status == "failed"
+
+
+def test_cancel_is_safe_when_nothing_is_running(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/cancel",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "task_id": None,
+        "status": "idle",
+        "message": "Nothing is running in this blog session.",
+    }
 
 
 def test_state_reports_resource_counts_for_every_version(
@@ -524,7 +630,7 @@ def test_stream_replays_thoughts_task_and_done(
         session,
         task.id,
         conversation_id,
-        "blog.router",
+        "thought",
         "Chose a direct route",
         {"node": "router"},
     )
@@ -542,6 +648,49 @@ def test_stream_replays_thoughts_task_and_done(
     assert "event: task" in response.text
     assert "event: done" in response.text
     assert "human_input" not in response.text
+
+
+def test_stream_replays_typed_research_events(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    conversation_id = UUID(session_id)
+    task = _completed_task(session, conversation_id)
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        conversation_id,
+        "thought",
+        'Searching: "data quality benchmarks"',
+        {"phase": "search_query", "query": "data quality benchmarks"},
+    )
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        conversation_id,
+        "thought",
+        "Found: HBR — hbr.org",
+        {
+            "phase": "source_found",
+            "query": "data quality benchmarks",
+            "title": "HBR",
+            "url": "https://hbr.org/quality",
+            "domain": "hbr.org",
+            "score": 0.8,
+        },
+    )
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/stream",
+        headers={**auth_header(), "Accept": "text/event-stream"},
+    )
+
+    assert response.status_code == 200
+    assert "event: search_query" in response.text
+    assert "event: source" in response.text
+    assert "data quality benchmarks" in response.text
+    assert "https://hbr.org/quality" in response.text
 
 
 def test_stream_is_owner_and_project_scoped(

@@ -84,6 +84,10 @@ class AgentTaskResponse(BaseModel):
     completed_steps: list[str] = Field(default_factory=list)
     result_json: dict[str, Any] | None
     error_json: dict[str, Any] | None
+    started_at: datetime | None = None
+    estimated_remaining_seconds: int | None = None
+    estimated_total_seconds: int | None = None
+    estimate_range_label: str | None = None
     created_at: datetime
     updated_at: datetime
 

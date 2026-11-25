@@ -104,6 +104,22 @@ export function clearBlogPreview(documentId: string): void {
   }
 }
 
+/** Remove all cached previews, including signed URLs, when the user signs out. */
+export function clearAllBlogPreviews(): void {
+  memory.clear();
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith(BLOG_PREVIEW_CACHE_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function hasSamePreviewEtag(preview: BlogPreview | null, etag: string): boolean {
   return Boolean(preview && preview.etag === etag);
 }

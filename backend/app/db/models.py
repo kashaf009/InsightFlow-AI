@@ -477,6 +477,12 @@ class AgentThought(Base):
     """Real-time agent thoughts/actions for streaming."""
 
     __tablename__ = "agent_thoughts"
+    __table_args__ = (
+        CheckConstraint(
+            "thought_type in ('thought', 'action', 'tool_call', 'observation', 'summary')",
+            name="agent_thoughts_thought_type_check",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     task_id: Mapped[UUID] = mapped_column(

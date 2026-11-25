@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from app.blog import orchestration
+from app.blog.cancellation import BlogCancelled, is_cancel_requested, request_cancel
 from app.blog.graph import build_blog_graph
 from app.blog.nodes import Thought
 from app.core.errors import BlogResearchError
@@ -17,6 +20,7 @@ from app.db.repositories.agent_thoughts import AgentThoughtRepository
 from app.db.repositories.blog import BlogDocumentRepository
 from app.db.repositories.messages import MessageRepository
 from app.services.events import event_bus
+from sqlalchemy.exc import IntegrityError
 
 from blog_fixtures import (
     OWNER,
@@ -153,13 +157,56 @@ def test_progress_is_monotonic_and_workers_span_the_middle(blog_task: Any) -> No
     finally:
         event_bus.unsubscribe(task.conversation_id, queue)
 
-    progress = [
-        event["task"]["progress_percent"] for event in _events(queue) if event.get("type") == "task"
-    ]
-    assert progress[0] == 5
+    task_events = [event["task"] for event in _events(queue) if event.get("type") == "task"]
+    progress = [task["progress_percent"] for task in task_events]
+    assert all("estimate_range_label" in task for task in task_events)
+    assert progress[0] == 0
+    assert 5 in progress
     assert progress == sorted(progress)
     assert any(30 <= value <= 65 for value in progress)
     assert 72 in progress and 78 in progress and 100 in progress
+
+
+def test_starting_checkpoint_publishes_before_runtime_setup(blog_task: Any) -> None:
+    session, _project_id, _conversation, _document, task = blog_task
+    queue = event_bus.subscribe(task.conversation_id)
+    runtime_started = threading.Event()
+    release_runtime = threading.Event()
+    errors: list[Exception] = []
+
+    def slow_runtime(*_args: Any) -> object:
+        runtime_started.set()
+        if not release_runtime.wait(timeout=2):
+            raise TimeoutError("runtime was not released")
+        return object()
+
+    def work() -> None:
+        try:
+            orchestration.run_blog_task(
+                task.id,
+                _settings(),
+                engine=session.get_bind(),
+                runtime_factory=slow_runtime,
+                graph_factory=lambda _runtime: FakeGraph(_updates()),
+            )
+        except Exception as exc:  # surfaced to the test after join
+            errors.append(exc)
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    try:
+        assert runtime_started.wait(timeout=2)
+        events = _events(queue)
+        assert any(
+            event.get("type") == "task" and event["task"]["current_step"] == "Starting generation"
+            for event in events
+        )
+    finally:
+        release_runtime.set()
+        worker.join(timeout=3)
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    assert not errors
 
 
 def test_claimed_lease_blocks_a_second_worker(blog_task: Any) -> None:
@@ -223,6 +270,33 @@ def test_app_error_keeps_its_stable_code(blog_task: Any) -> None:
     assert refreshed.error_json["message"] == "Research sources could not be retrieved."
 
 
+def test_cancel_marks_task_stopped_and_publishes_done(blog_task: Any) -> None:
+    session, _project_id, _conversation, document, task = blog_task
+    queue = event_bus.subscribe(task.conversation_id)
+
+    class CancellingGraph:
+        def stream(self, state: dict[str, Any], *, stream_mode: str | None = None) -> Any:
+            assert stream_mode == "updates"
+            assert request_cancel(task.id)
+            raise BlogCancelled()
+
+    try:
+        _run(task, session, CancellingGraph())  # type: ignore[arg-type]
+    finally:
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    refreshed = _refresh(session, task)
+    assert refreshed.status == "cancelled"
+    assert refreshed.lease_expires_at is None
+    assert not is_cancel_requested(task.id)
+    assert BlogDocumentRepository.get_for_owner(session, document.id, OWNER).status == "failed"  # type: ignore[union-attr]
+    messages = MessageRepository.list_for_conversation(session, task.conversation_id)
+    assert any(message.content == "Stopped by you." for message in messages)
+    event_types = [event.get("type") for event in _events(queue)]
+    assert "cancelled" in event_types
+    assert "done" in event_types
+
+
 def test_trace_sink_persists_and_publishes(blog_task: Any) -> None:
     session, _project_id, conversation, _document, task = blog_task
     sink = orchestration._PersistingTraceSink(session, task, conversation.id)
@@ -234,7 +308,7 @@ def test_trace_sink_persists_and_publishes(blog_task: Any) -> None:
 
     thoughts = AgentThoughtRepository.list_for_task(session, task.id)
     assert len(thoughts) == 1
-    assert thoughts[0].thought_type == "blog.router"
+    assert thoughts[0].thought_type == "thought"
     assert thoughts[0].metadata_json["node"] == "router"
     assert any(event.get("type") == "thought" for event in _events(queue))
 
@@ -317,3 +391,127 @@ def test_initial_state_carries_identity_and_input(blog_task: Any) -> None:
     assert state["document_id"] == state_json["document_id"]
     assert state["brief"] == state_json["brief"]
     assert state["force_refresh"] is False
+
+
+def test_start_blog_task_queues_on_bound_loop_from_worker_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
+    loop_thread.start()
+    worker_started = threading.Event()
+    calls: list[UUID] = []
+
+    monkeypatch.setattr(
+        orchestration,
+        "run_blog_task",
+        lambda task_id, _s, **_k: (
+            calls.append(UUID(str(task_id))),
+            worker_started.set(),
+        ),
+    )
+    orchestration.bind_blog_scheduler(loop)
+    try:
+        caller = threading.Thread(
+            target=lambda: orchestration.start_blog_task(uuid4(), SimpleNamespace()),
+            daemon=True,
+        )
+        caller.start()
+        caller.join(timeout=2)
+
+        assert worker_started.wait(timeout=2)
+        assert len(calls) == 1
+    finally:
+        orchestration.bind_blog_scheduler(None)
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(timeout=2)
+        loop.close()
+
+
+def test_agent_thought_constraint_matches_supabase(blog_task: Any) -> None:
+    session, _project_id, conversation, _document, task = blog_task
+
+    with pytest.raises(IntegrityError):
+        AgentThoughtRepository.create(
+            session,
+            task.id,
+            conversation.id,
+            "blog.router",
+            "Invalid thought type",
+            {"node": "router"},
+        )
+    session.rollback()
+
+
+def test_thought_persistence_failure_does_not_poison_worker(
+    monkeypatch: pytest.MonkeyPatch, blog_task: Any
+) -> None:
+    session, _project_id, conversation, _document, task = blog_task
+    sink = orchestration._PersistingTraceSink(
+        session, task, conversation.id, bind=session.get_bind()
+    )
+    real_create = AgentThoughtRepository.create
+    seen_sessions: list[Any] = []
+
+    def fail_isolated_persistence(thought_session: Any, *args: Any, **kwargs: Any) -> Any:
+        seen_sessions.append(thought_session)
+        if thought_session is not session:
+            raise RuntimeError("database unavailable")
+        return real_create(thought_session, *args, **kwargs)
+
+    monkeypatch.setattr(orchestration.AgentThoughtRepository, "create", fail_isolated_persistence)
+    queue = event_bus.subscribe(conversation.id)
+    try:
+        sink.emit(Thought(node="router", status="running", message="Planning the route"))
+        events = _events(queue)
+    finally:
+        event_bus.unsubscribe(conversation.id, queue)
+
+    assert seen_sessions and seen_sessions[0] is not session
+    assert any(
+        event.get("type") == "thought" and event.get("content") == "Planning the route"
+        for event in events
+    )
+    AgentTaskRepository.checkpoint(
+        session,
+        task,
+        step_index=1,
+        completed_steps=["router"],
+        progress_percent=5,
+        current_step="Choosing a research strategy",
+        state_json={},
+    )
+    assert _refresh(session, task).progress_percent == 5
+
+
+def test_scheduled_task_exception_is_retrieved(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
+    logged = threading.Event()
+    calls: list[tuple[str, tuple[Any, ...]]] = []
+    loop_thread.start()
+
+    def fake_error(message: str, *args: Any) -> None:
+        calls.append((message, args))
+        logged.set()
+
+    monkeypatch.setattr(orchestration.logger, "error", fake_error)
+
+    async def failing_worker() -> None:
+        raise RuntimeError("secret provider details")
+
+    try:
+        loop.call_soon_threadsafe(
+            lambda: orchestration._track_task(loop.create_task(failing_worker()))
+        )
+        assert logged.wait(timeout=2)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(timeout=2)
+        loop.close()
+
+    assert any(
+        message == "blog scheduled task failed type=%s" and args == ("RuntimeError",)
+        for message, args in calls
+    )
+    assert all("secret provider details" not in message for message, _ in calls)

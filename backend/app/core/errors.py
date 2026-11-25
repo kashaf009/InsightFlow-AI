@@ -1,5 +1,6 @@
 """Stable API error responses and request correlation IDs."""
 
+import logging
 import re
 from typing import Any
 from uuid import uuid4
@@ -9,6 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from ..config.settings import Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
@@ -875,6 +878,8 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> JSONRespo
             migration_error.next_step,
         )
 
+    request_id = getattr(request.state, "request_id", None)
+    logger.warning("unhandled exception type=%s request_id=%s", type(exc).__name__, request_id)
     response = error_response(
         request,
         500,

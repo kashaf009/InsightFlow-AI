@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from ..llm import BlogLLMError, LLMUsage, fence_untrusted, invoke_structured
@@ -20,6 +21,16 @@ logger = logging.getLogger(__name__)
 
 RESEARCH_UNAVAILABLE = "research_unavailable"
 ROUTER_UNAVAILABLE = "router_unavailable"
+
+_NO_RESEARCH_HINT = re.compile(
+    r"\b(?:no|without|skip)\s+(?:web\s+|live\s+)?research\b|\bno\s+web\s+search\b",
+    re.IGNORECASE,
+)
+_RECENCY_HINT = re.compile(
+    r"\b(?:latest|newest|today|tonight|yesterday|this\s+week|this\s+month|current|"
+    r"currently|breaking|news|update|updated|now|2024|2025|2026|2027)\b",
+    re.IGNORECASE,
+)
 
 _SYSTEM_PROMPT = (
     "You are the routing editor for a professional business blog. Decide whether "
@@ -120,6 +131,32 @@ def _decide(
                 mode="research",
                 confidence=1.0,
                 reason="Research mode is required for this brief.",
+            ),
+            [],
+            None,
+        )
+
+    # Deterministic fast paths avoid one model round trip for briefs whose
+    # wording already answers the router's question unambiguously.
+    hint_text = " ".join(part for part in (brief.topic, _text(state.get("user_message"))) if part)
+    if _NO_RESEARCH_HINT.search(hint_text):
+        return (
+            RouterDecision(
+                mode="direct",
+                confidence=0.9,
+                reason="The brief explicitly asked to skip web research.",
+            ),
+            [],
+            None,
+        )
+    if _RECENCY_HINT.search(hint_text):
+        return (
+            RouterDecision(
+                mode="research",
+                confidence=0.9,
+                reason="The brief asks for current information that needs sources.",
+                search_intent="current information",
+                recency_required=True,
             ),
             [],
             None,

@@ -14,12 +14,15 @@ from app.blog.cache import BlogCache
 from app.blog.nodes import BlogRuntime, Thought
 from app.blog.nodes.research import (
     RESEARCH_UNAVAILABLE,
+    SEARCH_QUERY_PHASE,
+    SEARCH_RESULT_PHASE,
+    SOURCE_FOUND_PHASE,
     build_research_node,
     canonical_url,
     rank_sources,
 )
 from app.blog.schemas import KeyFact, QueryPlan
-from app.blog.tools.tavily import TavilyResult, TavilySearchError
+from app.blog.tools.tavily import TavilyQueryEvent, TavilyResult, TavilySearchError
 from app.config.settings import Settings
 
 
@@ -80,6 +83,19 @@ class FakeTavily:
         if self.error is not None:
             raise self.error
         return self.results
+
+    def search_many_stream(self, queries: Any) -> Any:
+        cleaned = list(queries)
+        self.calls.append(cleaned)
+        for query in cleaned:
+            yield TavilyQueryEvent(query=query, status="started")
+        if self.error is not None:
+            raise self.error
+        yield TavilyQueryEvent(
+            query=cleaned[0] if cleaned else "",
+            status="completed",
+            results=tuple(self.results),
+        )
 
 
 class RecordingSink:
@@ -214,6 +230,33 @@ def test_research_mode_builds_a_ranked_bundle_with_stable_ids() -> None:
     assert statuses[0] == "running"
     assert statuses.count("completed") >= 3
     assert any("Ranked 3 sources" in thought.message for thought in sink.thoughts)
+
+
+def test_research_streams_queries_and_pages_as_thoughts() -> None:
+    model = FakeModel({"QueryPlan": _queries("governance benchmarks")})
+    tavily = FakeTavily(_results())
+    runtime, sink = _runtime(model, tavily)
+
+    build_research_node(runtime)(_state())
+
+    phases = [thought.metadata.get("phase") for thought in sink.thoughts]
+    assert SEARCH_QUERY_PHASE in phases
+    assert SEARCH_RESULT_PHASE in phases
+    assert SOURCE_FOUND_PHASE in phases
+    query_start = next(
+        thought for thought in sink.thoughts if thought.metadata.get("phase") == SEARCH_QUERY_PHASE
+    )
+    assert "governance benchmarks" in query_start.message
+    source = next(
+        thought for thought in sink.thoughts if thought.metadata.get("phase") == SOURCE_FOUND_PHASE
+    )
+    assert source.metadata["domain"] == "hbr.org"
+    assert "utm_source" not in source.metadata["url"]
+    assert all(
+        "localhost" not in str(thought.metadata.get("url", ""))
+        and "javascript:" not in str(thought.metadata.get("url", ""))
+        for thought in sink.thoughts
+    )
 
 
 def test_extraction_filters_facts_with_unknown_source_ids() -> None:

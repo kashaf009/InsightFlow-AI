@@ -1,18 +1,24 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api/client";
-import type { BlogSession, BlogState } from "@/lib/api/blog";
+import type { BlogDocumentSummary, BlogSession, BlogState } from "@/lib/api/blog";
 
 import {
   BLOG_SESSION_KEY,
+  BLOG_STATE_CACHE_PREFIX,
   BLOG_STATE_CACHE_TTL_MS,
   blogLoginRedirect,
   buildBlogBriefInput,
+  canLoadBlogPreview,
+  clearBlogStateCache,
+  compactCachedBlogState,
   deriveBlogViewState,
+  isBlogPreviewNotReady,
   isBlogUnauthorized,
   isSubmitShortcut,
   normalizeKeywords,
   parseCachedBlogState,
+  pruneBlogStateCache,
   resolveTargetWordCount,
   selectRestoredSession,
   serializeCachedBlogState,
@@ -136,9 +142,16 @@ describe("blog workspace model", () => {
   });
 
   it("derives the workspace view from loading, error, task, and messages", () => {
-    const base = { isLoading: false, error: null, messages: [], task: null };
+    const base = {
+      isBusy: false,
+      isLoading: false,
+      error: null,
+      messages: [],
+      task: null,
+    };
     expect(deriveBlogViewState({ ...base, isLoading: true })).toBe("loading");
     expect(deriveBlogViewState({ ...base, error: "Boom" })).toBe("error");
+    expect(deriveBlogViewState({ ...base, isBusy: true })).toBe("generating");
     expect(
       deriveBlogViewState({
         ...base,
@@ -155,6 +168,125 @@ describe("blog workspace model", () => {
     ).toBe("generating");
     expect(deriveBlogViewState({ ...base, messages: [{ id: "m1" }] })).toBe("ready");
     expect(deriveBlogViewState(base)).toBe("empty");
+  });
+
+  it("only loads previews for finished document versions", () => {
+    const document = (status: string): BlogDocumentSummary => ({
+      id: "doc-1",
+      conversation_id: "session-1",
+      version: 1,
+      supersedes_id: null,
+      status,
+      title: "Draft",
+      slug: "draft",
+      mode: "direct",
+      word_count: null,
+      reading_time_minutes: null,
+      has_pdf: false,
+      has_cover: false,
+      source_count: 0,
+      image_count: 0,
+      created_at: "2026-11-21T10:00:00Z",
+      updated_at: "2026-11-21T10:00:00Z",
+    });
+
+    expect(canLoadBlogPreview(document("ready"))).toBe(true);
+    expect(canLoadBlogPreview(document("generating"))).toBe(false);
+    expect(canLoadBlogPreview(document("draft"))).toBe(false);
+    expect(canLoadBlogPreview(document("failed"))).toBe(false);
+    expect(canLoadBlogPreview(null)).toBe(false);
+  });
+
+  it("treats BLOG_DOCUMENT_NOT_READY as pending rather than an error", () => {
+    const notReady = new ApiError(
+      409,
+      "BLOG_DOCUMENT_NOT_READY",
+      "This article is still being generated.",
+      "Wait for generation to finish, then retry the request.",
+    );
+
+    expect(isBlogPreviewNotReady(notReady)).toBe(true);
+    expect(
+      isBlogPreviewNotReady(new ApiError(500, "INTERNAL_ERROR", "Boom", "Try again.")),
+    ).toBe(false);
+  });
+
+  class FakeStorage {
+    private readonly items = new Map<string, string>();
+
+    get length() {
+      return this.items.size;
+    }
+
+    key(index: number): string | null {
+      return Array.from(this.items.keys())[index] ?? null;
+    }
+
+    getItem(key: string): string | null {
+      return this.items.get(key) ?? null;
+    }
+
+    setItem(key: string, value: string): void {
+      this.items.set(key, value);
+    }
+
+    removeItem(key: string): void {
+      this.items.delete(key);
+    }
+  }
+
+  it("compacts long chats before caching them", () => {
+    const compacted = compactCachedBlogState({
+      ...state,
+      messages: Array.from({ length: 100 }, (_, index) => ({
+        id: `m${index}`,
+        conversation_id: "session-1",
+        role: "user",
+        content: `Message ${index}`,
+        content_type: "text",
+        metadata_json: {},
+        created_at: "2026-11-21T10:00:00Z",
+      })),
+      thoughts: Array.from({ length: 200 }, (_, index) => ({
+        id: `t${index}`,
+        task_id: "task-1",
+        thought_type: "thought",
+        content: `Thought ${index}`,
+        metadata_json: {},
+        created_at: "2026-11-21T10:00:00Z",
+      })),
+    });
+
+    expect(compacted.messages).toHaveLength(60);
+    expect(compacted.messages[0].content).toBe("Message 40");
+    expect(compacted.thoughts).toHaveLength(120);
+    expect(compacted.thoughts[0].content).toBe("Thought 80");
+  });
+
+  it("prunes stale cache entries and clears them on sign-out", () => {
+    const storage = new FakeStorage();
+    const now = 1_700_000_000_000;
+    const sessionId = (index: number) => `session-${index}`;
+    for (let index = 0; index < 10; index += 1) {
+      storage.setItem(
+        BLOG_STATE_CACHE_PREFIX + sessionId(index),
+        serializeCachedBlogState(
+          { ...state, conversation: { ...state.conversation, id: sessionId(index) } },
+          now - index * 1000,
+        ),
+      );
+    }
+    storage.setItem(BLOG_STATE_CACHE_PREFIX + "broken", "not json");
+    storage.setItem("insightflow.blog.session", sessionId(0));
+
+    pruneBlogStateCache(storage, now);
+
+    expect(storage.getItem(BLOG_STATE_CACHE_PREFIX + "broken")).toBeNull();
+    expect(storage.getItem(BLOG_STATE_CACHE_PREFIX + sessionId(9))).toBeNull();
+    expect(storage.getItem("insightflow.blog.session")).toBe(sessionId(0));
+
+    clearBlogStateCache(storage);
+    expect(storage.length).toBe(1);
   });
 
   it("round-trips cached state and rejects stale or malformed entries", () => {

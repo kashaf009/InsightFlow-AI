@@ -16,6 +16,7 @@ import pytest
 from app.blog.cache import HOUR_SECONDS, BlogCache
 from app.blog.tools.tavily import (
     DEFAULT_MAX_WORKERS,
+    TavilyQueryEvent,
     TavilyResult,
     TavilySearchClient,
     TavilySearchError,
@@ -269,6 +270,31 @@ def test_search_many_bounds_concurrency(tmp_path: Path) -> None:
     assert len(fake.calls) == 8
     assert len(results) == 8
     assert 1 < state["peak"] <= DEFAULT_MAX_WORKERS
+
+
+def test_search_many_stream_emits_starts_before_results() -> None:
+    release_slow = threading.Event()
+
+    def handler(query: str, kwargs: dict[str, Any]) -> Any:
+        if query == "slow":
+            release_slow.wait(timeout=2)
+        return _payload({"url": f"https://{query}.example/a", "content": query})
+
+    client, _fake = _client(handler)
+    events: list[TavilyQueryEvent] = []
+    for event in client.search_many_stream(["slow", "fast"]):
+        events.append(event)
+        if event.query == "fast" and event.status == "completed":
+            release_slow.set()
+
+    assert [(event.query, event.status) for event in events[:2]] == [
+        ("slow", "started"),
+        ("fast", "started"),
+    ]
+    assert events[2].query == "fast"
+    assert events[2].status == "completed"
+    assert events[-1].query == "slow"
+    assert events[-1].status == "completed"
 
 
 def test_build_tavily_client_uses_settings_and_shares_the_cache(tmp_path: Path) -> None:

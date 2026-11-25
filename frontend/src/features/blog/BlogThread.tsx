@@ -2,23 +2,90 @@
 
 import React from "react";
 
-import type { BlogMessage, BlogTaskSnapshot } from "@/lib/api/blog";
+import type { BlogMessage, BlogTaskSnapshot, BlogThought } from "@/lib/api/blog";
 
-import { blogTaskStatusLabel } from "./blog-model";
+import {
+  blogTaskStatusLabel,
+  latestBlogThought,
+  liveBlogTimeline,
+  safeHttpUrl,
+  thoughtPhase,
+} from "./blog-model";
+
+function timelineIcon(thought: BlogThought): string {
+  const phase = thoughtPhase(thought);
+  if (phase === "search_query") return "search";
+  if (phase === "source_found") return "link";
+  if (phase === "search_result") return "travel_explore";
+  return "chevron_right";
+}
+
+function TimelineLine({
+  thought,
+  isLatest = false,
+}: {
+  thought: BlogThought;
+  isLatest?: boolean;
+}) {
+  const url = safeHttpUrl(thought.metadata_json.url);
+  return (
+    <li
+      className={`flex items-start gap-2 text-[11.5px] leading-relaxed ${
+        isLatest ? "text-blog-foam" : "text-blog-mist"
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className="ws-icon mt-px shrink-0 text-[14px] text-blog-glow"
+      >
+        {timelineIcon(thought)}
+      </span>
+      <span className="min-w-0 flex-1 break-words">
+        {url ? (
+          <a
+            className="underline decoration-blog-glow/40 underline-offset-2 hover:text-blog-foam"
+            href={url}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {thought.content}
+          </a>
+        ) : (
+          thought.content
+        )}
+      </span>
+    </li>
+  );
+}
 
 export function BlogThread({
   messages,
   task,
+  thoughts = [],
   isGenerating,
   hasDocument,
   onPreview,
+  onStop,
+  isStopping = false,
 }: {
   messages: BlogMessage[];
   task: BlogTaskSnapshot | null;
+  thoughts?: BlogThought[];
   isGenerating: boolean;
   hasDocument: boolean;
   onPreview?: () => void;
+  onStop?: () => void;
+  isStopping?: boolean;
 }) {
+  const latestThought = latestBlogThought(thoughts, task?.id);
+  const timeline = liveBlogTimeline(thoughts, task?.id);
+  const progress = Math.max(0, Math.min(100, task?.progress_percent ?? 0));
+  const eta =
+    task?.estimate_range_label?.trim() ||
+    (task?.estimated_remaining_seconds
+      ? `About ${task.estimated_remaining_seconds}s left`
+      : "");
+
   return (
     <div className="ws-blog-thread flex w-full flex-col gap-[18px] px-4 py-6 lg:px-8">
       {messages.map((message) =>
@@ -60,15 +127,63 @@ export function BlogThread({
             aria-hidden="true"
             className="ws-blog-spinner !border-blog-glow/25 !border-t-blog-glow"
           />
-          <div>
-            <p className="text-sm font-semibold text-blog-foam">
-              {blogTaskStatusLabel(task?.status)}
-            </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <p className="text-sm font-semibold text-blog-foam">
+                {blogTaskStatusLabel(task?.status)}
+              </p>
+              {eta ? (
+                <span className="rounded-full border border-blog-glow/20 bg-blog-glow/10 px-2 py-0.5 text-[11px] font-medium text-blog-glow">
+                  {eta}
+                </span>
+              ) : null}
+            </div>
             <p className="mt-0.5 text-xs text-blog-mist">
-              {task?.current_step ?? "Getting the workspace ready"}
-              {task ? ` · ${task.progress_percent}%` : ""}
+              {task?.current_step ?? "Queued"}
+              {task ? ` · ${progress}%` : ""}
             </p>
+            <div
+              aria-label="Generation progress"
+              aria-valuemax={100}
+              aria-valuemin={0}
+              aria-valuenow={progress}
+              className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10"
+              role="progressbar"
+            >
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-blog-aqua to-blog-glow transition-[width] duration-500 ease-out"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            {timeline.length > 0 ? (
+              <ul
+                aria-live="polite"
+                className="mt-2.5 space-y-1.5 border-t border-blog-glow/10 pt-2.5"
+              >
+                {timeline.map((thought) => (
+                  <TimelineLine
+                    isLatest={thought.id === latestThought?.id}
+                    key={thought.id}
+                    thought={thought}
+                  />
+                ))}
+              </ul>
+            ) : null}
           </div>
+          {onStop ? (
+            <button
+              aria-label="Stop generation"
+              className="ws-btn3d ws-btn3d--ghost inline-flex shrink-0 items-center gap-2 !rounded-xl !border-red-300/25 !px-3 !py-2 text-[12.5px] font-semibold text-red-200 disabled:opacity-60"
+              disabled={isStopping}
+              onClick={onStop}
+              type="button"
+            >
+              <span aria-hidden="true" className="ws-icon text-[16px] leading-none">
+                stop
+              </span>
+              {isStopping ? "Stopping" : "Stop"}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -115,6 +230,24 @@ export function BlogThread({
             <p className="text-sm font-semibold text-blog-foam">Generation stopped</p>
             <p className="mt-0.5 text-xs text-blog-mist">
               You can refine the brief and try again. Previous drafts stay available.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {!isGenerating && task?.status === "cancelled" ? (
+        <div
+          className="ws-blog-complete !rounded-2xl !border-blog-glow/20 !bg-gradient-to-br !from-[#0d2d54]/80 !to-blog-deep/85 !p-4 !shadow-[0_16px_40px_rgba(2,10,26,0.3)]"
+          data-blog-reveal
+          role="status"
+        >
+          <span aria-hidden="true" className="ws-icon text-[20px] text-blog-glow">
+            stop_circle
+          </span>
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-blog-foam">Stopped by you</p>
+            <p className="mt-0.5 text-xs text-blog-mist">
+              The draft was not published. Earlier versions stay available.
             </p>
           </div>
         </div>

@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,9 +31,11 @@ from ..db.session import get_engine
 from ..services.events import event_bus
 from ..services.storage import get_storage_for_bucket
 from .cache import get_blog_cache
+from .cancellation import BlogCancelled, clear_cancel, event_for
 from .graph import build_blog_graph
 from .llm import build_chat_model
 from .nodes import BlogRuntime, Thought, TraceSink
+from .task_estimates import task_snapshot
 from .tools.images import build_image_provider
 from .tools.tavily import build_tavily_client
 
@@ -38,8 +43,68 @@ logger = logging.getLogger(__name__)
 
 BLOG_TASK_TYPES = ("blog_generate", "blog_revise")
 
+# FastAPI runs synchronous endpoints in a threadpool. Generation must be queued
+# on the application's event loop (or a dedicated fallback thread in scripts),
+# never with a bare asyncio.create_task() from the request thread.
+_scheduler_loop: asyncio.AbstractEventLoop | None = None
+_scheduled_tasks: set[asyncio.Task[None]] = set()
+
+
+def bind_blog_scheduler(loop: asyncio.AbstractEventLoop | None) -> None:
+    """Bind blog task scheduling to the application's running loop."""
+
+    global _scheduler_loop
+    _scheduler_loop = loop
+
+
+def _on_task_done(task: asyncio.Task[None]) -> None:
+    _scheduled_tasks.discard(task)
+    if task.cancelled():
+        return
+    exception = task.exception()
+    if exception is not None:
+        # Retrieve the exception so asyncio never reports an unobserved task.
+        # Only its type is logged; provider text may contain sensitive details.
+        logger.error("blog scheduled task failed type=%s", type(exception).__name__)
+
+
+def _track_task(task: asyncio.Task[None]) -> None:
+    _scheduled_tasks.add(task)
+    task.add_done_callback(_on_task_done)
+
+
+def _schedule_worker(work: Callable[[], Coroutine[Any, Any, None]]) -> None:
+    """Run a worker coroutine on the app loop, or a fallback daemon thread."""
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = _scheduler_loop
+
+    if loop is not None and not loop.is_closed():
+
+        def queue() -> None:
+            _track_task(loop.create_task(work(), name="blog-generation"))
+
+        try:
+            loop.call_soon_threadsafe(queue)
+            return
+        except RuntimeError:
+            logger.debug("blog scheduler loop unavailable; using fallback thread")
+
+    def run_fallback() -> None:
+        asyncio.run(work())
+
+    threading.Thread(
+        target=run_fallback,
+        name="blog-generation",
+        daemon=True,
+    ).start()
+
+
 # Progress is monotonic; worker updates are spread across 30-65 as sections land.
 NODE_PROGRESS: dict[str, int] = {
+    "start": 0,
     "router": 5,
     "research": 15,
     "orchestrator": 25,
@@ -58,6 +123,7 @@ NODE_PROGRESS: dict[str, int] = {
 WORKER_PROGRESS_START = 30
 WORKER_PROGRESS_END = 65
 NODE_LABELS: dict[str, str] = {
+    "start": "Starting generation",
     "router": "Choosing a research strategy",
     "research": "Gathering credible sources",
     "orchestrator": "Planning the article outline",
@@ -76,12 +142,16 @@ NODE_LABELS: dict[str, str] = {
 }
 
 GENERATION_FAILED_MESSAGE = "I couldn't generate this article. Please try again."
+STOPPED_MESSAGE = "Stopped by you."
 
 
 def start_blog_task(task_id: UUID | str, settings: Any, *, engine: Any = None) -> None:
-    """Schedule a blog task on the running event loop without blocking it."""
+    """Schedule a blog task without assuming the caller owns an event loop."""
 
-    asyncio.create_task(asyncio.to_thread(run_blog_task, task_id, settings, engine=engine))
+    def work() -> Coroutine[Any, Any, None]:
+        return asyncio.to_thread(run_blog_task, task_id, settings, engine=engine)
+
+    _schedule_worker(work)
 
 
 def recover_stale_blog_tasks(settings: Any) -> int:
@@ -108,37 +178,56 @@ def recover_stale_blog_tasks(settings: Any) -> int:
 class _PersistingTraceSink(TraceSink):
     """Persist each node thought and broadcast it to connected browsers."""
 
-    def __init__(self, session: Session, task: AgentTask, conversation_id: UUID) -> None:
-        self.session = session
+    def __init__(
+        self,
+        session: Session,
+        task: AgentTask,
+        conversation_id: UUID,
+        *,
+        bind: Any | None = None,
+    ) -> None:
         self.task_id = task.id
         self.conversation_id = conversation_id
+        self.bind = bind or session.get_bind()
 
     def emit(self, thought: Thought) -> None:
+        metadata = {"node": thought.node, "status": thought.status, **thought.metadata}
+        thought_id = uuid4()
+        created_at = datetime.now(UTC)
         try:
-            metadata = {"node": thought.node, "status": thought.status, **thought.metadata}
-            row = AgentThoughtRepository.create(
-                self.session,
-                self.task_id,
-                self.conversation_id,
-                f"blog.{thought.node}",
-                thought.message,
-                metadata,
+            # A bad thought row must never poison the graph worker's session.
+            # The short-lived session keeps persistence failures isolated.
+            with Session(self.bind) as thought_session:
+                row = AgentThoughtRepository.create(
+                    thought_session,
+                    self.task_id,
+                    self.conversation_id,
+                    "thought",
+                    thought.message,
+                    metadata,
+                )
+                thought_id = row.id
+                created_at = row.created_at
+        except Exception as exc:
+            # Tracing must never interrupt generation; publishing still happens
+            # with an ephemeral id so live progress remains visible.
+            logger.warning(
+                "blog thought persistence failed type=%s node=%s",
+                type(exc).__name__,
+                thought.node,
             )
-            event_bus.publish(
-                self.conversation_id,
-                {
-                    "type": "thought",
-                    "id": str(row.id),
-                    "task_id": str(self.task_id),
-                    "thought_type": row.thought_type,
-                    "content": row.content,
-                    "metadata": metadata,
-                    "created_at": row.created_at.isoformat(),
-                },
-            )
-        except Exception:
-            # Tracing must never interrupt generation.
-            logger.warning("blog thought persistence failed", exc_info=False)
+        event_bus.publish(
+            self.conversation_id,
+            {
+                "type": "thought",
+                "id": str(thought_id),
+                "task_id": str(self.task_id),
+                "thought_type": "thought",
+                "content": thought.message,
+                "metadata": metadata,
+                "created_at": created_at.isoformat(),
+            },
+        )
 
 
 def _build_runtime(
@@ -152,12 +241,13 @@ def _build_runtime(
     return BlogRuntime(
         settings=settings,
         model=build_chat_model(settings),
-        trace=_PersistingTraceSink(session, task, task.conversation_id),
+        trace=_PersistingTraceSink(session, task, task.conversation_id, bind=session.get_bind()),
         tavily=build_tavily_client(settings, cache=cache),
         image_provider=build_image_provider(settings),
         cache=cache,
         storage=storage,
         session=session,
+        cancel_event=event_for(task.id),
     )
 
 
@@ -193,15 +283,7 @@ def _progress_for(node: str, completed: list[str], state: dict[str, Any]) -> int
 def _task_payload(task: AgentTask) -> dict[str, Any]:
     """Return the same compact task shape the chat SSE clients already consume."""
 
-    return {
-        "id": str(task.id),
-        "status": task.status,
-        "progress_percent": task.progress_percent,
-        "current_step": task.current_step,
-        "completed_steps": list(task.completed_steps or []),
-        "step_index": task.step_index,
-        "error": task.error_json,
-    }
+    return task_snapshot(task)
 
 
 def _publish_task(task: AgentTask) -> None:
@@ -269,6 +351,38 @@ def _fail_task(
     )
 
 
+def _cancel_task(
+    session: Session,
+    task: AgentTask,
+    state_json: dict[str, Any],
+) -> None:
+    """Persist and broadcast a user-requested stop."""
+
+    AgentTaskRepository.cancel(session, task)
+    document_id = state_json.get("document_id")
+    if document_id:
+        document = BlogDocumentRepository.get_for_owner(
+            session, UUID(str(document_id)), task.owner_id
+        )
+        if document is not None:
+            BlogDocumentRepository.update_status(session, document, "failed")
+    MessageRepository.create(
+        session,
+        task.conversation_id,
+        "assistant",
+        STOPPED_MESSAGE,
+        "text",
+        {"stopped": True, "surface": "blog"},
+    )
+    _publish_task(task)
+    event_bus.publish(
+        task.conversation_id, {"type": "cancelled", "task_id": str(task.id), "status": "cancelled"}
+    )
+    event_bus.publish(
+        task.conversation_id, {"type": "done", "task_id": str(task.id), "status": "cancelled"}
+    )
+
+
 def run_blog_task(
     task_id: UUID | str,
     settings: Any,
@@ -295,6 +409,12 @@ def run_blog_task(
             return
         if not AgentTaskRepository.claim(session, task.id):
             return
+        cancel_event = event_for(task.id)
+        if cancel_event.is_set():
+            _cancel_task(session, task, dict(task.state_json or {}))
+            clear_cancel(task.id)
+            return
+        cancel_event.clear()
 
         session.expire_all()
         task = session.get(AgentTask, task.id)
@@ -316,6 +436,14 @@ def run_blog_task(
         state_json = dict(task.state_json or {})
         completed: list[str] = []
         state = _initial_state(task, state_json)
+        _checkpoint(
+            session,
+            task,
+            node="start",
+            completed=completed,
+            state=state,
+            state_json=state_json,
+        )
         try:
             runtime = build_runtime(settings, session, task, conversation)
             graph = build_graph(runtime)
@@ -357,6 +485,8 @@ def run_blog_task(
                 task.conversation_id,
                 {"type": "done", "task_id": str(task.id), "status": "completed"},
             )
+        except BlogCancelled:
+            _cancel_task(session, task, state_json)
         except AppError as exc:
             _fail_task(
                 session,
@@ -379,6 +509,8 @@ def run_blog_task(
                 next_step="Retry the request. If it continues, provide the request ID to support.",
                 detail=type(exc).__name__,
             )
+        finally:
+            clear_cancel(task.id)
 
 
 def _snapshot(state: dict[str, Any]) -> dict[str, Any]:

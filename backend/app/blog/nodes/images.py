@@ -37,7 +37,7 @@ from ..schemas import (
 )
 from ..state import BlogGraphState
 from ..tools.images import image_extension
-from . import BlogNode, BlogRuntime, Thought
+from . import BlogNode, BlogRuntime, Thought, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -520,6 +520,7 @@ def build_image_generate_node(runtime: BlogRuntime) -> BlogNode:
             )
             return {}
 
+        raise_if_cancelled(runtime)
         limit = max(1, int(getattr(runtime.settings, "blog_image_concurrency", 2) or 2))
         specs = list(image_plan.images)
         with ThreadPoolExecutor(max_workers=min(limit, len(specs))) as pool:
@@ -567,6 +568,7 @@ def _generate_one(
     state: BlogGraphState,
     spec: ImageSpec,
 ) -> tuple[GeneratedImage, str | None]:
+    raise_if_cancelled(runtime)
     provider = runtime.image_provider
     if provider is None or not getattr(provider, "available", False):
         return _failed_image(spec, IMAGE_PROVIDER_UNAVAILABLE), IMAGE_PROVIDER_UNAVAILABLE

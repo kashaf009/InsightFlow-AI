@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { ApiError } from "@/lib/api/client";
 import {
+  cancelBlogGeneration,
   createBlogSession,
   deleteBlogSession,
   downloadBlogPdf,
@@ -24,9 +25,12 @@ import {
 import { openWorkspace } from "@/lib/api/workspace";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
+  addMessage,
   addSession,
   addThought,
+  removeMessage,
   removeSession,
+  replaceMessageId,
   setActiveDocument,
   setDocuments,
   setMessages,
@@ -57,7 +61,7 @@ import { BlogWarningsBanner } from "./BlogWarningsBanner";
 import { BlogSidebar } from "./BlogSidebar";
 import { BlogThread } from "./BlogThread";
 import type { BlogAuthRecoveryResult } from "./blog-auth-recovery";
-import { cacheBlogPreview, readBlogPreview } from "./blog-cache";
+import { cacheBlogPreview, clearAllBlogPreviews, readBlogPreview } from "./blog-cache";
 import { blogVersionSummary, buildBlogVersionOptions } from "./blog-version-model";
 import {
   activeBlogDocument,
@@ -71,9 +75,14 @@ import {
 import {
   BLOG_SESSION_KEY,
   BLOG_STATE_CACHE_PREFIX,
+  canLoadBlogPreview,
+  clearBlogStateCache,
+  compactCachedBlogState,
   deriveBlogViewState,
+  isBlogPreviewNotReady,
   isBlogUnauthorized,
   parseCachedBlogState,
+  pruneBlogStateCache,
   selectRestoredSession,
   serializeCachedBlogState,
 } from "./blog-workspace-model";
@@ -121,6 +130,7 @@ export function BlogWorkspace({
   const [projectId, setProjectId] = useState<BlogProjectId | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -129,6 +139,7 @@ export function BlogWorkspace({
   const [documentPlan, setDocumentPlan] = useState<BlogPlanLike>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [previewReloadToken, setPreviewReloadToken] = useState(0);
   const [actionBusy, setActionBusy] = useState<BlogActionBusy>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionErrorKind, setActionErrorKind] = useState<BlogActionErrorKind | null>(
@@ -139,6 +150,7 @@ export function BlogWorkspace({
   const [copied, setCopied] = useState(false);
 
   const activeSessionRef = useRef<string | null>(null);
+  const hydratedRef = useRef(false);
   const loadRequestRef = useRef(0);
   const stopStreamRef = useRef<(() => void) | null>(null);
   const cacheRef = useRef<Map<string, BlogState>>(new Map());
@@ -168,14 +180,18 @@ export function BlogWorkspace({
   const viewedDocument = viewingDocumentId
     ? (documents.find((document) => document.id === viewingDocumentId) ?? null)
     : null;
-  const previewDocumentId = viewedDocument?.id ?? documentId;
+  const previewDocument = viewedDocument ?? activeDocument;
+  const previewDocumentId = previewDocument?.id ?? documentId;
+  const previewReady = canLoadBlogPreview(previewDocument);
   const exportDocument = viewedDocument ?? activeDocument;
   const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
+  const isBusy = isStreaming || isSending;
   const versionOptions = buildBlogVersionOptions(documents, documentId);
   const versionSummary = blogVersionSummary(versionOptions, previewDocumentId);
   const visiblePreview =
     preview && preview.document_id === previewDocumentId ? preview : null;
   const viewState = deriveBlogViewState({
+    isBusy,
     isLoading,
     error,
     messages,
@@ -200,6 +216,12 @@ export function BlogWorkspace({
         if (isCancelled()) return;
         if (isBlogUnauthorized(caught)) {
           await reportAuthFailure(caught);
+          return;
+        }
+        if (isBlogPreviewNotReady(caught)) {
+          // A generating version has no preview yet; the effect keeps the
+          // pending state until the article becomes ready.
+          setPreviewError(null);
           return;
         }
         setPreviewError(formatError(caught, "The preview could not be loaded."));
@@ -228,13 +250,21 @@ export function BlogWorkspace({
   const writeCachedState = useCallback((state: BlogState) => {
     cacheRef.current.set(state.conversation.id, state);
     if (typeof window === "undefined") return;
+    const storage = window.localStorage;
+    const compacted = compactCachedBlogState(state);
+    const key = BLOG_STATE_CACHE_PREFIX + state.conversation.id;
+    const write = () =>
+      storage.setItem(key, serializeCachedBlogState(compacted, Date.now()));
     try {
-      window.localStorage.setItem(
-        BLOG_STATE_CACHE_PREFIX + state.conversation.id,
-        serializeCachedBlogState(state, Date.now()),
-      );
+      write();
     } catch {
-      // Cache is best-effort; a quota error must not block the workspace.
+      // A full localStorage is not fatal: drop stale entries and retry once.
+      try {
+        pruneBlogStateCache(storage);
+        write();
+      } catch {
+        // Cache is best-effort; it must never block generation.
+      }
     }
   }, []);
 
@@ -260,6 +290,28 @@ export function BlogWorkspace({
     },
     [dispatch, writeCachedState],
   );
+
+  // Paint the last locally cached chat before any network call. The workspace
+  // refresh below replaces it with authoritative state when it arrives.
+  useEffect(() => {
+    if (hydratedRef.current || typeof window === "undefined") return;
+    const stored = window.localStorage.getItem(BLOG_SESSION_KEY);
+    if (!stored) return;
+    const cached = readCachedState(stored);
+    if (!cached) return;
+    hydratedRef.current = true;
+    activeSessionRef.current = stored;
+    dispatch(setSession(stored));
+    applyState(cached);
+    setIsLoading(false);
+  }, [applyState, dispatch, readCachedState]);
+
+  const handleSignOut = useCallback(() => {
+    clearBlogStateCache(typeof window === "undefined" ? undefined : window.localStorage);
+    clearAllBlogPreviews();
+    cacheRef.current.clear();
+    onSignOut();
+  }, [onSignOut]);
 
   const stopStream = useCallback(() => {
     stopStreamRef.current?.();
@@ -311,9 +363,11 @@ export function BlogWorkspace({
         sessionId,
         onEvent: (event) => {
           if (activeSessionRef.current !== sessionId) return;
-          if (event.type === "thought") {
-            const thought = thoughtFromStreamEvent(event, event.task_id ?? "");
-            if (thought) dispatch(addThought(thought));
+          // Research narration arrives as typed frames; the model maps all of
+          // them into the same thought timeline used by state replay.
+          const thought = thoughtFromStreamEvent(event, event.task_id ?? "");
+          if (thought) {
+            dispatch(addThought(thought));
             return;
           }
           if (event.type === "task" && event.task) {
@@ -329,8 +383,14 @@ export function BlogWorkspace({
             stopStream();
             return;
           }
+          if (event.type === "cancelled") {
+            stopStream();
+            void loadState(activeProjectId, sessionId, true);
+            return;
+          }
           if (event.type === "done") {
             stopStream();
+            setPreviewReloadToken((token) => token + 1);
             void loadState(activeProjectId, sessionId, true);
           }
         },
@@ -347,7 +407,7 @@ export function BlogWorkspace({
   const initializeWorkspace = useCallback(
     async (isCancelled?: () => boolean) => {
       stopStream();
-      setIsLoading(true);
+      setIsLoading(!hydratedRef.current);
       setError(null);
       setProjectId(null);
       try {
@@ -400,7 +460,9 @@ export function BlogWorkspace({
           await reportAuthFailure(caught);
           return;
         }
-        setError(formatError(caught, "The article workspace could not be opened."));
+        if (!hydratedRef.current) {
+          setError(formatError(caught, "The article workspace could not be opened."));
+        }
       } finally {
         if (!isCancelled?.()) setIsLoading(false);
       }
@@ -447,10 +509,24 @@ export function BlogWorkspace({
     let cancelled = false;
     const isCancelled = () => cancelled;
 
-    dispatch(setPreview(readBlogPreview(previewDocumentId)));
     setActionError(null);
     setActionErrorKind(null);
     setCopied(false);
+
+    if (!previewReady) {
+      // The preview endpoint only serves finished versions. Keep this as a
+      // pending state so an in-flight generation never surfaces as an error.
+      dispatch(setPreview(null));
+      setDocumentPlan(null);
+      setDocumentWarnings([]);
+      setPreviewError(null);
+      setIsPreviewLoading(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    dispatch(setPreview(readBlogPreview(previewDocumentId)));
     void loadPreview(previewDocumentId, isCancelled);
 
     void getBlogDocument(accessToken, projectId, previewDocumentId)
@@ -476,6 +552,8 @@ export function BlogWorkspace({
     dispatch,
     loadPreview,
     previewDocumentId,
+    previewReady,
+    previewReloadToken,
     projectId,
     reportAuthFailure,
   ]);
@@ -484,6 +562,21 @@ export function BlogWorkspace({
     async (message: string, brief: BlogBriefInput) => {
       if (!projectId || !activeSessionRef.current || isSending) return;
       const sessionId = activeSessionRef.current;
+      const requestId = newRequestId();
+      const topic = message.split(/\s+/).filter(Boolean).join(" ").slice(0, 500);
+      const optimisticId = `optimistic-${requestId}`;
+
+      dispatch(
+        addMessage({
+          id: optimisticId,
+          conversation_id: sessionId,
+          role: "user",
+          content: topic,
+          content_type: "text",
+          metadata_json: { surface: "blog", client_request_id: requestId },
+          created_at: new Date().toISOString(),
+        }),
+      );
       setIsSending(true);
       setError(null);
       try {
@@ -491,27 +584,88 @@ export function BlogWorkspace({
           accessToken,
           projectId,
           sessionId,
-          message,
+          topic,
           brief,
-          newRequestId(),
+          requestId,
         );
-        await loadState(projectId, sessionId, true);
-        if (accepted.status !== "duplicate" && activeSessionRef.current === sessionId) {
-          startStream(projectId, sessionId);
+        if (activeSessionRef.current !== sessionId) return;
+        dispatch(replaceMessageId({ from: optimisticId, to: accepted.message_id }));
+        if (accepted.task_id) {
+          dispatch(
+            setTask({
+              id: accepted.task_id,
+              status: "pending",
+              progress_percent: 0,
+              current_step: "Queued",
+              completed_steps: [],
+              step_index: 0,
+              error: null,
+              estimated_remaining_seconds: 90,
+              estimated_total_seconds: 90,
+              estimate_range_label: "About 68–113s left",
+            }),
+          );
         }
+        if (accepted.status !== "duplicate") startStream(projectId, sessionId);
       } catch (caught) {
+        dispatch(removeMessage(optimisticId));
+        setInput(message);
         if (isBlogUnauthorized(caught)) {
           await reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "Your brief could not be sent. Try again."));
-        setInput(message);
       } finally {
         setIsSending(false);
       }
     },
-    [accessToken, isSending, loadState, projectId, reportAuthFailure, startStream],
+    [accessToken, dispatch, isSending, projectId, reportAuthFailure, startStream],
   );
+
+  const handleStop = useCallback(async () => {
+    const sessionId = activeSessionRef.current;
+    if (!projectId || !sessionId || isStopping) return;
+    setIsStopping(true);
+    try {
+      const result = await cancelBlogGeneration(accessToken, projectId, sessionId);
+      if (activeSessionRef.current !== sessionId) return;
+      stopStream();
+      if (result.task_id) {
+        dispatch(
+          updateTaskSnapshot({
+            id: result.task_id,
+            status: "cancelled",
+            progress_percent: task?.progress_percent ?? 0,
+            current_step: "Stopped by you",
+            completed_steps: task?.completed_steps ?? [],
+            step_index: task?.step_index ?? 0,
+            error: null,
+            estimate_range_label: "Done",
+            estimated_remaining_seconds: 0,
+            estimated_total_seconds: 0,
+          }),
+        );
+      }
+      void loadState(projectId, sessionId, true);
+    } catch (caught) {
+      if (isBlogUnauthorized(caught)) {
+        await reportAuthFailure(caught);
+        return;
+      }
+      setError(formatError(caught, "The article could not be stopped. Try again."));
+    } finally {
+      setIsStopping(false);
+    }
+  }, [
+    accessToken,
+    dispatch,
+    isStopping,
+    loadState,
+    projectId,
+    reportAuthFailure,
+    stopStream,
+    task,
+  ]);
 
   const handleNewDraft = useCallback(async () => {
     if (!projectId || isSending) return;
@@ -739,10 +893,8 @@ export function BlogWorkspace({
     else if (actionErrorKind === "regenerate") void startDocumentRun("regenerate");
   }, [actionErrorKind, handleCopy, handleDownloadPdf, startDocumentRun]);
 
-  const isBusy = isStreaming || isSending;
-
   return (
-    <BlogShell onSignOut={onSignOut}>
+    <BlogShell onSignOut={handleSignOut}>
       <div className="ws-blog-layout">
         <BlogSidebar
           busyId={deletingId}
@@ -803,9 +955,12 @@ export function BlogWorkspace({
               <BlogThread
                 hasDocument={Boolean(activeDocument)}
                 isGenerating={isBusy && viewState === "generating"}
+                isStopping={isStopping}
                 messages={messages}
                 onPreview={() => setShowMobilePreview(true)}
+                onStop={() => void handleStop()}
                 task={task}
+                thoughts={thoughts}
               />
             ) : null}
           </div>

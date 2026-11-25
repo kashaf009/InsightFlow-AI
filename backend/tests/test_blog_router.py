@@ -190,6 +190,34 @@ def test_forced_always_without_tavily_warns_and_degrades() -> None:
     assert "Web research is unavailable" in sink.thoughts[1].message
 
 
+def test_explicit_no_research_hint_skips_the_model() -> None:
+    model = FakeRouterModel(RouterDecision(mode="research", reason="Needs sources."))
+    runtime, sink = _runtime(model, tavily=FakeTavily())
+
+    result = build_router_node(runtime)(
+        _state(user_message="Write an evergreen guide, no web research needed")
+    )
+
+    assert result["mode"] == "direct"
+    assert "skip web research" in result["route_reason"]
+    assert model.structured_calls == []
+    assert "Direct mode" in sink.thoughts[-1].message
+
+
+def test_recency_hint_skips_the_model_and_requests_sources() -> None:
+    model = FakeRouterModel(RouterDecision(mode="direct", reason="Evergreen."))
+    runtime, _ = _runtime(model, tavily=FakeTavily())
+
+    result = build_router_node(runtime)(
+        _state(brief=_brief(topic="Latest data governance benchmarks in 2026"))
+    )
+
+    assert result["mode"] == "research"
+    assert result["router"]["recency_required"] is True
+    assert result["router"]["search_intent"] == "current information"
+    assert model.structured_calls == []
+
+
 def test_model_failure_falls_back_to_direct_with_a_warning() -> None:
     model = FakeRouterModel(fail=True)
     runtime, sink = _runtime(model, tavily=FakeTavily())

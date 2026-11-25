@@ -18,7 +18,7 @@ from uuid import UUID
 from app.blog.nodes import BlogRuntime, Thought
 from app.blog.schemas import BlogPlan, GeneratedImage
 from app.blog.tools.images import ImageRender
-from app.blog.tools.tavily import TavilyResult
+from app.blog.tools.tavily import TavilyQueryEvent, TavilyResult
 from app.config.settings import Settings
 from app.db.base import Base
 from app.db.models import Project
@@ -103,6 +103,15 @@ class FakeTavily:
                     seen.add(result.url)
                     merged.append(result)
         return merged
+
+    def search_many_stream(self, queries: Any) -> Any:
+        for query in queries:
+            yield TavilyQueryEvent(query=query, status="started")
+        yield TavilyQueryEvent(
+            query=next(iter(queries), ""),
+            status="completed",
+            results=tuple(self.search_many(queries)),
+        )
 
 
 def default_results() -> list[TavilyResult]:
@@ -242,6 +251,7 @@ def make_runtime(
     image_provider: Any | None = None,
     storage: Any | None = None,
     cache: Any | None = None,
+    cancel_event: Any | None = None,
     **settings: Any,
 ) -> BlogRuntime:
     return BlogRuntime(
@@ -253,6 +263,7 @@ def make_runtime(
         storage=storage,
         cache=cache,
         session=session,
+        cancel_event=cancel_event,
     )
 
 

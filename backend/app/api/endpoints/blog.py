@@ -18,6 +18,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ...blog.cancellation import request_cancel
+from ...blog.events import thought_event_name
 from ...blog.media import (
     content_type_for,
     delete_media,
@@ -38,6 +40,7 @@ from ...blog.schemas import (
     SeoMetadata,
     SourceRecord,
 )
+from ...blog.task_estimates import task_estimate, task_snapshot, task_started_at
 from ...config.settings import Settings, get_settings
 from ...core.auth import CurrentUser, get_current_user
 from ...core.errors import (
@@ -75,6 +78,7 @@ from ...db.repositories.messages import MessageRepository
 from ...db.repositories.projects import ProjectRepository
 from ...db.session import get_db_session
 from ...schemas.blog import (
+    BlogCancelAccepted,
     BlogDocumentResponse,
     BlogDocumentSummary,
     BlogImageResponse,
@@ -143,6 +147,8 @@ def _task_response(task: AgentTask) -> AgentTaskResponse:
         completed_steps=list(task.completed_steps or []),
         result_json=task.result_json,
         error_json=task.error_json,
+        started_at=task_started_at(task),
+        **task_estimate(task),
         created_at=task.created_at,
         updated_at=task.updated_at,
     )
@@ -245,16 +251,35 @@ def _owned_document(
     return document
 
 
+def _start_blog_generation(
+    session: Session, task: AgentTask, document: BlogDocument, settings: Settings
+) -> None:
+    """Queue generation without leaving pending rows behind on failure."""
+
+    try:
+        start_blog_task(task.id, settings)
+    except Exception as exc:
+        logger.warning(
+            "blog task scheduling failed type=%s task_id=%s", type(exc).__name__, task.id
+        )
+        error = {
+            "code": "BLOG_TASK_SCHEDULE_FAILED",
+            "message": "The article could not be queued.",
+            "next_step": "Try again. If it continues, provide the request ID to support.",
+            "detail": type(exc).__name__,
+        }
+        AgentTaskRepository.fail(session, task, error, state_json=dict(task.state_json or {}))
+        BlogDocumentRepository.update_status(session, document, "failed")
+        raise AppError(
+            503,
+            error["code"],
+            error["message"],
+            error["next_step"],
+        ) from exc
+
+
 def _task_payload(task: AgentTask) -> dict[str, Any]:
-    return {
-        "id": str(task.id),
-        "status": task.status,
-        "progress_percent": task.progress_percent,
-        "current_step": task.current_step,
-        "completed_steps": list(task.completed_steps or []),
-        "step_index": task.step_index,
-        "error": task.error_json,
-    }
+    return task_snapshot(task)
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -497,7 +522,7 @@ def _start_followup(
     )
     BlogDocumentRepository.attach_task(session, document, task.id)
     ConversationRepository.touch(session, conversation)
-    start_blog_task(task.id, settings)
+    _start_blog_generation(session, task, document, settings)
     return BlogMessageAccepted(
         message_id=user_message.id,
         task_id=task.id,
@@ -687,7 +712,7 @@ def send_blog_message(
     )
     BlogDocumentRepository.attach_task(session, document, task.id)
     ConversationRepository.touch(session, conversation)
-    start_blog_task(task.id, settings)
+    _start_blog_generation(session, task, document, settings)
     return BlogMessageAccepted(
         message_id=user_message.id,
         task_id=task.id,
@@ -763,6 +788,50 @@ def get_blog_state(
     )
 
 
+@router.post(
+    "/api/v1/projects/{project_id}/blog/sessions/{session_id}/cancel",
+    response_model=BlogCancelAccepted,
+)
+def cancel_blog_generation(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogCancelAccepted:
+    """Stop the active generation immediately without a rate-limit gate."""
+
+    _require_blog(settings)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id_for(user))
+    task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
+    if task is None:
+        return BlogCancelAccepted(
+            task_id=None,
+            status="idle",
+            message="Nothing is running in this blog session.",
+        )
+
+    request_cancel(task.id)
+    AgentTaskRepository.cancel(session, task)
+    task_state = task.state_json if isinstance(task.state_json, dict) else {}
+    document_id = task_state.get("document_id")
+    if document_id:
+        document = BlogDocumentRepository.get_for_owner(
+            session, UUID(str(document_id)), task.owner_id
+        )
+        if document is not None:
+            BlogDocumentRepository.update_status(session, document, "failed")
+
+    event_bus.publish(conversation.id, {"type": "task", "task": _task_payload(task)})
+    event_bus.publish(
+        conversation.id, {"type": "cancelled", "task_id": str(task.id), "status": "cancelled"}
+    )
+    event_bus.publish(
+        conversation.id, {"type": "done", "task_id": str(task.id), "status": "cancelled"}
+    )
+    return BlogCancelAccepted(task_id=task.id, status="cancelled", message="Stopped by you.")
+
+
 @router.get("/api/v1/projects/{project_id}/blog/sessions/{session_id}/stream")
 async def stream_blog(
     project_id: UUID,
@@ -780,15 +849,17 @@ async def stream_blog(
     conversation_id = conversation.id
 
     def thought_event(thought: AgentThought) -> str:
+        metadata = thought.metadata_json if isinstance(thought.metadata_json, dict) else {}
+        event_name = thought_event_name(metadata)
         return _sse(
-            "thought",
+            event_name,
             {
-                "type": "thought",
+                "type": event_name,
                 "id": str(thought.id),
                 "task_id": str(thought.task_id),
                 "thought_type": thought.thought_type,
                 "content": thought.content,
-                "metadata": thought.metadata_json,
+                "metadata": metadata,
                 "created_at": thought.created_at.isoformat(),
             },
         )
@@ -828,7 +899,11 @@ async def stream_blog(
                     return
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=1.0)
-                    yield _sse(event.get("type", "message"), event)
+                    event_name = event.get("type", "message")
+                    if event_name == "thought":
+                        event_name = thought_event_name(event.get("metadata"))
+                        event = {**event, "type": event_name}
+                    yield _sse(event_name, event)
                     if event.get("type") in {"done", "error"}:
                         return
                     continue
