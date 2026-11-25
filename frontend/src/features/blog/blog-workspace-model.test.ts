@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api/client";
-import type { BlogSession, BlogState } from "@/lib/api/blog";
+import type { BlogDocumentSummary, BlogSession, BlogState } from "@/lib/api/blog";
 
 import {
   BLOG_SESSION_KEY,
   BLOG_STATE_CACHE_TTL_MS,
   blogLoginRedirect,
   buildBlogBriefInput,
+  canLoadBlogPreview,
   deriveBlogViewState,
+  isBlogPreviewNotReady,
   isBlogUnauthorized,
   isSubmitShortcut,
   normalizeKeywords,
@@ -155,6 +157,47 @@ describe("blog workspace model", () => {
     ).toBe("generating");
     expect(deriveBlogViewState({ ...base, messages: [{ id: "m1" }] })).toBe("ready");
     expect(deriveBlogViewState(base)).toBe("empty");
+  });
+
+  it("only loads previews for finished document versions", () => {
+    const document = (status: string): BlogDocumentSummary => ({
+      id: "doc-1",
+      conversation_id: "session-1",
+      version: 1,
+      supersedes_id: null,
+      status,
+      title: "Draft",
+      slug: "draft",
+      mode: "direct",
+      word_count: null,
+      reading_time_minutes: null,
+      has_pdf: false,
+      has_cover: false,
+      source_count: 0,
+      image_count: 0,
+      created_at: "2026-11-21T10:00:00Z",
+      updated_at: "2026-11-21T10:00:00Z",
+    });
+
+    expect(canLoadBlogPreview(document("ready"))).toBe(true);
+    expect(canLoadBlogPreview(document("generating"))).toBe(false);
+    expect(canLoadBlogPreview(document("draft"))).toBe(false);
+    expect(canLoadBlogPreview(document("failed"))).toBe(false);
+    expect(canLoadBlogPreview(null)).toBe(false);
+  });
+
+  it("treats BLOG_DOCUMENT_NOT_READY as pending rather than an error", () => {
+    const notReady = new ApiError(
+      409,
+      "BLOG_DOCUMENT_NOT_READY",
+      "This article is still being generated.",
+      "Wait for generation to finish, then retry the request.",
+    );
+
+    expect(isBlogPreviewNotReady(notReady)).toBe(true);
+    expect(
+      isBlogPreviewNotReady(new ApiError(500, "INTERNAL_ERROR", "Boom", "Try again.")),
+    ).toBe(false);
   });
 
   it("round-trips cached state and rejects stale or malformed entries", () => {

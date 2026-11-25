@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api/client";
 import type {
   BlogBriefInput,
+  BlogDocumentSummary,
   BlogResearchMode,
   BlogSession,
   BlogState,
@@ -127,6 +128,15 @@ export function buildBlogBriefInput(values: BlogBriefValues): BlogBriefInput {
 
 export function isBlogUnauthorized(caught: unknown): boolean {
   return caught instanceof ApiError && caught.status === 401;
+}
+
+export function isBlogPreviewNotReady(caught: unknown): boolean {
+  return caught instanceof ApiError && caught.code === "BLOG_DOCUMENT_NOT_READY";
+}
+
+/** The preview API only serves completed versions; generating versions are pending. */
+export function canLoadBlogPreview(document: BlogDocumentSummary | null): boolean {
+  return document?.status === "ready";
 }
 
 export function blogLoginRedirect(reason?: string): string {

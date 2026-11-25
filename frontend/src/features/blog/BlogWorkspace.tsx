@@ -71,7 +71,9 @@ import {
 import {
   BLOG_SESSION_KEY,
   BLOG_STATE_CACHE_PREFIX,
+  canLoadBlogPreview,
   deriveBlogViewState,
+  isBlogPreviewNotReady,
   isBlogUnauthorized,
   parseCachedBlogState,
   selectRestoredSession,
@@ -129,6 +131,7 @@ export function BlogWorkspace({
   const [documentPlan, setDocumentPlan] = useState<BlogPlanLike>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [previewReloadToken, setPreviewReloadToken] = useState(0);
   const [actionBusy, setActionBusy] = useState<BlogActionBusy>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionErrorKind, setActionErrorKind] = useState<BlogActionErrorKind | null>(
@@ -168,7 +171,9 @@ export function BlogWorkspace({
   const viewedDocument = viewingDocumentId
     ? (documents.find((document) => document.id === viewingDocumentId) ?? null)
     : null;
-  const previewDocumentId = viewedDocument?.id ?? documentId;
+  const previewDocument = viewedDocument ?? activeDocument;
+  const previewDocumentId = previewDocument?.id ?? documentId;
+  const previewReady = canLoadBlogPreview(previewDocument);
   const exportDocument = viewedDocument ?? activeDocument;
   const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
   const versionOptions = buildBlogVersionOptions(documents, documentId);
@@ -200,6 +205,12 @@ export function BlogWorkspace({
         if (isCancelled()) return;
         if (isBlogUnauthorized(caught)) {
           await reportAuthFailure(caught);
+          return;
+        }
+        if (isBlogPreviewNotReady(caught)) {
+          // A generating version has no preview yet; the effect keeps the
+          // pending state until the article becomes ready.
+          setPreviewError(null);
           return;
         }
         setPreviewError(formatError(caught, "The preview could not be loaded."));
@@ -331,6 +342,7 @@ export function BlogWorkspace({
           }
           if (event.type === "done") {
             stopStream();
+            setPreviewReloadToken((token) => token + 1);
             void loadState(activeProjectId, sessionId, true);
           }
         },
@@ -447,10 +459,24 @@ export function BlogWorkspace({
     let cancelled = false;
     const isCancelled = () => cancelled;
 
-    dispatch(setPreview(readBlogPreview(previewDocumentId)));
     setActionError(null);
     setActionErrorKind(null);
     setCopied(false);
+
+    if (!previewReady) {
+      // The preview endpoint only serves finished versions. Keep this as a
+      // pending state so an in-flight generation never surfaces as an error.
+      dispatch(setPreview(null));
+      setDocumentPlan(null);
+      setDocumentWarnings([]);
+      setPreviewError(null);
+      setIsPreviewLoading(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    dispatch(setPreview(readBlogPreview(previewDocumentId)));
     void loadPreview(previewDocumentId, isCancelled);
 
     void getBlogDocument(accessToken, projectId, previewDocumentId)
@@ -476,6 +502,8 @@ export function BlogWorkspace({
     dispatch,
     loadPreview,
     previewDocumentId,
+    previewReady,
+    previewReloadToken,
     projectId,
     reportAuthFailure,
   ]);
