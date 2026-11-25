@@ -34,6 +34,7 @@ from .cache import get_blog_cache
 from .graph import build_blog_graph
 from .llm import build_chat_model
 from .nodes import BlogRuntime, Thought, TraceSink
+from .task_estimates import task_snapshot
 from .tools.images import build_image_provider
 from .tools.tavily import build_tavily_client
 
@@ -277,15 +278,7 @@ def _progress_for(node: str, completed: list[str], state: dict[str, Any]) -> int
 def _task_payload(task: AgentTask) -> dict[str, Any]:
     """Return the same compact task shape the chat SSE clients already consume."""
 
-    return {
-        "id": str(task.id),
-        "status": task.status,
-        "progress_percent": task.progress_percent,
-        "current_step": task.current_step,
-        "completed_steps": list(task.completed_steps or []),
-        "step_index": task.step_index,
-        "error": task.error_json,
-    }
+    return task_snapshot(task)
 
 
 def _publish_task(task: AgentTask) -> None:

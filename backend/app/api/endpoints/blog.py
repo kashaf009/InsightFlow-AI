@@ -39,6 +39,7 @@ from ...blog.schemas import (
     SeoMetadata,
     SourceRecord,
 )
+from ...blog.task_estimates import task_estimate, task_snapshot, task_started_at
 from ...config.settings import Settings, get_settings
 from ...core.auth import CurrentUser, get_current_user
 from ...core.errors import (
@@ -144,6 +145,8 @@ def _task_response(task: AgentTask) -> AgentTaskResponse:
         completed_steps=list(task.completed_steps or []),
         result_json=task.result_json,
         error_json=task.error_json,
+        started_at=task_started_at(task),
+        **task_estimate(task),
         created_at=task.created_at,
         updated_at=task.updated_at,
     )
@@ -274,15 +277,7 @@ def _start_blog_generation(
 
 
 def _task_payload(task: AgentTask) -> dict[str, Any]:
-    return {
-        "id": str(task.id),
-        "status": task.status,
-        "progress_percent": task.progress_percent,
-        "current_step": task.current_step,
-        "completed_steps": list(task.completed_steps or []),
-        "step_index": task.step_index,
-        "error": task.error_json,
-    }
+    return task_snapshot(task)
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:

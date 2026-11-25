@@ -156,9 +156,9 @@ def test_progress_is_monotonic_and_workers_span_the_middle(blog_task: Any) -> No
     finally:
         event_bus.unsubscribe(task.conversation_id, queue)
 
-    progress = [
-        event["task"]["progress_percent"] for event in _events(queue) if event.get("type") == "task"
-    ]
+    task_events = [event["task"] for event in _events(queue) if event.get("type") == "task"]
+    progress = [task["progress_percent"] for task in task_events]
+    assert all("estimate_range_label" in task for task in task_events)
     assert progress[0] == 5
     assert progress == sorted(progress)
     assert any(30 <= value <= 65 for value in progress)

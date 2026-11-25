@@ -403,6 +403,9 @@ def test_state_shape_reports_active_work(
     body = response.json()
     assert body["is_generating"] is True
     assert body["active_task"]["task_type"] == "blog_generate"
+    assert body["active_task"]["current_step"] == "Queued"
+    assert body["active_task"]["estimate_range_label"]
+    assert body["active_task"]["estimated_remaining_seconds"] > 0
     assert body["active_document_id"] == sent["document_id"]
     assert len(body["documents"]) == 1
     assert body["documents"][0]["status"] == "generating"
