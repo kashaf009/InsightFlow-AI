@@ -578,7 +578,7 @@ def test_stream_replays_thoughts_task_and_done(
         session,
         task.id,
         conversation_id,
-        "blog.router",
+        "thought",
         "Chose a direct route",
         {"node": "router"},
     )

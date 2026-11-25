@@ -19,6 +19,7 @@ from app.db.repositories.agent_thoughts import AgentThoughtRepository
 from app.db.repositories.blog import BlogDocumentRepository
 from app.db.repositories.messages import MessageRepository
 from app.services.events import event_bus
+from sqlalchemy.exc import IntegrityError
 
 from blog_fixtures import (
     OWNER,
@@ -236,7 +237,7 @@ def test_trace_sink_persists_and_publishes(blog_task: Any) -> None:
 
     thoughts = AgentThoughtRepository.list_for_task(session, task.id)
     assert len(thoughts) == 1
-    assert thoughts[0].thought_type == "blog.router"
+    assert thoughts[0].thought_type == "thought"
     assert thoughts[0].metadata_json["node"] == "router"
     assert any(event.get("type") == "thought" for event in _events(queue))
 
@@ -354,3 +355,92 @@ def test_start_blog_task_queues_on_bound_loop_from_worker_thread(
         loop.call_soon_threadsafe(loop.stop)
         loop_thread.join(timeout=2)
         loop.close()
+
+
+def test_agent_thought_constraint_matches_supabase(blog_task: Any) -> None:
+    session, _project_id, conversation, _document, task = blog_task
+
+    with pytest.raises(IntegrityError):
+        AgentThoughtRepository.create(
+            session,
+            task.id,
+            conversation.id,
+            "blog.router",
+            "Invalid thought type",
+            {"node": "router"},
+        )
+    session.rollback()
+
+
+def test_thought_persistence_failure_does_not_poison_worker(
+    monkeypatch: pytest.MonkeyPatch, blog_task: Any
+) -> None:
+    session, _project_id, conversation, _document, task = blog_task
+    sink = orchestration._PersistingTraceSink(
+        session, task, conversation.id, bind=session.get_bind()
+    )
+    real_create = AgentThoughtRepository.create
+    seen_sessions: list[Any] = []
+
+    def fail_isolated_persistence(thought_session: Any, *args: Any, **kwargs: Any) -> Any:
+        seen_sessions.append(thought_session)
+        if thought_session is not session:
+            raise RuntimeError("database unavailable")
+        return real_create(thought_session, *args, **kwargs)
+
+    monkeypatch.setattr(orchestration.AgentThoughtRepository, "create", fail_isolated_persistence)
+    queue = event_bus.subscribe(conversation.id)
+    try:
+        sink.emit(Thought(node="router", status="running", message="Planning the route"))
+        events = _events(queue)
+    finally:
+        event_bus.unsubscribe(conversation.id, queue)
+
+    assert seen_sessions and seen_sessions[0] is not session
+    assert any(
+        event.get("type") == "thought" and event.get("content") == "Planning the route"
+        for event in events
+    )
+    AgentTaskRepository.checkpoint(
+        session,
+        task,
+        step_index=1,
+        completed_steps=["router"],
+        progress_percent=5,
+        current_step="Choosing a research strategy",
+        state_json={},
+    )
+    assert _refresh(session, task).progress_percent == 5
+
+
+def test_scheduled_task_exception_is_retrieved(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
+    logged = threading.Event()
+    calls: list[tuple[str, tuple[Any, ...]]] = []
+    loop_thread.start()
+
+    def fake_error(message: str, *args: Any) -> None:
+        calls.append((message, args))
+        logged.set()
+
+    monkeypatch.setattr(orchestration.logger, "error", fake_error)
+
+    async def failing_worker() -> None:
+        raise RuntimeError("secret provider details")
+
+    try:
+        loop.call_soon_threadsafe(
+            lambda: orchestration._track_task(loop.create_task(failing_worker()))
+        )
+        assert logged.wait(timeout=2)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(timeout=2)
+        loop.close()
+
+    assert any(
+        message == "blog scheduled task failed type=%s" and args == ("RuntimeError",)
+        for message, args in calls
+    )
+    assert all("secret provider details" not in message for message, _ in calls)

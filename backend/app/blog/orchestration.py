@@ -13,8 +13,9 @@ import asyncio
 import logging
 import threading
 from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -54,9 +55,20 @@ def bind_blog_scheduler(loop: asyncio.AbstractEventLoop | None) -> None:
     _scheduler_loop = loop
 
 
+def _on_task_done(task: asyncio.Task[None]) -> None:
+    _scheduled_tasks.discard(task)
+    if task.cancelled():
+        return
+    exception = task.exception()
+    if exception is not None:
+        # Retrieve the exception so asyncio never reports an unobserved task.
+        # Only its type is logged; provider text may contain sensitive details.
+        logger.error("blog scheduled task failed type=%s", type(exception).__name__)
+
+
 def _track_task(task: asyncio.Task[None]) -> None:
     _scheduled_tasks.add(task)
-    task.add_done_callback(_scheduled_tasks.discard)
+    task.add_done_callback(_on_task_done)
 
 
 def _schedule_worker(work: Callable[[], Coroutine[Any, Any, None]]) -> None:
@@ -70,7 +82,7 @@ def _schedule_worker(work: Callable[[], Coroutine[Any, Any, None]]) -> None:
     if loop is not None and not loop.is_closed():
 
         def queue() -> None:
-            _track_task(loop.create_task(work()))
+            _track_task(loop.create_task(work(), name="blog-generation"))
 
         try:
             loop.call_soon_threadsafe(queue)
@@ -161,37 +173,56 @@ def recover_stale_blog_tasks(settings: Any) -> int:
 class _PersistingTraceSink(TraceSink):
     """Persist each node thought and broadcast it to connected browsers."""
 
-    def __init__(self, session: Session, task: AgentTask, conversation_id: UUID) -> None:
-        self.session = session
+    def __init__(
+        self,
+        session: Session,
+        task: AgentTask,
+        conversation_id: UUID,
+        *,
+        bind: Any | None = None,
+    ) -> None:
         self.task_id = task.id
         self.conversation_id = conversation_id
+        self.bind = bind or session.get_bind()
 
     def emit(self, thought: Thought) -> None:
+        metadata = {"node": thought.node, "status": thought.status, **thought.metadata}
+        thought_id = uuid4()
+        created_at = datetime.now(UTC)
         try:
-            metadata = {"node": thought.node, "status": thought.status, **thought.metadata}
-            row = AgentThoughtRepository.create(
-                self.session,
-                self.task_id,
-                self.conversation_id,
-                f"blog.{thought.node}",
-                thought.message,
-                metadata,
+            # A bad thought row must never poison the graph worker's session.
+            # The short-lived session keeps persistence failures isolated.
+            with Session(self.bind) as thought_session:
+                row = AgentThoughtRepository.create(
+                    thought_session,
+                    self.task_id,
+                    self.conversation_id,
+                    "thought",
+                    thought.message,
+                    metadata,
+                )
+                thought_id = row.id
+                created_at = row.created_at
+        except Exception as exc:
+            # Tracing must never interrupt generation; publishing still happens
+            # with an ephemeral id so live progress remains visible.
+            logger.warning(
+                "blog thought persistence failed type=%s node=%s",
+                type(exc).__name__,
+                thought.node,
             )
-            event_bus.publish(
-                self.conversation_id,
-                {
-                    "type": "thought",
-                    "id": str(row.id),
-                    "task_id": str(self.task_id),
-                    "thought_type": row.thought_type,
-                    "content": row.content,
-                    "metadata": metadata,
-                    "created_at": row.created_at.isoformat(),
-                },
-            )
-        except Exception:
-            # Tracing must never interrupt generation.
-            logger.warning("blog thought persistence failed", exc_info=False)
+        event_bus.publish(
+            self.conversation_id,
+            {
+                "type": "thought",
+                "id": str(thought_id),
+                "task_id": str(self.task_id),
+                "thought_type": "thought",
+                "content": thought.message,
+                "metadata": metadata,
+                "created_at": created_at.isoformat(),
+            },
+        )
 
 
 def _build_runtime(
@@ -205,7 +236,7 @@ def _build_runtime(
     return BlogRuntime(
         settings=settings,
         model=build_chat_model(settings),
-        trace=_PersistingTraceSink(session, task, task.conversation_id),
+        trace=_PersistingTraceSink(session, task, task.conversation_id, bind=session.get_bind()),
         tavily=build_tavily_client(settings, cache=cache),
         image_provider=build_image_provider(settings),
         cache=cache,
