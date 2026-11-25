@@ -7,10 +7,10 @@ response, caches each query, and never fetches an arbitrary URL directly.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from tavily import TavilyClient
@@ -52,6 +52,17 @@ class TavilyResult:
     content: str
     score: float
     published_date: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TavilyQueryEvent:
+    """One incremental query update for live research narration."""
+
+    query: str
+    status: Literal["started", "completed", "failed"]
+    results: tuple[TavilyResult, ...] = ()
+    error_type: str | None = None
+    index: int = 0
 
 
 class TavilySearchClient:
@@ -109,31 +120,65 @@ class TavilySearchClient:
     def search_many(self, queries: Iterable[str]) -> list[TavilyResult]:
         """Search several queries concurrently and deduplicate URLs."""
 
-        unique: list[str] = []
-        for query in queries:
-            cleaned = " ".join(query.split()).strip()
-            if cleaned and cleaned.lower() not in {item.lower() for item in unique}:
-                unique.append(cleaned)
-        if not unique:
-            return []
-        if len(unique) == 1:
-            batches = [self.search(unique[0])]
-        else:
-            workers = min(DEFAULT_MAX_WORKERS, len(unique))
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                batches = list(pool.map(self.search, unique))
-
+        collected: list[tuple[int, TavilyResult]] = []
         seen: set[str] = set()
-        merged: list[TavilyResult] = []
-        for batch in batches:
-            for result in batch:
+        for event in self.search_many_stream(queries):
+            if event.status != "completed":
+                continue
+            for result in event.results:
                 key = result.url.rstrip("/").lower()
                 if key in seen:
                     continue
                 seen.add(key)
-                merged.append(result)
-        merged.sort(key=lambda item: item.score, reverse=True)
-        return merged
+                collected.append((event.index, result))
+        collected.sort(key=lambda item: (-item[1].score, item[0]))
+        return [result for _index, result in collected]
+
+    def search_many_stream(self, queries: Iterable[str]) -> Iterator[TavilyQueryEvent]:
+        """Yield query starts and results as soon as each query completes."""
+
+        unique = _unique_queries(queries)
+        if not unique:
+            return
+        for index, query in enumerate(unique):
+            yield TavilyQueryEvent(query=query, status="started", index=index)
+
+        if len(unique) == 1:
+            yield self._query_outcome(unique[0], index=0)
+            return
+
+        workers = min(DEFAULT_MAX_WORKERS, len(unique))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(self.search, query): (index, query)
+                for index, query in enumerate(unique)
+            }
+            for future in as_completed(futures):
+                index, query = futures[future]
+                yield self._query_outcome(query, future, index=index)
+
+    def _query_outcome(
+        self,
+        query: str,
+        future: Any | None = None,
+        *,
+        index: int = 0,
+    ) -> TavilyQueryEvent:
+        try:
+            results = future.result() if future is not None else self.search(query)
+        except TavilySearchError as exc:
+            return TavilyQueryEvent(
+                query=query,
+                status="failed",
+                error_type=type(exc).__name__,
+                index=index,
+            )
+        return TavilyQueryEvent(
+            query=query,
+            status="completed",
+            results=tuple(results),
+            index=index,
+        )
 
     def _search_uncached(self, query: str) -> list[TavilyResult]:
         last_error: Exception | None = None
@@ -166,6 +211,15 @@ class TavilySearchClient:
         closer = getattr(session, "close", None)
         if callable(closer):
             closer()
+
+
+def _unique_queries(queries: Iterable[str]) -> list[str]:
+    unique: list[str] = []
+    for query in queries:
+        cleaned = " ".join(query.split()).strip()
+        if cleaned and cleaned.lower() not in {item.lower() for item in unique}:
+            unique.append(cleaned)
+    return unique
 
 
 def normalize_results(response: object) -> list[TavilyResult]:
@@ -228,6 +282,7 @@ def _clamp_score(value: object) -> float:
 
 
 __all__: Sequence[str] = (
+    "TavilyQueryEvent",
     "TavilyResult",
     "TavilySearchClient",
     "TavilySearchError",
