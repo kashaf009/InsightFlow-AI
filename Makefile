@@ -1,4 +1,4 @@
-.PHONY: setup test check-migrations lint format run run-stable run-frontend docker-build docker-run
+.PHONY: setup test check-migrations check-local-api lint format run run-stable run-frontend docker-build docker-run
 
 setup:
 	uv sync --project backend --locked
@@ -11,6 +11,9 @@ test: lint format
 
 check-migrations:
 	python3 scripts/check_migration.py
+
+check-local-api:
+	python3 scripts/check_local_api.py
 
 lint:
 	$(MAKE) -C backend lint

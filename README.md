@@ -68,6 +68,12 @@ Expected response:
 { "status": "ok", "version": "0.1.0" }
 ```
 
+To check both the health contract and the browser CORS preflight:
+
+```bash
+make check-local-api
+```
+
 Start the frontend in a second terminal:
 
 ```bash
