@@ -334,7 +334,15 @@ def test_client_request_id_dedupe(blog_task: Any) -> None:
 
 
 def test_recover_stale_blog_tasks(monkeypatch: pytest.MonkeyPatch, blog_task: Any) -> None:
-    session, _project_id, _conversation, _document, task = blog_task
+    session, project_id, conversation, _document, task = blog_task
+    analysis_task = AgentTaskRepository.create(
+        session,
+        conversation.id,
+        project_id,
+        OWNER,
+        "upload_process",
+        state_json={"upload_ids": []},
+    )
     started: list[UUID] = []
     monkeypatch.setattr(orchestration, "get_engine", lambda _url: session.get_bind())
     monkeypatch.setattr(
@@ -347,6 +355,7 @@ def test_recover_stale_blog_tasks(monkeypatch: pytest.MonkeyPatch, blog_task: An
 
     assert count == 1
     assert started == [task.id]
+    assert analysis_task.id not in started
 
 
 def test_run_blog_task_drives_the_real_graph(blog_task: Any) -> None:

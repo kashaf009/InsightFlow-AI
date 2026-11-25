@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from ..core.errors import AppError
 from ..db.models import AgentTask, Conversation
-from ..db.repositories.agent_tasks import AgentTaskRepository
+from ..db.repositories.agent_tasks import BLOG_TASK_TYPES, AgentTaskRepository
 from ..db.repositories.agent_thoughts import AgentThoughtRepository
 from ..db.repositories.blog import BlogDocumentRepository
 from ..db.repositories.conversations import ConversationRepository
@@ -40,8 +40,6 @@ from .tools.images import build_image_provider
 from .tools.tavily import build_tavily_client
 
 logger = logging.getLogger(__name__)
-
-BLOG_TASK_TYPES = ("blog_generate", "blog_revise")
 
 # FastAPI runs synchronous endpoints in a threadpool. Generation must be queued
 # on the application's event loop (or a dedicated fallback thread in scripts),
@@ -164,8 +162,9 @@ def recover_stale_blog_tasks(settings: Any) -> int:
         with Session(get_engine(database_url)) as session:
             task_ids = [
                 task.id
-                for task in AgentTaskRepository.list_recoverable(session)
-                if task.task_type in BLOG_TASK_TYPES
+                for task in AgentTaskRepository.list_recoverable(
+                    session, task_types=BLOG_TASK_TYPES
+                )
             ]
     except Exception:
         logger.warning("stale blog task recovery skipped", exc_info=False)

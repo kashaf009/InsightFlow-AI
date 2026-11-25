@@ -52,6 +52,10 @@ Start the backend in one terminal:
 make run
 ```
 
+For browser QA or long-lived SSE streams, use `make run-stable` instead. It runs
+the same API without the `--reload` watcher, which can otherwise drop an
+in-flight request and appear as `Could not reach the InsightFlow API`.
+
 The API listens on <http://localhost:8000>. Verify the public Phase 0 contract:
 
 ```bash
@@ -62,6 +66,12 @@ Expected response:
 
 ```json
 { "status": "ok", "version": "0.1.0" }
+```
+
+To check both the health contract and the browser CORS preflight:
+
+```bash
+make check-local-api
 ```
 
 Start the frontend in a second terminal:
@@ -452,10 +462,10 @@ No new browser variables are needed; the frontend reuses
 ### Run and verify
 
 Apply `supabase/migrations/0007_blog_agent.sql`, create the private
-`blog-media` bucket, then start the backend with `make run` and the frontend with
-`make run-frontend`. Sign in and open `/blog`, or follow the Blog card on the
-landing page. For a backend without a `--reload` watcher during visual QA, the
-SSE stream remains stable across session switches.
+`blog-media` bucket, then start the backend with `make run-stable` and the
+frontend with `make run-frontend`. Sign in and open `/blog`, or follow the Blog
+card on the landing page. Without the `--reload` watcher, the SSE stream remains
+stable across session switches.
 
 ```bash
 python -m pytest tests -q -k blog

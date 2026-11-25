@@ -94,6 +94,17 @@ function resolveApiBaseUrl(): string {
 
 export const apiBaseUrl = resolveApiBaseUrl();
 
+function networkHint(): string {
+  if (typeof window === "undefined" || !window.location?.origin) return "";
+  const hints = [`Page origin: ${window.location.origin}.`];
+  if (window.location.protocol === "https:" && apiBaseUrl.startsWith("http://")) {
+    hints.push(
+      "An HTTPS page cannot call an HTTP API; use an HTTPS or same-origin proxy URL.",
+    );
+  }
+  return ` ${hints.join(" ")}`;
+}
+
 function networkError(cause: unknown): ApiError {
   if (cause instanceof Error && cause.name === "AbortError") {
     throw cause;
@@ -102,7 +113,7 @@ function networkError(cause: unknown): ApiError {
     0,
     "NETWORK_ERROR",
     "Could not reach the InsightFlow API.",
-    `Check that the backend is running and NEXT_PUBLIC_API_BASE_URL is correct (${apiBaseUrl}), and that CORS allows this origin.`,
+    `Check that the backend is running and NEXT_PUBLIC_API_BASE_URL is correct (${apiBaseUrl}), and that CORS allows this origin.${networkHint()}`,
   );
 }
 

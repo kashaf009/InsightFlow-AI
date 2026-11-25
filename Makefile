@@ -1,4 +1,4 @@
-.PHONY: setup test check-migrations lint format run run-frontend docker-build docker-run
+.PHONY: setup test check-migrations check-local-api lint format run run-stable run-frontend docker-build docker-run
 
 setup:
 	uv sync --project backend --locked
@@ -12,6 +12,9 @@ test: lint format
 check-migrations:
 	python3 scripts/check_migration.py
 
+check-local-api:
+	python3 scripts/check_local_api.py
+
 lint:
 	$(MAKE) -C backend lint
 	npm run lint --prefix frontend
@@ -23,6 +26,10 @@ format:
 
 run:
 	$(MAKE) -C backend run
+
+# Use this for browser QA: reloads drop in-flight requests and look like NETWORK_ERROR.
+run-stable:
+	$(MAKE) -C backend run-stable
 
 run-frontend:
 	npm run dev --prefix frontend
