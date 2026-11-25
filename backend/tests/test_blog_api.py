@@ -413,6 +413,55 @@ def test_state_shape_reports_active_work(
     assert body["thoughts"] == []
 
 
+def test_cancel_stops_the_active_blog_task(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    sent = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    ).json()
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/cancel",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "cancelled"
+    assert body["task_id"] == sent["task_id"]
+    session.expire_all()
+    task = session.get(AgentTask, UUID(sent["task_id"]))
+    assert task is not None
+    assert task.status == "cancelled"
+    assert task.lease_expires_at is None
+    document = session.get(BlogDocument, UUID(sent["document_id"]))
+    assert document is not None
+    assert document.status == "failed"
+
+
+def test_cancel_is_safe_when_nothing_is_running(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/cancel",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "task_id": None,
+        "status": "idle",
+        "message": "Nothing is running in this blog session.",
+    }
+
+
 def test_state_reports_resource_counts_for_every_version(
     blog_api: tuple[TestClient, Session, list[UUID]],
 ) -> None:

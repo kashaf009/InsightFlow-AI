@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ...blog.cancellation import request_cancel
 from ...blog.events import thought_event_name
 from ...blog.media import (
     content_type_for,
@@ -77,6 +78,7 @@ from ...db.repositories.messages import MessageRepository
 from ...db.repositories.projects import ProjectRepository
 from ...db.session import get_db_session
 from ...schemas.blog import (
+    BlogCancelAccepted,
     BlogDocumentResponse,
     BlogDocumentSummary,
     BlogImageResponse,
@@ -784,6 +786,50 @@ def get_blog_state(
         active_document_id=active_document_id,
         is_generating=is_generating,
     )
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/blog/sessions/{session_id}/cancel",
+    response_model=BlogCancelAccepted,
+)
+def cancel_blog_generation(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> BlogCancelAccepted:
+    """Stop the active generation immediately without a rate-limit gate."""
+
+    _require_blog(settings)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id_for(user))
+    task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
+    if task is None:
+        return BlogCancelAccepted(
+            task_id=None,
+            status="idle",
+            message="Nothing is running in this blog session.",
+        )
+
+    request_cancel(task.id)
+    AgentTaskRepository.cancel(session, task)
+    task_state = task.state_json if isinstance(task.state_json, dict) else {}
+    document_id = task_state.get("document_id")
+    if document_id:
+        document = BlogDocumentRepository.get_for_owner(
+            session, UUID(str(document_id)), task.owner_id
+        )
+        if document is not None:
+            BlogDocumentRepository.update_status(session, document, "failed")
+
+    event_bus.publish(conversation.id, {"type": "task", "task": _task_payload(task)})
+    event_bus.publish(
+        conversation.id, {"type": "cancelled", "task_id": str(task.id), "status": "cancelled"}
+    )
+    event_bus.publish(
+        conversation.id, {"type": "done", "task_id": str(task.id), "status": "cancelled"}
+    )
+    return BlogCancelAccepted(task_id=task.id, status="cancelled", message="Stopped by you.")
 
 
 @router.get("/api/v1/projects/{project_id}/blog/sessions/{session_id}/stream")
