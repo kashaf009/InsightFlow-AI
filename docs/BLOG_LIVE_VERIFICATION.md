@@ -173,9 +173,10 @@ the planner, or the statistics are stale (`analyze` again and re-check).
 
 ## 6. Run the acceptance flow
 
-Start the backend **without `--reload`** — a reload mid-generation cancels the
-task and presents as a network error. The script documents all environment
-variables and never prints the token or signed media URLs.
+Start the backend with `make run-stable` (no `--reload`) — a reload
+mid-generation cancels the task and presents as a network error. The script
+documents all environment variables and never prints the token or signed media
+URLs.
 
 ```bash
 BLOG_ACCESS_TOKEN=... BLOG_PROJECT_ID=... \

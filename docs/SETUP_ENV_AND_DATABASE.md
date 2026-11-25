@@ -399,7 +399,7 @@ Run these checks in order.
 | `prepared statement ... already exists` | Transaction pooler with prepared statements. Disable them (section 3.3) or use the session pooler. |
 | `password authentication failed` | Wrong password, or special characters not URL-encoded. The pooler username is `postgres.PROJECT-REF`, not just `postgres`. |
 | Browser CORS error | `CORS_ALLOWED_ORIGINS` lacks the exact frontend origin (scheme, host, port). Development builds also accept loopback/private-LAN origins automatically; if you changed `APP_ENV` to production locally, add the origin explicitly. |
-| `Could not reach the InsightFlow API` on first load | The API was still starting. Reads retry automatically (250 ms, 750 ms) and the error panel has **Try again**; start the backend before the frontend (`make run`, then `make run-frontend`). |
+| `Could not reach the InsightFlow API` on first load | The API was still starting, or a `--reload` watcher restarted it mid-request. Reads retry automatically (250 ms, 750 ms) and the error panel has **Try again**. Start the backend before the frontend; for browser QA use `make run-stable`, then `make run-frontend`. |
 | 401 on valid sign-in | JWT audience, algorithm or key mismatch (JWKS vs HS256 secret). |
 | Upload says the data service is not ready | Apply all migrations, including `0002_phase_2_3_ingestion_runs.sql`, then restart the backend. The upload schema must include `dataset_versions.parquet_storage_path` and allow `runs.run_type = 'ingestion'`. |
 | Browser can read nothing from tables | Expected. RLS has no policies; data goes through FastAPI. |
@@ -463,10 +463,10 @@ calls the real backend, Tavily, Euri, and storage. It checks routing, the graph
 trace, sources, images, preview, PDF export, revision lineage, restore after a
 reload, and deletion of rows and capability links.
 
-Start the backend **without `--reload`**: a reload during generation cancels
-the task and looks like a network failure. You need a signed-in user's Supabase
-access token and the UUID of a project they own. Neither belongs in a file that
-is committed.
+Start the backend with `make run-stable` (no `--reload`): a reload during
+generation cancels the task and looks like a network failure. You need a
+signed-in user's Supabase access token and the UUID of a project they own.
+Neither belongs in a file that is committed.
 
 ```bash
 BLOG_ACCESS_TOKEN=... BLOG_PROJECT_ID=... \
