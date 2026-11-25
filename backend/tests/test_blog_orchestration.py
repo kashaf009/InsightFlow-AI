@@ -159,10 +159,53 @@ def test_progress_is_monotonic_and_workers_span_the_middle(blog_task: Any) -> No
     task_events = [event["task"] for event in _events(queue) if event.get("type") == "task"]
     progress = [task["progress_percent"] for task in task_events]
     assert all("estimate_range_label" in task for task in task_events)
-    assert progress[0] == 5
+    assert progress[0] == 0
+    assert 5 in progress
     assert progress == sorted(progress)
     assert any(30 <= value <= 65 for value in progress)
     assert 72 in progress and 78 in progress and 100 in progress
+
+
+def test_starting_checkpoint_publishes_before_runtime_setup(blog_task: Any) -> None:
+    session, _project_id, _conversation, _document, task = blog_task
+    queue = event_bus.subscribe(task.conversation_id)
+    runtime_started = threading.Event()
+    release_runtime = threading.Event()
+    errors: list[Exception] = []
+
+    def slow_runtime(*_args: Any) -> object:
+        runtime_started.set()
+        if not release_runtime.wait(timeout=2):
+            raise TimeoutError("runtime was not released")
+        return object()
+
+    def work() -> None:
+        try:
+            orchestration.run_blog_task(
+                task.id,
+                _settings(),
+                engine=session.get_bind(),
+                runtime_factory=slow_runtime,
+                graph_factory=lambda _runtime: FakeGraph(_updates()),
+            )
+        except Exception as exc:  # surfaced to the test after join
+            errors.append(exc)
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    try:
+        assert runtime_started.wait(timeout=2)
+        events = _events(queue)
+        assert any(
+            event.get("type") == "task" and event["task"]["current_step"] == "Starting generation"
+            for event in events
+        )
+    finally:
+        release_runtime.set()
+        worker.join(timeout=3)
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    assert not errors
 
 
 def test_claimed_lease_blocks_a_second_worker(blog_task: Any) -> None:

@@ -103,6 +103,7 @@ def _schedule_worker(work: Callable[[], Coroutine[Any, Any, None]]) -> None:
 
 # Progress is monotonic; worker updates are spread across 30-65 as sections land.
 NODE_PROGRESS: dict[str, int] = {
+    "start": 0,
     "router": 5,
     "research": 15,
     "orchestrator": 25,
@@ -121,6 +122,7 @@ NODE_PROGRESS: dict[str, int] = {
 WORKER_PROGRESS_START = 30
 WORKER_PROGRESS_END = 65
 NODE_LABELS: dict[str, str] = {
+    "start": "Starting generation",
     "router": "Choosing a research strategy",
     "research": "Gathering credible sources",
     "orchestrator": "Planning the article outline",
@@ -393,6 +395,14 @@ def run_blog_task(
         state_json = dict(task.state_json or {})
         completed: list[str] = []
         state = _initial_state(task, state_json)
+        _checkpoint(
+            session,
+            task,
+            node="start",
+            completed=completed,
+            state=state,
+            state_json=state_json,
+        )
         try:
             runtime = build_runtime(settings, session, task, conversation)
             graph = build_graph(runtime)
