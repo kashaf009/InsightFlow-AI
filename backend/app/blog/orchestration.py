@@ -31,6 +31,7 @@ from ..db.session import get_engine
 from ..services.events import event_bus
 from ..services.storage import get_storage_for_bucket
 from .cache import get_blog_cache
+from .cancellation import BlogCancelled, clear_cancel, event_for
 from .graph import build_blog_graph
 from .llm import build_chat_model
 from .nodes import BlogRuntime, Thought, TraceSink
@@ -141,6 +142,7 @@ NODE_LABELS: dict[str, str] = {
 }
 
 GENERATION_FAILED_MESSAGE = "I couldn't generate this article. Please try again."
+STOPPED_MESSAGE = "Stopped by you."
 
 
 def start_blog_task(task_id: UUID | str, settings: Any, *, engine: Any = None) -> None:
@@ -245,6 +247,7 @@ def _build_runtime(
         cache=cache,
         storage=storage,
         session=session,
+        cancel_event=event_for(task.id),
     )
 
 
@@ -348,6 +351,38 @@ def _fail_task(
     )
 
 
+def _cancel_task(
+    session: Session,
+    task: AgentTask,
+    state_json: dict[str, Any],
+) -> None:
+    """Persist and broadcast a user-requested stop."""
+
+    AgentTaskRepository.cancel(session, task)
+    document_id = state_json.get("document_id")
+    if document_id:
+        document = BlogDocumentRepository.get_for_owner(
+            session, UUID(str(document_id)), task.owner_id
+        )
+        if document is not None:
+            BlogDocumentRepository.update_status(session, document, "failed")
+    MessageRepository.create(
+        session,
+        task.conversation_id,
+        "assistant",
+        STOPPED_MESSAGE,
+        "text",
+        {"stopped": True, "surface": "blog"},
+    )
+    _publish_task(task)
+    event_bus.publish(
+        task.conversation_id, {"type": "cancelled", "task_id": str(task.id), "status": "cancelled"}
+    )
+    event_bus.publish(
+        task.conversation_id, {"type": "done", "task_id": str(task.id), "status": "cancelled"}
+    )
+
+
 def run_blog_task(
     task_id: UUID | str,
     settings: Any,
@@ -374,6 +409,12 @@ def run_blog_task(
             return
         if not AgentTaskRepository.claim(session, task.id):
             return
+        cancel_event = event_for(task.id)
+        if cancel_event.is_set():
+            _cancel_task(session, task, dict(task.state_json or {}))
+            clear_cancel(task.id)
+            return
+        cancel_event.clear()
 
         session.expire_all()
         task = session.get(AgentTask, task.id)
@@ -444,6 +485,8 @@ def run_blog_task(
                 task.conversation_id,
                 {"type": "done", "task_id": str(task.id), "status": "completed"},
             )
+        except BlogCancelled:
+            _cancel_task(session, task, state_json)
         except AppError as exc:
             _fail_task(
                 session,
@@ -466,6 +509,8 @@ def run_blog_task(
                 next_step="Retry the request. If it continues, provide the request ID to support.",
                 detail=type(exc).__name__,
             )
+        finally:
+            clear_cancel(task.id)
 
 
 def _snapshot(state: dict[str, Any]) -> dict[str, Any]:

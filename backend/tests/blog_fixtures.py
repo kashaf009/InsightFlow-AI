@@ -251,6 +251,7 @@ def make_runtime(
     image_provider: Any | None = None,
     storage: Any | None = None,
     cache: Any | None = None,
+    cancel_event: Any | None = None,
     **settings: Any,
 ) -> BlogRuntime:
     return BlogRuntime(
@@ -262,6 +263,7 @@ def make_runtime(
         storage=storage,
         cache=cache,
         session=session,
+        cancel_event=cancel_event,
     )
 
 

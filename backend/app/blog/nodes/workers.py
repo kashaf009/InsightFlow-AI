@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from ..llm import BlogLLMError, fence_untrusted, invoke_structured
 from ..schemas import CitationUse, SectionDraft, SectionTask
 from ..state import BlogGraphState
-from . import BlogNode, BlogRuntime, Thought
+from . import BlogNode, BlogRuntime, Thought, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +106,7 @@ def _write_with_retry(
 ) -> tuple[SectionDraft | None, str | None]:
     last_error: Exception | None = None
     for attempt in range(2):
+        raise_if_cancelled(runtime)
         try:
             draft = _generate(runtime, semaphore, task)
             draft = _validate_draft(draft, task)

@@ -215,6 +215,18 @@ class AgentTaskRepository:
         return task
 
     @staticmethod
+    def cancel(session: Session, task: AgentTask) -> AgentTask:
+        """Mark a task stopped and release its lease immediately."""
+
+        task.status = "cancelled"
+        task.lease_expires_at = None
+        task.updated_at = datetime.now(UTC)
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task
+
+    @staticmethod
     def fail(
         session: Session,
         task: AgentTask,

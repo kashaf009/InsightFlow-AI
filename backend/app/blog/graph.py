@@ -23,7 +23,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Overwrite, Send
 
-from .nodes import BlogNode, BlogRuntime, Thought
+from .nodes import BlogNode, BlogRuntime, Thought, raise_if_cancelled
 from .nodes.dispatch import WORKER_NODE, build_dispatch_node, dispatch_sections
 from .nodes.finalize import build_finalize_node
 from .nodes.images import (
@@ -46,6 +46,18 @@ from .state import BlogGraphState
 logger = logging.getLogger(__name__)
 
 REPAIR_NODE = "repair_dispatch"
+
+
+def _cancellable(runtime: BlogRuntime, build: Any) -> BlogNode:
+    """Wrap a node so a stop request is checked before its work begins."""
+
+    node = build(runtime)
+
+    def guarded(state: BlogGraphState) -> dict[str, Any]:
+        raise_if_cancelled(runtime)
+        return node(state)
+
+    return guarded
 
 
 def route_after_router(state: BlogGraphState) -> str:
@@ -128,21 +140,21 @@ def build_blog_graph(
 
     builder = StateGraph(BlogGraphState)
 
-    builder.add_node("router", build_router_node(runtime))
-    builder.add_node("research", build_research_node(runtime))
-    builder.add_node("orchestrator", build_orchestrator_node(runtime))
-    builder.add_node("dispatch", build_dispatch_node(runtime))
-    builder.add_node(WORKER_NODE, build_write_section_node(runtime))
-    builder.add_node("reduce", build_reduce_node(runtime))
-    builder.add_node("merge", build_merge_node(runtime))
-    builder.add_node("quality", build_quality_node(runtime))
-    builder.add_node(REPAIR_NODE, build_repair_dispatch_node(runtime))
-    builder.add_node("seo", build_seo_node(runtime))
-    builder.add_node("image_decider", build_image_decider_node(runtime))
-    builder.add_node("image_prompts", build_image_prompt_node(runtime))
-    builder.add_node("image_generate", build_image_generate_node(runtime))
-    builder.add_node("image_place", build_image_place_node(runtime))
-    builder.add_node("finalize", build_finalize_node(runtime))
+    builder.add_node("router", _cancellable(runtime, build_router_node))
+    builder.add_node("research", _cancellable(runtime, build_research_node))
+    builder.add_node("orchestrator", _cancellable(runtime, build_orchestrator_node))
+    builder.add_node("dispatch", _cancellable(runtime, build_dispatch_node))
+    builder.add_node(WORKER_NODE, _cancellable(runtime, build_write_section_node))
+    builder.add_node("reduce", _cancellable(runtime, build_reduce_node))
+    builder.add_node("merge", _cancellable(runtime, build_merge_node))
+    builder.add_node("quality", _cancellable(runtime, build_quality_node))
+    builder.add_node(REPAIR_NODE, _cancellable(runtime, build_repair_dispatch_node))
+    builder.add_node("seo", _cancellable(runtime, build_seo_node))
+    builder.add_node("image_decider", _cancellable(runtime, build_image_decider_node))
+    builder.add_node("image_prompts", _cancellable(runtime, build_image_prompt_node))
+    builder.add_node("image_generate", _cancellable(runtime, build_image_generate_node))
+    builder.add_node("image_place", _cancellable(runtime, build_image_place_node))
+    builder.add_node("finalize", _cancellable(runtime, build_finalize_node))
 
     builder.add_edge(START, "router")
     builder.add_conditional_edges(

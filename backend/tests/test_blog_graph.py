@@ -7,8 +7,11 @@ exercise the whole pipeline without a single live network call.
 from __future__ import annotations
 
 import re
+import threading
 from typing import Any
 
+import pytest
+from app.blog.cancellation import BlogCancelled
 from app.blog.graph import REPAIR_NODE, build_blog_graph, fanout_after_quality
 from app.blog.nodes.dispatch import WORKER_NODE
 from app.blog.nodes.finalize import FINALIZE_NOT_PERSISTED
@@ -348,6 +351,22 @@ def test_finalize_persists_one_document_with_sources_and_images() -> None:
         assert len(image_rows) == 1
         assert image_rows[0].role == "cover"
         assert FINALIZE_NOT_PERSISTED not in final.warnings
+
+
+def test_cancel_event_stops_graph_before_first_node() -> None:
+    cancel = threading.Event()
+    cancel.set()
+    sink = RecordingSink()
+    runtime = make_runtime(
+        make_model(make_plan(), mode="direct"),
+        sink,
+        cancel_event=cancel,
+    )
+
+    with pytest.raises(BlogCancelled):
+        build_blog_graph(runtime).invoke(initial_state())
+
+    assert sink.thoughts == []
 
 
 def _uuid(value: Any) -> Any:

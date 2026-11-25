@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.blog import orchestration
+from app.blog.cancellation import BlogCancelled, is_cancel_requested, request_cancel
 from app.blog.graph import build_blog_graph
 from app.blog.nodes import Thought
 from app.core.errors import BlogResearchError
@@ -267,6 +268,33 @@ def test_app_error_keeps_its_stable_code(blog_task: Any) -> None:
     assert refreshed.status == "failed"
     assert refreshed.error_json["code"] == "BLOG_RESEARCH_FAILED"
     assert refreshed.error_json["message"] == "Research sources could not be retrieved."
+
+
+def test_cancel_marks_task_stopped_and_publishes_done(blog_task: Any) -> None:
+    session, _project_id, _conversation, document, task = blog_task
+    queue = event_bus.subscribe(task.conversation_id)
+
+    class CancellingGraph:
+        def stream(self, state: dict[str, Any], *, stream_mode: str | None = None) -> Any:
+            assert stream_mode == "updates"
+            assert request_cancel(task.id)
+            raise BlogCancelled()
+
+    try:
+        _run(task, session, CancellingGraph())  # type: ignore[arg-type]
+    finally:
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    refreshed = _refresh(session, task)
+    assert refreshed.status == "cancelled"
+    assert refreshed.lease_expires_at is None
+    assert not is_cancel_requested(task.id)
+    assert BlogDocumentRepository.get_for_owner(session, document.id, OWNER).status == "failed"  # type: ignore[union-attr]
+    messages = MessageRepository.list_for_conversation(session, task.conversation_id)
+    assert any(message.content == "Stopped by you." for message in messages)
+    event_types = [event.get("type") for event in _events(queue)]
+    assert "cancelled" in event_types
+    assert "done" in event_types
 
 
 def test_trace_sink_persists_and_publishes(blog_task: Any) -> None:

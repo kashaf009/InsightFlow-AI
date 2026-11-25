@@ -25,7 +25,7 @@ from ..llm import BlogLLMError, LLMUsage, fence_untrusted, invoke_structured
 from ..schemas import BlogBrief, KeyFact, QueryPlan, ResearchBundle, SourceRecord
 from ..state import BlogGraphState
 from ..tools.tavily import TavilyResult, TavilySearchError
-from . import BlogNode, BlogRuntime, Thought
+from . import BlogNode, BlogRuntime, Thought, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +252,7 @@ def _stream_search(
     seen: set[str] = set()
     try:
         for event in stream(queries):
+            raise_if_cancelled(runtime)
             if event.status == "started":
                 runtime.trace.emit(
                     Thought(
