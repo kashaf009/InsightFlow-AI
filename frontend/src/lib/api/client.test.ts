@@ -27,6 +27,18 @@ describe("apiRequest network handling", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("includes the browser origin and mixed-content guidance in network errors", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://app.example", protocol: "https:" },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    const err = await apiRequest("/workspace", "token").catch((e: unknown) => e);
+
+    expect((err as ApiError).nextStep).toContain("Page origin: https://app.example");
+    expect((err as ApiError).nextStep).toContain("HTTPS page cannot call an HTTP API");
+  });
+
   it("does not retry writes", async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
     vi.stubGlobal("fetch", fetchMock);
