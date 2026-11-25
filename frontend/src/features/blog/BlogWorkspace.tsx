@@ -24,9 +24,12 @@ import {
 import { openWorkspace } from "@/lib/api/workspace";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
+  addMessage,
   addSession,
   addThought,
+  removeMessage,
   removeSession,
+  replaceMessageId,
   setActiveDocument,
   setDocuments,
   setMessages,
@@ -176,11 +179,13 @@ export function BlogWorkspace({
   const previewReady = canLoadBlogPreview(previewDocument);
   const exportDocument = viewedDocument ?? activeDocument;
   const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
+  const isBusy = isStreaming || isSending;
   const versionOptions = buildBlogVersionOptions(documents, documentId);
   const versionSummary = blogVersionSummary(versionOptions, previewDocumentId);
   const visiblePreview =
     preview && preview.document_id === previewDocumentId ? preview : null;
   const viewState = deriveBlogViewState({
+    isBusy,
     isLoading,
     error,
     messages,
@@ -512,6 +517,21 @@ export function BlogWorkspace({
     async (message: string, brief: BlogBriefInput) => {
       if (!projectId || !activeSessionRef.current || isSending) return;
       const sessionId = activeSessionRef.current;
+      const requestId = newRequestId();
+      const topic = message.split(/\s+/).filter(Boolean).join(" ").slice(0, 500);
+      const optimisticId = `optimistic-${requestId}`;
+
+      dispatch(
+        addMessage({
+          id: optimisticId,
+          conversation_id: sessionId,
+          role: "user",
+          content: topic,
+          content_type: "text",
+          metadata_json: { surface: "blog", client_request_id: requestId },
+          created_at: new Date().toISOString(),
+        }),
+      );
       setIsSending(true);
       setError(null);
       try {
@@ -519,26 +539,39 @@ export function BlogWorkspace({
           accessToken,
           projectId,
           sessionId,
-          message,
+          topic,
           brief,
-          newRequestId(),
+          requestId,
         );
-        await loadState(projectId, sessionId, true);
-        if (accepted.status !== "duplicate" && activeSessionRef.current === sessionId) {
-          startStream(projectId, sessionId);
+        if (activeSessionRef.current !== sessionId) return;
+        dispatch(replaceMessageId({ from: optimisticId, to: accepted.message_id }));
+        if (accepted.task_id) {
+          dispatch(
+            setTask({
+              id: accepted.task_id,
+              status: "pending",
+              progress_percent: 0,
+              current_step: "Queued",
+              completed_steps: [],
+              step_index: 0,
+              error: null,
+            }),
+          );
         }
+        if (accepted.status !== "duplicate") startStream(projectId, sessionId);
       } catch (caught) {
+        dispatch(removeMessage(optimisticId));
+        setInput(message);
         if (isBlogUnauthorized(caught)) {
           await reportAuthFailure(caught);
           return;
         }
         setError(formatError(caught, "Your brief could not be sent. Try again."));
-        setInput(message);
       } finally {
         setIsSending(false);
       }
     },
-    [accessToken, isSending, loadState, projectId, reportAuthFailure, startStream],
+    [accessToken, dispatch, isSending, projectId, reportAuthFailure, startStream],
   );
 
   const handleNewDraft = useCallback(async () => {
@@ -767,8 +800,6 @@ export function BlogWorkspace({
     else if (actionErrorKind === "regenerate") void startDocumentRun("regenerate");
   }, [actionErrorKind, handleCopy, handleDownloadPdf, startDocumentRun]);
 
-  const isBusy = isStreaming || isSending;
-
   return (
     <BlogShell onSignOut={onSignOut}>
       <div className="ws-blog-layout">
@@ -834,6 +865,7 @@ export function BlogWorkspace({
                 messages={messages}
                 onPreview={() => setShowMobilePreview(true)}
                 task={task}
+                thoughts={thoughts}
               />
             ) : null}
           </div>

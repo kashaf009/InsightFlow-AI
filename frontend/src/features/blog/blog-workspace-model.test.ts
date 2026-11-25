@@ -138,9 +138,16 @@ describe("blog workspace model", () => {
   });
 
   it("derives the workspace view from loading, error, task, and messages", () => {
-    const base = { isLoading: false, error: null, messages: [], task: null };
+    const base = {
+      isBusy: false,
+      isLoading: false,
+      error: null,
+      messages: [],
+      task: null,
+    };
     expect(deriveBlogViewState({ ...base, isLoading: true })).toBe("loading");
     expect(deriveBlogViewState({ ...base, error: "Boom" })).toBe("error");
+    expect(deriveBlogViewState({ ...base, isBusy: true })).toBe("generating");
     expect(
       deriveBlogViewState({
         ...base,

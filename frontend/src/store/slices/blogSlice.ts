@@ -72,6 +72,18 @@ const blogSlice = createSlice({
         state.messages.push(action.payload);
       }
     },
+    removeMessage: (state, action: PayloadAction<string>) => {
+      state.messages = state.messages.filter((message) => message.id !== action.payload);
+    },
+    replaceMessageId: (state, action: PayloadAction<{ from: string; to: string }>) => {
+      const message = state.messages.find((item) => item.id === action.payload.from);
+      if (message === undefined) return;
+      if (state.messages.some((item) => item.id === action.payload.to)) {
+        state.messages = state.messages.filter((item) => item.id !== action.payload.from);
+        return;
+      }
+      message.id = action.payload.to;
+    },
     setThoughts: (state, action: PayloadAction<BlogThought[]>) => {
       state.thoughts = action.payload;
     },
@@ -114,6 +126,8 @@ export const {
   removeSession,
   setMessages,
   addMessage,
+  removeMessage,
+  replaceMessageId,
   setThoughts,
   addThought,
   setTask,

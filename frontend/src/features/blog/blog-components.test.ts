@@ -2,7 +2,12 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { BlogMessage, BlogSession, BlogTaskSnapshot } from "@/lib/api/blog";
+import type {
+  BlogMessage,
+  BlogSession,
+  BlogTaskSnapshot,
+  BlogThought,
+} from "@/lib/api/blog";
 
 import { BlogComposer } from "./BlogComposer";
 import { BlogEmptyState } from "./BlogEmptyState";
@@ -29,6 +34,15 @@ const task = (status: string): BlogTaskSnapshot => ({
   completed_steps: [],
   step_index: 1,
   error: null,
+});
+
+const thought = (id: string, content: string): BlogThought => ({
+  id,
+  task_id: "task-1",
+  thought_type: "blog.router",
+  content,
+  metadata_json: { node: "router", status: "completed" },
+  created_at: "2026-11-21T10:00:00Z",
 });
 
 const session = (id: string, title: string): BlogSession => ({
@@ -117,12 +131,14 @@ describe("BlogThread", () => {
         isGenerating: true,
         messages: [],
         task: task("running"),
+        thoughts: [thought("t1", "Routing to the research path")],
       }),
     );
     expect(markup).toContain('aria-live="polite"');
     expect(markup).toContain("Writing your article");
     expect(markup).toContain("Writing sections");
     expect(markup).toContain("42%");
+    expect(markup).toContain("Routing to the research path");
   });
 
   it("offers a preview action once a document is ready", () => {

@@ -147,11 +147,13 @@ export function blogLoginRedirect(reason?: string): string {
 export type BlogViewState = "loading" | "error" | "generating" | "ready" | "empty";
 
 export function deriveBlogViewState({
+  isBusy,
   isLoading,
   error,
   messages,
   task,
 }: {
+  isBusy: boolean;
   isLoading: boolean;
   error: string | null;
   messages: unknown[];
@@ -159,7 +161,7 @@ export function deriveBlogViewState({
 }): BlogViewState {
   if (isLoading) return "loading";
   if (error) return "error";
-  if (task && ["pending", "running", "waiting_human"].includes(task.status)) {
+  if (isBusy || (task && ["pending", "running", "waiting_human"].includes(task.status))) {
     return "generating";
   }
   if (messages.length > 0) return "ready";

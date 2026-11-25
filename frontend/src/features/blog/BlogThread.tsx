@@ -2,23 +2,27 @@
 
 import React from "react";
 
-import type { BlogMessage, BlogTaskSnapshot } from "@/lib/api/blog";
+import type { BlogMessage, BlogTaskSnapshot, BlogThought } from "@/lib/api/blog";
 
-import { blogTaskStatusLabel } from "./blog-model";
+import { blogTaskStatusLabel, latestBlogThought } from "./blog-model";
 
 export function BlogThread({
   messages,
   task,
+  thoughts = [],
   isGenerating,
   hasDocument,
   onPreview,
 }: {
   messages: BlogMessage[];
   task: BlogTaskSnapshot | null;
+  thoughts?: BlogThought[];
   isGenerating: boolean;
   hasDocument: boolean;
   onPreview?: () => void;
 }) {
+  const latestThought = latestBlogThought(thoughts, task?.id);
+
   return (
     <div className="ws-blog-thread flex w-full flex-col gap-[18px] px-4 py-6 lg:px-8">
       {messages.map((message) =>
@@ -68,6 +72,15 @@ export function BlogThread({
               {task?.current_step ?? "Getting the workspace ready"}
               {task ? ` · ${task.progress_percent}%` : ""}
             </p>
+            {latestThought ? (
+              <p
+                aria-live="polite"
+                className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-blog-mist"
+                key={latestThought.id}
+              >
+                {latestThought.content}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -15,6 +15,7 @@ import {
   groupBlogThoughts,
   isBlogTaskActive,
   headingFromSectionThought,
+  latestBlogThought,
   mapBlogState,
   planSectionsFromThoughts,
   thoughtFromStreamEvent,
@@ -79,6 +80,21 @@ describe("blog state model", () => {
       thought("t2", "research", "running", "2026-11-21T10:01:00Z"),
     ];
     expect(dedupeBlogThoughts(items).map((item) => item.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("selects the newest thought only from the current task", () => {
+    const thoughts = [
+      thought("t1", "router", "completed", "2026-11-21T10:00:00Z"),
+      thought("t2", "research", "running", "2026-11-21T10:00:02Z"),
+      {
+        ...thought("old", "finalize", "completed", "2026-11-21T10:00:09Z"),
+        task_id: "old-task",
+      },
+    ];
+
+    expect(latestBlogThought(thoughts, "task-1")?.id).toBe("t2");
+    expect(latestBlogThought(thoughts, null)?.id).toBe("old");
+    expect(latestBlogThought([], "task-1")).toBeNull();
   });
 
   it("groups thoughts by node with the current spinner and a duration", () => {

@@ -259,3 +259,17 @@ export function activeBlogDocument(
     documents.find((document) => document.id === activeDocumentId) ?? documents[0] ?? null
   );
 }
+
+/** Latest streamed thought for a run, used by the inline chat progress card. */
+export function latestBlogThought(
+  thoughts: BlogThought[],
+  taskId: string | null | undefined,
+): BlogThought | null {
+  const candidates = taskId
+    ? thoughts.filter((thought) => thought.task_id === taskId)
+    : thoughts;
+  return candidates.reduce<BlogThought | null>((latest, thought) => {
+    if (latest === null || thought.created_at >= latest.created_at) return thought;
+    return latest;
+  }, null);
+}
