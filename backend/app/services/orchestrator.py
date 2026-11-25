@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from ..config.settings import Settings
 from ..core.errors import AppError, UploadValidationError
 from ..db.models import AgentTask, Conversation, Dataset, DatasetVersion, Run, RunStatus, RunType
-from ..db.repositories.agent_tasks import AgentTaskRepository
+from ..db.repositories.agent_tasks import ANALYSIS_TASK_TYPES, AgentTaskRepository
 from ..db.repositories.agent_thoughts import AgentThoughtRepository
 from ..db.repositories.cleaning import CleaningRepository
 from ..db.repositories.conversations import ConversationRepository
@@ -113,7 +113,7 @@ def recover_stale_tasks(
         return 0
     try:
         with Session(get_engine(settings.resolved_database_url)) as session:
-            tasks = AgentTaskRepository.list_recoverable(session)
+            tasks = AgentTaskRepository.list_recoverable(session, task_types=ANALYSIS_TASK_TYPES)
             task_ids = [task.id for task in tasks]
     except Exception:
         logger.debug("stale task recovery skipped", exc_info=False)
@@ -142,6 +142,11 @@ def run_task(
     with Session(active_engine) as session:
         task = session.get(AgentTask, task_id)
         if task is None or task.status in {"completed", "failed", "cancelled"}:
+            return
+        if task.task_type not in ANALYSIS_TASK_TYPES:
+            logger.debug(
+                "agent task skipped for wrong worker task_id=%s type=%s", task.id, task.task_type
+            )
             return
         if task.status == "waiting_human":
             return

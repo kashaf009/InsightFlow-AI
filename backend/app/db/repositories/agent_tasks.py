@@ -8,6 +8,7 @@ the first stage that is not in ``completed_steps`` without repeating work.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -20,6 +21,12 @@ from ..models import AgentTask
 ACTIVE_STATUSES = ("pending", "running", "waiting_human")
 TERMINAL_STATUSES = ("completed", "failed", "cancelled")
 DEFAULT_LEASE_SECONDS = 180
+
+# Both agents persist runs in agent_tasks. Recovery must never hand one agent's
+# task to the other worker: the analysis pipeline would treat a blog brief as a
+# missing upload, and the blog graph would reject a chat dataset reference.
+ANALYSIS_TASK_TYPES = frozenset({"analyze", "analysis", "upload_process"})
+BLOG_TASK_TYPES = frozenset({"blog_generate", "blog_revise"})
 
 
 class AgentTaskRepository:
@@ -268,7 +275,12 @@ class AgentTaskRepository:
         return task
 
     @staticmethod
-    def list_recoverable(session: Session, *, now: datetime | None = None) -> list[AgentTask]:
+    def list_recoverable(
+        session: Session,
+        *,
+        now: datetime | None = None,
+        task_types: Iterable[str] | None = None,
+    ) -> list[AgentTask]:
         """Return tasks that should be resumed after a crash or restart."""
 
         active_now = now or datetime.now(UTC)
@@ -283,6 +295,8 @@ class AgentTaskRepository:
             )
             .order_by(AgentTask.created_at)
         )
+        if task_types is not None:
+            statement = statement.where(AgentTask.task_type.in_(tuple(task_types)))
         return list(session.scalars(statement))
 
     @staticmethod

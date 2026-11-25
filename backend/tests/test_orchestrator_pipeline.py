@@ -322,7 +322,14 @@ def test_recover_stale_tasks_resumes_only_recoverable_tasks(
     task.status = "pending"
     task.lease_expires_at = None
     session.add(task)
-    session.commit()
+    blog_task = AgentTaskRepository.create(
+        session,
+        conversation_id=CONVERSATION_A,
+        project_id=PROJECT_A,
+        owner_id=USER_A,
+        task_type="blog_generate",
+        state_json={"brief": {"topic": "Data quality"}},
+    )
     completed = make_task(session)
     AgentTaskRepository.complete(session, completed, {"ok": True})
     resumed: list[UUID] = []
@@ -333,6 +340,49 @@ def test_recover_stale_tasks_resumes_only_recoverable_tasks(
 
     assert count == 1
     assert resumed == [task.id]
+    assert blog_task.id not in resumed
+
+
+def test_run_task_ignores_a_blog_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add(Project(id=PROJECT_A, owner_id=USER_A, name="My workspace"))
+        session.add(
+            Conversation(
+                id=CONVERSATION_A,
+                project_id=PROJECT_A,
+                owner_id=USER_A,
+                title="Blog",
+                surface="blog",
+            )
+        )
+        session.commit()
+        task = AgentTaskRepository.create(
+            session,
+            conversation_id=CONVERSATION_A,
+            project_id=PROJECT_A,
+            owner_id=USER_A,
+            task_type="blog_generate",
+            state_json={"brief": {"topic": "Data quality"}},
+        )
+
+        def forbidden_claim(*_args: Any, **_kwargs: Any) -> bool:
+            pytest.fail("the analysis worker must not claim blog tasks")
+
+        monkeypatch.setattr(AgentTaskRepository, "claim", forbidden_claim)
+
+        orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+        messages = list(
+            session.scalars(select(Message).where(Message.conversation_id == CONVERSATION_A))
+        )
+        assert messages == []
+    engine.dispose()
 
 
 def test_default_cleaning_plan_is_valid_and_targets_missing_columns() -> None:
