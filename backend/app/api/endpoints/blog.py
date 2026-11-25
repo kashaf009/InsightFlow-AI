@@ -245,6 +245,33 @@ def _owned_document(
     return document
 
 
+def _start_blog_generation(
+    session: Session, task: AgentTask, document: BlogDocument, settings: Settings
+) -> None:
+    """Queue generation without leaving pending rows behind on failure."""
+
+    try:
+        start_blog_task(task.id, settings)
+    except Exception as exc:
+        logger.warning(
+            "blog task scheduling failed type=%s task_id=%s", type(exc).__name__, task.id
+        )
+        error = {
+            "code": "BLOG_TASK_SCHEDULE_FAILED",
+            "message": "The article could not be queued.",
+            "next_step": "Try again. If it continues, provide the request ID to support.",
+            "detail": type(exc).__name__,
+        }
+        AgentTaskRepository.fail(session, task, error, state_json=dict(task.state_json or {}))
+        BlogDocumentRepository.update_status(session, document, "failed")
+        raise AppError(
+            503,
+            error["code"],
+            error["message"],
+            error["next_step"],
+        ) from exc
+
+
 def _task_payload(task: AgentTask) -> dict[str, Any]:
     return {
         "id": str(task.id),
@@ -497,7 +524,7 @@ def _start_followup(
     )
     BlogDocumentRepository.attach_task(session, document, task.id)
     ConversationRepository.touch(session, conversation)
-    start_blog_task(task.id, settings)
+    _start_blog_generation(session, task, document, settings)
     return BlogMessageAccepted(
         message_id=user_message.id,
         task_id=task.id,
@@ -687,7 +714,7 @@ def send_blog_message(
     )
     BlogDocumentRepository.attach_task(session, document, task.id)
     ConversationRepository.touch(session, conversation)
-    start_blog_task(task.id, settings)
+    _start_blog_generation(session, task, document, settings)
     return BlogMessageAccepted(
         message_id=user_message.id,
         task_id=task.id,

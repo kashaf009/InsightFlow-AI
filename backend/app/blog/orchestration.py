@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+from collections.abc import Callable, Coroutine
 from typing import Any
 from uuid import UUID
 
@@ -37,6 +39,54 @@ from .tools.tavily import build_tavily_client
 logger = logging.getLogger(__name__)
 
 BLOG_TASK_TYPES = ("blog_generate", "blog_revise")
+
+# FastAPI runs synchronous endpoints in a threadpool. Generation must be queued
+# on the application's event loop (or a dedicated fallback thread in scripts),
+# never with a bare asyncio.create_task() from the request thread.
+_scheduler_loop: asyncio.AbstractEventLoop | None = None
+_scheduled_tasks: set[asyncio.Task[None]] = set()
+
+
+def bind_blog_scheduler(loop: asyncio.AbstractEventLoop | None) -> None:
+    """Bind blog task scheduling to the application's running loop."""
+
+    global _scheduler_loop
+    _scheduler_loop = loop
+
+
+def _track_task(task: asyncio.Task[None]) -> None:
+    _scheduled_tasks.add(task)
+    task.add_done_callback(_scheduled_tasks.discard)
+
+
+def _schedule_worker(work: Callable[[], Coroutine[Any, Any, None]]) -> None:
+    """Run a worker coroutine on the app loop, or a fallback daemon thread."""
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = _scheduler_loop
+
+    if loop is not None and not loop.is_closed():
+
+        def queue() -> None:
+            _track_task(loop.create_task(work()))
+
+        try:
+            loop.call_soon_threadsafe(queue)
+            return
+        except RuntimeError:
+            logger.debug("blog scheduler loop unavailable; using fallback thread")
+
+    def run_fallback() -> None:
+        asyncio.run(work())
+
+    threading.Thread(
+        target=run_fallback,
+        name="blog-generation",
+        daemon=True,
+    ).start()
+
 
 # Progress is monotonic; worker updates are spread across 30-65 as sections land.
 NODE_PROGRESS: dict[str, int] = {
@@ -79,9 +129,12 @@ GENERATION_FAILED_MESSAGE = "I couldn't generate this article. Please try again.
 
 
 def start_blog_task(task_id: UUID | str, settings: Any, *, engine: Any = None) -> None:
-    """Schedule a blog task on the running event loop without blocking it."""
+    """Schedule a blog task without assuming the caller owns an event loop."""
 
-    asyncio.create_task(asyncio.to_thread(run_blog_task, task_id, settings, engine=engine))
+    def work() -> Coroutine[Any, Any, None]:
+        return asyncio.to_thread(run_blog_task, task_id, settings, engine=engine)
+
+    _schedule_worker(work)
 
 
 def recover_stale_blog_tasks(settings: Any) -> int:

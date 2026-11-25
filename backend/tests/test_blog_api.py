@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from time import time
 from uuid import UUID, uuid4
@@ -9,6 +10,7 @@ from uuid import UUID, uuid4
 import jwt
 import pytest
 from app.api.endpoints import blog as blog_module
+from app.blog import orchestration
 from app.blog.media import _signature, signed_media_url
 from app.config.settings import Settings, get_settings
 from app.core.errors import StorageConfigurationError, StorageWriteError
@@ -309,6 +311,58 @@ def test_send_creates_task_and_generating_document(
     document = BlogDocumentRepository.get_for_owner(session, UUID(body["document_id"]), USER_A)
     assert document is not None
     assert document.status == "generating"
+
+
+def test_send_queues_generation_from_sync_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+    worker_started = threading.Event()
+
+    monkeypatch.setattr(orchestration, "_scheduler_loop", None)
+    monkeypatch.setattr(orchestration, "run_blog_task", lambda *_a, **_k: worker_started.set())
+    monkeypatch.setattr(blog_module, "start_blog_task", orchestration.start_blog_task)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    assert worker_started.wait(timeout=2)
+
+
+def test_send_marks_rows_failed_when_scheduling_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+
+    def fail_to_schedule(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("no running event loop")
+
+    monkeypatch.setattr(blog_module, "start_blog_task", fail_to_schedule)
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "BLOG_TASK_SCHEDULE_FAILED"
+    task = session.scalars(
+        select(AgentTask).where(AgentTask.conversation_id == UUID(session_id))
+    ).first()
+    document = session.scalars(
+        select(BlogDocument).where(BlogDocument.conversation_id == UUID(session_id))
+    ).first()
+    assert task is not None and task.status == "failed"
+    assert document is not None and document.status == "failed"
 
 
 def test_client_request_id_is_deduplicated(

@@ -27,7 +27,7 @@ from .api.endpoints.validation import router as validation_router
 from .api.endpoints.versions import router as versions_router
 from .api.endpoints.workspace import router as workspace_router
 from .blog.cache import get_blog_cache
-from .blog.orchestration import recover_stale_blog_tasks
+from .blog.orchestration import bind_blog_scheduler, recover_stale_blog_tasks
 from .config.settings import Settings, get_settings
 from .core.errors import (
     AppError,
@@ -85,7 +85,9 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI):
-        event_bus.bind_loop(asyncio.get_running_loop())
+        loop = asyncio.get_running_loop()
+        event_bus.bind_loop(loop)
+        bind_blog_scheduler(loop)
         _recover_agent_tasks(settings)
         _recover_blog_tasks(settings)
         _prune_blog_cache(settings)

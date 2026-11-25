@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from app.blog import orchestration
@@ -317,3 +319,38 @@ def test_initial_state_carries_identity_and_input(blog_task: Any) -> None:
     assert state["document_id"] == state_json["document_id"]
     assert state["brief"] == state_json["brief"]
     assert state["force_refresh"] is False
+
+
+def test_start_blog_task_queues_on_bound_loop_from_worker_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
+    loop_thread.start()
+    worker_started = threading.Event()
+    calls: list[UUID] = []
+
+    monkeypatch.setattr(
+        orchestration,
+        "run_blog_task",
+        lambda task_id, _s, **_k: (
+            calls.append(UUID(str(task_id))),
+            worker_started.set(),
+        ),
+    )
+    orchestration.bind_blog_scheduler(loop)
+    try:
+        caller = threading.Thread(
+            target=lambda: orchestration.start_blog_task(uuid4(), SimpleNamespace()),
+            daemon=True,
+        )
+        caller.start()
+        caller.join(timeout=2)
+
+        assert worker_started.wait(timeout=2)
+        assert len(calls) == 1
+    finally:
+        orchestration.bind_blog_scheduler(None)
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(timeout=2)
+        loop.close()
