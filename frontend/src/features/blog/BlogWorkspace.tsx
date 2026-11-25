@@ -61,7 +61,7 @@ import { BlogWarningsBanner } from "./BlogWarningsBanner";
 import { BlogSidebar } from "./BlogSidebar";
 import { BlogThread } from "./BlogThread";
 import type { BlogAuthRecoveryResult } from "./blog-auth-recovery";
-import { cacheBlogPreview, readBlogPreview } from "./blog-cache";
+import { cacheBlogPreview, clearAllBlogPreviews, readBlogPreview } from "./blog-cache";
 import { blogVersionSummary, buildBlogVersionOptions } from "./blog-version-model";
 import {
   activeBlogDocument,
@@ -76,10 +76,13 @@ import {
   BLOG_SESSION_KEY,
   BLOG_STATE_CACHE_PREFIX,
   canLoadBlogPreview,
+  clearBlogStateCache,
+  compactCachedBlogState,
   deriveBlogViewState,
   isBlogPreviewNotReady,
   isBlogUnauthorized,
   parseCachedBlogState,
+  pruneBlogStateCache,
   selectRestoredSession,
   serializeCachedBlogState,
 } from "./blog-workspace-model";
@@ -147,6 +150,7 @@ export function BlogWorkspace({
   const [copied, setCopied] = useState(false);
 
   const activeSessionRef = useRef<string | null>(null);
+  const hydratedRef = useRef(false);
   const loadRequestRef = useRef(0);
   const stopStreamRef = useRef<(() => void) | null>(null);
   const cacheRef = useRef<Map<string, BlogState>>(new Map());
@@ -246,13 +250,21 @@ export function BlogWorkspace({
   const writeCachedState = useCallback((state: BlogState) => {
     cacheRef.current.set(state.conversation.id, state);
     if (typeof window === "undefined") return;
+    const storage = window.localStorage;
+    const compacted = compactCachedBlogState(state);
+    const key = BLOG_STATE_CACHE_PREFIX + state.conversation.id;
+    const write = () =>
+      storage.setItem(key, serializeCachedBlogState(compacted, Date.now()));
     try {
-      window.localStorage.setItem(
-        BLOG_STATE_CACHE_PREFIX + state.conversation.id,
-        serializeCachedBlogState(state, Date.now()),
-      );
+      write();
     } catch {
-      // Cache is best-effort; a quota error must not block the workspace.
+      // A full localStorage is not fatal: drop stale entries and retry once.
+      try {
+        pruneBlogStateCache(storage);
+        write();
+      } catch {
+        // Cache is best-effort; it must never block generation.
+      }
     }
   }, []);
 
@@ -278,6 +290,28 @@ export function BlogWorkspace({
     },
     [dispatch, writeCachedState],
   );
+
+  // Paint the last locally cached chat before any network call. The workspace
+  // refresh below replaces it with authoritative state when it arrives.
+  useEffect(() => {
+    if (hydratedRef.current || typeof window === "undefined") return;
+    const stored = window.localStorage.getItem(BLOG_SESSION_KEY);
+    if (!stored) return;
+    const cached = readCachedState(stored);
+    if (!cached) return;
+    hydratedRef.current = true;
+    activeSessionRef.current = stored;
+    dispatch(setSession(stored));
+    applyState(cached);
+    setIsLoading(false);
+  }, [applyState, dispatch, readCachedState]);
+
+  const handleSignOut = useCallback(() => {
+    clearBlogStateCache(typeof window === "undefined" ? undefined : window.localStorage);
+    clearAllBlogPreviews();
+    cacheRef.current.clear();
+    onSignOut();
+  }, [onSignOut]);
 
   const stopStream = useCallback(() => {
     stopStreamRef.current?.();
@@ -373,7 +407,7 @@ export function BlogWorkspace({
   const initializeWorkspace = useCallback(
     async (isCancelled?: () => boolean) => {
       stopStream();
-      setIsLoading(true);
+      setIsLoading(!hydratedRef.current);
       setError(null);
       setProjectId(null);
       try {
@@ -426,7 +460,9 @@ export function BlogWorkspace({
           await reportAuthFailure(caught);
           return;
         }
-        setError(formatError(caught, "The article workspace could not be opened."));
+        if (!hydratedRef.current) {
+          setError(formatError(caught, "The article workspace could not be opened."));
+        }
       } finally {
         if (!isCancelled?.()) setIsLoading(false);
       }
@@ -858,7 +894,7 @@ export function BlogWorkspace({
   }, [actionErrorKind, handleCopy, handleDownloadPdf, startDocumentRun]);
 
   return (
-    <BlogShell onSignOut={onSignOut}>
+    <BlogShell onSignOut={handleSignOut}>
       <div className="ws-blog-layout">
         <BlogSidebar
           busyId={deletingId}

@@ -6,6 +6,7 @@ import {
   BLOG_PREVIEW_CACHE_TTL_MS,
   blogPreviewCacheKey,
   cacheBlogPreview,
+  clearAllBlogPreviews,
   clearBlogPreview,
   hasSamePreviewEtag,
   readBlogPreview,
@@ -48,6 +49,10 @@ function fakeStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
   return {
     data,
+    get length() {
+      return data.size;
+    },
+    key: (index: number) => Array.from(data.keys())[index] ?? null,
     getItem: (key: string) => data.get(key) ?? null,
     removeItem: (key: string) => {
       data.delete(key);
@@ -131,6 +136,23 @@ describe("preview cache", () => {
     clearBlogPreview("doc-clear");
     expect(readBlogPreview("doc-clear")).toBeNull();
     expect(storage.data.has(blogPreviewCacheKey("doc-clear"))).toBe(false);
+  });
+
+  it("clears every preview cache entry on sign-out", () => {
+    const storage = fakeStorage({
+      [blogPreviewCacheKey("doc-one")]: "one",
+      [blogPreviewCacheKey("doc-two")]: "two",
+      "insightflow.blog.session": "session-1",
+    });
+    vi.stubGlobal("window", { localStorage: storage });
+    cacheBlogPreview(makePreview({ document_id: "doc-memory" }));
+
+    clearAllBlogPreviews();
+
+    expect(readBlogPreview("doc-memory")).toBeNull();
+    expect(storage.data.has(blogPreviewCacheKey("doc-one"))).toBe(false);
+    expect(storage.data.has(blogPreviewCacheKey("doc-two"))).toBe(false);
+    expect(storage.data.has("insightflow.blog.session")).toBe(true);
   });
 
   it("compares ETags", () => {

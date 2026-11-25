@@ -12,6 +12,9 @@ import type {
 export const BLOG_SESSION_KEY = "insightflow.blog.session";
 export const BLOG_STATE_CACHE_PREFIX = "insightflow.blog.state.v1:";
 export const BLOG_STATE_CACHE_TTL_MS = 10 * 60 * 1000;
+const BLOG_STATE_CACHE_MAX_ENTRIES = 8;
+const BLOG_STATE_CACHE_MESSAGE_LIMIT = 60;
+const BLOG_STATE_CACHE_THOUGHT_LIMIT = 120;
 
 export const BLOG_TONE_OPTIONS: Array<{ value: BlogTone; label: string }> = [
   { value: "practical", label: "Practical" },
@@ -187,4 +190,66 @@ export function parseCachedBlogState(
 
 export function serializeCachedBlogState(state: BlogState, cachedAt: number): string {
   return JSON.stringify({ cachedAt, state });
+}
+
+/** Keep the cache small enough for localStorage's ~5 MB quota. */
+export function compactCachedBlogState(state: BlogState): BlogState {
+  return {
+    ...state,
+    messages: state.messages.slice(-BLOG_STATE_CACHE_MESSAGE_LIMIT),
+    thoughts: state.thoughts.slice(-BLOG_STATE_CACHE_THOUGHT_LIMIT),
+  };
+}
+
+export interface BlogStorage {
+  readonly length: number;
+  key(index: number): string | null;
+  getItem(key: string): string | null;
+  removeItem(key: string): void;
+}
+
+/** Drop expired, malformed, and oldest entries so a quota retry can succeed. */
+export function pruneBlogStateCache(
+  storage: BlogStorage | undefined,
+  now: number = Date.now(),
+): number {
+  if (!storage) return 0;
+  const entries: Array<{ key: string; cachedAt: number }> = [];
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (!key?.startsWith(BLOG_STATE_CACHE_PREFIX)) continue;
+    const raw = storage.getItem(key);
+    let cachedAt = Number.NaN;
+    try {
+      const parsed = JSON.parse(raw ?? "") as { cachedAt?: number };
+      cachedAt = parsed?.cachedAt ?? Number.NaN;
+    } catch {
+      // Malformed entries are pruned below.
+    }
+    if (
+      !Number.isFinite(cachedAt) ||
+      cachedAt > now ||
+      now - cachedAt > BLOG_STATE_CACHE_TTL_MS
+    ) {
+      storage.removeItem(key);
+      continue;
+    }
+    entries.push({ key, cachedAt });
+  }
+  entries.sort((left, right) => right.cachedAt - left.cachedAt);
+  for (const entry of entries.slice(BLOG_STATE_CACHE_MAX_ENTRIES)) {
+    storage.removeItem(entry.key);
+  }
+  return storage.length;
+}
+
+/** Remove every cached blog session state (used on sign-out). */
+export function clearBlogStateCache(storage: BlogStorage | undefined): void {
+  if (!storage) return;
+  const keys: string[] = [];
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (key?.startsWith(BLOG_STATE_CACHE_PREFIX)) keys.push(key);
+  }
+  for (const key of keys) storage.removeItem(key);
 }
