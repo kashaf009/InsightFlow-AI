@@ -20,8 +20,9 @@ cd backend
 .venv/bin/python ../scripts/blog_stress.py api \
   --requests 120 --concurrency 8 --versions 12
 
-# Browser-visible send latency: POST, then the first streamed thought.
-.venv/bin/python ../scripts/blog_stress.py live --runs 8 --latency-ms 120
+# Browser-visible chat path: narration, exact queries, source pages, and Stop.
+.venv/bin/python ../scripts/blog_stress.py live \
+  --runs 8 --stop-runs 4 --latency-ms 120
 ```
 
 `--latency-ms` emulates one provider round trip. It is applied to every
@@ -34,33 +35,43 @@ The `graph` report prints p50/p95 wall clock, throughput, article word count,
 and the first trace event for each node — the last of these makes sequential
 tails visible. The `api` report prints p50/p95 latency and the average number of
 `SELECT` statements per request. The `live` report times the path the chat UI
-actually waits on: `POST /messages` to accepted response, `POST` to the first SSE
-frame, and `POST` to the first thought the thread can render. It replaces the
-graph worker with a fake that persists and publishes one thought, but keeps the
-real sync FastAPI endpoint, task scheduler, SSE replay/subscription, and SQLite
-database. It also starts the stream only after the POST response, matching the
-browser.
+actually waits on: `POST /messages` to accepted response, then `POST` to the
+first SSE frame, first narration, first exact search query, and first web page.
+A separate run opens the stream, sends `POST .../cancel`, and times the path to
+the terminal frame. The fake worker publishes the same typed events the real
+graph persists (`thought`, `search_query`, `source`), so the harness exercises
+SSE replay and live event naming as the browser sees them. It keeps the real
+sync FastAPI endpoint, task scheduler, cancellation registry, SSE subscription,
+and SQLite database. Every stream starts only after the POST response, matching
+the browser.
 
 ## Baseline after optimization
 
-Measured on the same machine with the commands above:
+Measured on the same machine with the commands above (`live`: 8 sends, 4 stops):
 
 | Path | Before | After |
 | --- | --- | --- |
 | `GET .../blog/sessions/{id}/state`, 12 versions | p50 73 ms, 30 SELECTs/request | p50 33 ms, 8 SELECTs/request |
 | Full graph, research, 6 sections, 120 ms latency | p50 1302 ms, 4.35 runs/s | p50 1171 ms, 4.65 runs/s |
-| Browser send path, 120 ms fake worker | POST failed with `500 INTERNAL_ERROR`; no SSE frame | POST accepted p50 12 ms, first thought p50 142 ms |
+| Browser send path, 120 ms fake worker | POST failed with `500 INTERNAL_ERROR`; no SSE frame | POST accepted p50 10 ms, first narration p50 140 ms |
+| Live chat narration, 120 ms fake worker | Not measurable (no streamed narration) | First narration p50 140 ms, first exact query p50 140 ms, first source page p50 140 ms |
+| Stop control, 120 ms fake worker | Not available | Cancel request to terminal frame p50 8 ms |
 
 With `--latency-ms 0`, a full six-section research run completes in about
 26 ms, so framework overhead is not the bottleneck: production latency is
 dominated by provider round trips. The `live` path with a zero-delay fake worker
-is about 8 ms from send to first thought, showing that the earlier `/state` wait
-and the sync-endpoint scheduling crash were the user-visible delays, not graph
-setup.
+is about 8 ms from send to narration, query, and source, and about 10 ms from
+Stop to the terminal frame. This shows that the earlier `/state` wait and the
+sync-endpoint scheduling crash were the user-visible delays, not graph setup.
 
-In production the thought arrives after the first provider round trip, so the
-UI must show the optimistic user message and queued task before SSE; the first
-thought is an incremental update, not the first visible feedback.
+The typed narration frames all share the same first-frame cost because the fake
+worker publishes them back-to-back once the stream is subscribed. In production
+the first query still arrives after the router and provider round trips, while
+the exact page follows Tavily's response. The UI therefore shows the optimistic
+user message, queued task, progress, and ETA before SSE; each streamed event is
+an incremental update, not the first visible feedback. Router and planner fast
+paths skip model calls for unambiguous briefs, removing up to two provider round
+trips from that first-narration path.
 
 ## Changes made
 
@@ -74,9 +85,18 @@ thought is an incremental update, not the first visible feedback.
   join before `image_prompts`, removing one sequential LLM round trip. Repair
   stays exclusive: it regenerates sections and re-enters merge, so editors must
   not see a stale draft.
+- **Typed live narration.** Research nodes persist query, result, source, and
+  step phases on `agent_thoughts`; SSE replays the same event names it streams
+  live, so a reconnect does not lose a query or a page the user already saw.
+- **Cooperative stop.** `POST .../cancel` sets a task-scoped event that running
+  graph nodes check, marks the task cancelled, and publishes the terminal frame
+  without waiting for the current provider call to finish.
+- **Router and planner fast paths.** Explicit research/no-research wording and
+  short default direct briefs skip structured model calls, removing round trips
+  before the first useful line appears in the chat.
 
-Both changes are covered by unit tests (`test_blog_api.py`,
-`test_blog_graph.py`) and the full fake graph suite.
+These paths are covered by unit tests (`test_blog_api.py`, `test_blog_graph.py`,
+`test_blog_router.py`, `test_blog_map_reduce.py`) and the full fake graph suite.
 
 ## Interpreting live results
 

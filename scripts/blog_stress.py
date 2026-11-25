@@ -39,6 +39,7 @@ import jwt  # noqa: E402
 from app.api.endpoints import blog as blog_module  # noqa: E402
 from app.blog import orchestration  # noqa: E402
 from app.blog.cache import BlogCache  # noqa: E402
+from app.blog.cancellation import event_for  # noqa: E402
 from app.blog.graph import build_blog_graph  # noqa: E402
 from app.config.settings import Settings, get_settings  # noqa: E402
 from app.core.limiter import limiter  # noqa: E402
@@ -460,14 +461,48 @@ def _create_live_session(client: Any, headers: dict[str, str], index: int) -> st
     return str(response.json()["id"])
 
 
-def _fake_live_worker(engine: Any, session_id: str, delay_ms: int) -> Any:
-    """Persist and publish one thought, replacing the real graph for live timing."""
+def _fake_live_worker(
+    engine: Any,
+    session_id: str,
+    delay_ms: int,
+    *,
+    wait_for_cancel: bool = False,
+) -> Any:
+    """Publish the same narration frames the real graph emits, in order."""
+
+    def publish_thought(
+        task_id: UUID | str,
+        name: str,
+        content: str,
+        metadata: dict[str, Any],
+    ) -> None:
+        with Session(engine) as session:
+            thought = AgentThoughtRepository.create(
+                session,
+                UUID(str(task_id)),
+                UUID(session_id),
+                "thought",
+                content,
+                metadata,
+            )
+        event_bus.publish(
+            session_id,
+            {
+                "type": name,
+                "id": str(thought.id),
+                "task_id": str(task_id),
+                "thought_type": thought.thought_type,
+                "content": content,
+                "metadata": thought.metadata_json,
+                "created_at": thought.created_at.isoformat(),
+            },
+        )
 
     def worker(task_id: UUID | str, _settings: Any, **_kwargs: Any) -> None:
         if delay_ms:
             time.sleep(delay_ms / 1000)
         # The browser starts SSE after the POST response. Wait for that
-        # subscription so the first thought is delivered live, like production.
+        # subscription so every frame is delivered live, like production.
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             with event_bus._lock:  # noqa: SLF001 - benchmark-only readiness probe
@@ -475,41 +510,83 @@ def _fake_live_worker(engine: Any, session_id: str, delay_ms: int) -> Any:
             if subscribed:
                 break
             time.sleep(0.001)
-        with Session(engine) as session:
-            thought = AgentThoughtRepository.create(
-                session,
-                UUID(str(task_id)),
-                UUID(session_id),
-                "blog.router",
-                "Choosing a research strategy",
-                {"node": "router", "status": "running"},
-            )
-        event_bus.publish(
-            session_id,
+
+        publish_thought(
+            task_id,
+            "thought",
+            "Choosing a research strategy",
+            {"node": "router", "status": "running"},
+        )
+        publish_thought(
+            task_id,
+            "search_query",
+            'Searching: "data quality benchmarks"',
             {
-                "type": "thought",
-                "id": str(thought.id),
-                "task_id": str(task_id),
-                "thought_type": thought.thought_type,
-                "content": thought.content,
-                "metadata": thought.metadata_json,
-                "created_at": thought.created_at.isoformat(),
+                "node": "research",
+                "status": "running",
+                "phase": "search_query",
+                "query": "data quality benchmarks",
             },
         )
+        publish_thought(
+            task_id,
+            "source",
+            "Found: HBR — hbr.org",
+            {
+                "node": "research",
+                "status": "completed",
+                "phase": "source_found",
+                "url": "https://hbr.org/quality",
+                "domain": "hbr.org",
+            },
+        )
+        if wait_for_cancel:
+            event_for(task_id).wait(timeout=5)
         event_bus.publish(session_id, {"type": "done", "task_id": str(task_id)})
 
     return worker
 
 
+def _send_live_brief(client: Any, session_id: str, headers: dict[str, str]) -> tuple[float, float]:
+    post_started = time.perf_counter()
+    response = client.post(
+        f"/api/v1/projects/{TEST_PROJECT}/blog/sessions/{session_id}/messages",
+        json={
+            "message": "Write a guide to data quality",
+            "client_request_id": f"stress-{uuid4()}",
+        },
+        headers=headers,
+    )
+    accepted_ms = (time.perf_counter() - post_started) * 1000
+    if response.status_code != 200:
+        raise RuntimeError(f"brief send failed: HTTP {response.status_code}")
+    return post_started, accepted_ms
+
+
+def _event_name(line: str) -> str | None:
+    if not line.startswith("event:"):
+        return None
+    return line.split(":", 1)[1].strip()
+
+
 def stress_live(args: argparse.Namespace) -> None:
-    """Measure the request path a browser actually waits on, with faked work."""
+    """Measure narration, search, source, and stop latency in the chat path."""
 
     client, _ = _api_client(versions=0)
+    # A second TestClient avoids consuming the still-open SSE response: each
+    # client owns its own portal, while both share the same app and event bus.
+    cancel_client = TestClient(client.app)
     original_worker = orchestration.run_blog_task
     accepted_timings: list[float] = []
-    first_frames: list[float] = []
-    first_thoughts: list[float] = []
+    firsts: dict[str, list[float]] = {
+        "frame": [],
+        "thought": [],
+        "query": [],
+        "source": [],
+    }
+    stop_timings: list[float] = []
     headers = _auth_header()
+    names = {"thought": "thought", "search_query": "query", "source": "source"}
 
     with client:
         try:
@@ -518,42 +595,59 @@ def stress_live(args: argparse.Namespace) -> None:
                 orchestration.run_blog_task = _fake_live_worker(
                     _BENCH_ENGINE, session_id, args.latency_ms
                 )
-                post_started = time.perf_counter()
-                response = client.post(
-                    f"/api/v1/projects/{TEST_PROJECT}/blog/sessions/{session_id}/messages",
-                    json={
-                        "message": "Write a guide to data quality",
-                        "client_request_id": f"stress-{uuid4()}",
-                    },
-                    headers=headers,
-                )
-                accepted_ms = (time.perf_counter() - post_started) * 1000
-                if response.status_code != 200:
-                    raise RuntimeError(f"brief send failed: HTTP {response.status_code}")
-
-                first_frame: float | None = None
-                first_thought: float | None = None
+                post_started, accepted_ms = _send_live_brief(client, session_id, headers)
+                seen: dict[str, float] = {}
                 stream_path = f"/api/v1/projects/{TEST_PROJECT}/blog/sessions/{session_id}/stream"
                 with client.stream("GET", stream_path, headers=headers) as stream:
                     if stream.status_code != 200:
                         raise RuntimeError(f"stream failed: HTTP {stream.status_code}")
                     for line in stream.iter_lines():
-                        if not line.startswith("event:"):
+                        name = _event_name(line)
+                        if name is None:
                             continue
-                        now = time.perf_counter()
-                        if first_frame is None:
-                            first_frame = (now - post_started) * 1000
-                        if line.split(":", 1)[1].strip() == "thought":
-                            first_thought = (now - post_started) * 1000
+                        now_ms = (time.perf_counter() - post_started) * 1000
+                        seen.setdefault("frame", now_ms)
+                        metric = names.get(name)
+                        if metric:
+                            seen.setdefault(metric, now_ms)
+                        if name == "source":
                             break
-                if first_frame is None or first_thought is None:
-                    raise RuntimeError(f"run {index} produced no thought frame")
-
+                for metric, values in firsts.items():
+                    if metric not in seen:
+                        raise RuntimeError(f"run {index} produced no {metric} frame")
+                    values.append(seen[metric])
                 accepted_timings.append(accepted_ms)
-                first_frames.append(first_frame)
-                first_thoughts.append(first_thought)
+
+            for index in range(1, args.stop_runs + 1):
+                session_id = _create_live_session(client, headers, args.runs + index)
+                orchestration.run_blog_task = _fake_live_worker(
+                    _BENCH_ENGINE, session_id, args.latency_ms, wait_for_cancel=True
+                )
+                _post_started, _accepted_ms = _send_live_brief(client, session_id, headers)
+                stream_path = f"/api/v1/projects/{TEST_PROJECT}/blog/sessions/{session_id}/stream"
+                with client.stream("GET", stream_path, headers=headers) as stream:
+                    lines = stream.iter_lines()
+                    for line in lines:
+                        if _event_name(line) == "source":
+                            break
+                    cancel_started = time.perf_counter()
+                    response = cancel_client.post(
+                        f"/api/v1/projects/{TEST_PROJECT}/blog/sessions/{session_id}/cancel",
+                        headers=headers,
+                    )
+                    if response.status_code != 200:
+                        raise RuntimeError(f"cancel failed: HTTP {response.status_code}")
+                    if response.json()["status"] != "cancelled":
+                        raise RuntimeError("cancel endpoint did not stop the task")
+                    for line in lines:
+                        if _event_name(line) in {"cancelled", "done"}:
+                            stop_timings.append((time.perf_counter() - cancel_started) * 1000)
+                            break
+                    else:
+                        raise RuntimeError(f"stop run {index} saw no terminal frame")
         finally:
             orchestration.run_blog_task = original_worker
+            cancel_client.close()
             client.close()
             _clean_bench_db()
 
@@ -562,8 +656,12 @@ def stress_live(args: argparse.Namespace) -> None:
         "(no network, no real graph)"
     )
     print("  " + summarize("POST to accepted", accepted_timings))
-    print("  " + summarize("POST to first SSE frame", first_frames))
-    print("  " + summarize("POST to first thought in chat", first_thoughts))
+    print("  " + summarize("POST to first SSE frame", firsts["frame"]))
+    print("  " + summarize("POST to first narration", firsts["thought"]))
+    print("  " + summarize("POST to first search query", firsts["query"]))
+    print("  " + summarize("POST to first web page", firsts["source"]))
+    if stop_timings:
+        print("  " + summarize("stop request to terminal frame", stop_timings))
 
 
 def stress_api(args: argparse.Namespace) -> None:
@@ -617,8 +715,9 @@ def main() -> int:
     api.add_argument("--concurrency", type=int, default=8)
     api.add_argument("--versions", type=int, default=12)
 
-    live = sub.add_parser("live", help="time POST to accepted and first chat thought")
+    live = sub.add_parser("live", help="time narration, search, source, and stop frames")
     live.add_argument("--runs", type=int, default=8)
+    live.add_argument("--stop-runs", type=int, default=3)
     live.add_argument("--latency-ms", type=int, default=120)
 
     args = parser.parse_args()
