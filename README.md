@@ -440,6 +440,11 @@ values for generation are:
 | `BLOG_CACHE_DIR`, `BLOG_CACHE_TTL_HOURS` | File-backed cache root and TTL |
 | `BLOG_MAX_*`, `BLOG_RATE_LIMIT`, `BLOG_PDF_RATE_LIMIT` | Budgets and request limits |
 
+Text and image generation are locked to the Euri endpoint at
+`https://api.euron.one/api/v1/euri` with `euri-*` model names; legacy
+`BLOG_IMAGE_BASE_URL` / `BLOG_IMAGE_API_KEY` overrides are rejected. Tavily is
+used only for web research.
+
 No new browser variables are needed; the frontend reuses
 `NEXT_PUBLIC_API_BASE_URL` and the Supabase auth variables from
 `frontend/.env.example`.

@@ -13,6 +13,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -26,6 +27,10 @@ _JSON_ONLY = (
     "not add commentary before or after it."
 )
 _MAX_REPAIR_ROUNDS = 1
+
+EURI_HOST = "api.euron.one"
+EURI_PATH = "/api/v1/euri"
+EURI_MODEL_PATTERN = re.compile(r"euri-[A-Za-z0-9._-]+")
 
 
 class BlogLLMError(RuntimeError):
@@ -71,19 +76,57 @@ class TextResult:
     usage: LLMUsage = field(default_factory=LLMUsage)
 
 
+def validate_blog_provider_settings(settings: Settings) -> None:
+    """Fail closed unless every blog generation provider is Euri/Euron.
+
+    Text and images are locked to ``https://api.euron.one/api/v1/euri``. The
+    legacy blog image overrides are rejected instead of silently routing a blog
+    request somewhere else. Web research is a separate Tavily adapter and is
+    deliberately outside this lock.
+    """
+
+    if (settings.blog_image_base_url or "").strip():
+        raise BlogLLMConfigurationError(
+            "BLOG_IMAGE_BASE_URL is no longer supported. Blog images use EURI_BASE_URL."
+        )
+    if (settings.blog_image_api_key or "").strip():
+        raise BlogLLMConfigurationError(
+            "BLOG_IMAGE_API_KEY is no longer supported. Blog images use EURI_API_KEY."
+        )
+
+    base_url = (settings.euri_base_url or "").strip()
+    parsed = urlsplit(base_url)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != EURI_HOST
+        or parsed.path.rstrip("/") != EURI_PATH
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise BlogLLMConfigurationError("EURI_BASE_URL must be the Euri endpoint at api.euron.one.")
+
+    text_model = (settings.text_model or "").strip()
+    if not EURI_MODEL_PATTERN.fullmatch(text_model):
+        raise BlogLLMConfigurationError("TEXT_MODEL must be an Euri model name.")
+
+    image_model = (settings.image_model or "").strip()
+    if not EURI_MODEL_PATTERN.fullmatch(image_model):
+        raise BlogLLMConfigurationError("IMAGE_MODEL must be an Euri model name.")
+
+
 def build_chat_model(settings: Settings) -> ChatOpenAI:
     """Build the blog chat model against Euri or fail before any request."""
 
+    validate_blog_provider_settings(settings)
     api_key = (settings.euri_api_key or "").strip()
-    model = (settings.text_model or "").strip()
     if not api_key:
         raise BlogLLMConfigurationError("The blog text model is not configured. Set EURI_API_KEY.")
-    if not model:
-        raise BlogLLMConfigurationError("The blog text model is not configured. Set TEXT_MODEL.")
     return ChatOpenAI(
-        model=model,
+        model=settings.text_model.strip(),
         api_key=api_key,
-        base_url=settings.euri_base_url.strip(),
+        base_url=(settings.euri_base_url or "").strip().rstrip("/"),
         temperature=settings.blog_temperature,
         timeout=settings.blog_llm_timeout_seconds,
         max_retries=settings.blog_max_retries,
@@ -93,16 +136,15 @@ def build_chat_model(settings: Settings) -> ChatOpenAI:
 def build_image_client(settings: Settings) -> OpenAI:
     """Build the image client against Euri or fail before any request."""
 
-    api_key = settings.resolved_blog_image_api_key
+    validate_blog_provider_settings(settings)
+    api_key = (settings.euri_api_key or "").strip()
     if not api_key:
         raise BlogLLMConfigurationError(
             "Blog image generation is not configured. Set EURI_API_KEY."
         )
-    if not (settings.image_model or "").strip():
-        raise BlogLLMConfigurationError("Blog image generation is not configured. Set IMAGE_MODEL.")
     return OpenAI(
         api_key=api_key,
-        base_url=settings.resolved_blog_image_base_url,
+        base_url=(settings.euri_base_url or "").strip().rstrip("/"),
         timeout=settings.blog_image_timeout_seconds,
         max_retries=settings.blog_max_retries,
     )

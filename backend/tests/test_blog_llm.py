@@ -105,7 +105,7 @@ def test_build_chat_model_uses_euri_settings() -> None:
     model = build_chat_model(
         _settings(
             euri_api_key="  test-key  ",
-            euri_base_url="https://euri.example/v1",
+            euri_base_url="https://api.euron.one/api/v1/euri",
             text_model="  euri-auto  ",
             blog_temperature=0.25,
             blog_llm_timeout_seconds=45,
@@ -115,7 +115,7 @@ def test_build_chat_model_uses_euri_settings() -> None:
 
     assert model.model_name == "euri-auto"
     assert model.temperature == 0.25
-    assert model.openai_api_base == "https://euri.example/v1"
+    assert model.openai_api_base == "https://api.euron.one/api/v1/euri"
     assert model.max_retries == 1
     assert model.request_timeout == 45
 
@@ -136,26 +136,33 @@ def test_build_chat_model_fails_closed_when_unconfigured(
 
 
 def test_build_image_client_uses_euri_defaults() -> None:
-    client = build_image_client(
-        _settings(euri_api_key="test-key", euri_base_url="https://euri.example/v1")
-    )
+    client = build_image_client(_settings(euri_api_key="test-key"))
 
-    assert str(client.base_url) == "https://euri.example/v1/"
+    assert str(client.base_url) == "https://api.euron.one/api/v1/euri/"
     assert client.max_retries == 2
     assert client.timeout == 120
 
 
-def test_build_image_client_prefers_dedicated_image_settings() -> None:
-    client = build_image_client(
-        _settings(
-            euri_api_key="text-key",
-            blog_image_api_key="image-key",
-            blog_image_base_url="https://images.example/v1",
-            image_model="euri-image-fast",
-        )
-    )
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"blog_image_api_key": "image-key"},
+        {"blog_image_base_url": "https://api.euron.one/api/v1/euri"},
+        {"euri_base_url": "http://api.euron.one/api/v1/euri"},
+        {"euri_base_url": "https://openai.example/v1"},
+        {"text_model": "gpt-4.1"},
+        {"image_model": "dall-e-3"},
+    ],
+)
+def test_blog_provider_configuration_rejects_non_euri_settings(
+    overrides: dict[str, Any],
+) -> None:
+    settings = _settings(euri_api_key="test-key", **overrides)
 
-    assert str(client.base_url) == "https://images.example/v1/"
+    with pytest.raises(BlogLLMConfigurationError):
+        build_chat_model(settings)
+    with pytest.raises(BlogLLMConfigurationError):
+        build_image_client(settings)
 
 
 @pytest.mark.parametrize(

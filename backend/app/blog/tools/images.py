@@ -14,7 +14,7 @@ import httpx
 from PIL import Image
 
 from ...config.settings import Settings
-from ..llm import build_image_client
+from ..llm import build_image_client, validate_blog_provider_settings
 from ..schemas import GeneratedImage, ImageSpec
 
 logger = logging.getLogger(__name__)
@@ -260,6 +260,7 @@ def build_image_provider(
         return NullImageProvider()
     if not settings.resolved_blog_image_api_key or not (settings.image_model or "").strip():
         return NullImageProvider()
+    validate_blog_provider_settings(settings)
     active_client = client if client is not None else build_image_client(settings)
     return OpenAICompatibleImageProvider(
         active_client,
