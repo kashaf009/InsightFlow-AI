@@ -45,11 +45,12 @@ from ..schemas.cleaning import (
 from ..schemas.dashboards import DashboardSpec
 from ..schemas.profiles import DatasetProfile
 from ..services import chat_control
-from ..services.agent_events import STEP_PHASE, eta_payload, thought_event_name
+from ..services.agent_events import ARTIFACT_PHASE, STEP_PHASE, eta_payload, thought_event_name
 from ..services.auto_analysis import (
     run_document_analysis,
     run_tabular_analysis,
 )
+from ..services.chat_artifacts import build_report_artifact
 from ..services.cleaning import CleaningRuleError, clean_table
 from ..services.dashboards import resolve_dashboard_widgets
 from ..services.document_ingest import ingest_upload
@@ -1090,11 +1091,27 @@ def _stage_report(
     session.add(task)
     session.commit()
     state["report_id"] = str(report.id)
+    artifact = build_report_artifact(report.id, content)
+    state.setdefault("artifacts", {})["report"] = artifact
     _append_message(
         session,
         conversation,
         "Your report is ready. You can open or export it from the Reports page.",
-        metadata={"report_id": str(report.id)},
+        metadata={"report_id": str(report.id), "artifact": artifact},
+    )
+    _emit(
+        session,
+        task,
+        "artifact",
+        f"Report ready: {content.title}.",
+        {
+            **artifact,
+            "artifact": artifact,
+            "phase": ARTIFACT_PHASE,
+            "node": "report",
+            "status": "completed",
+            "activity": "exporting",
+        },
     )
     _emit(session, task, "summary", "Report created and saved.")
     return state
@@ -1149,6 +1166,7 @@ def _complete_action(
         "dashboard_id": state.get("dashboard_id"),
         "report_id": state.get("report_id"),
         "analysis_run_id": state.get("analysis_run_id"),
+        "artifacts": state.get("artifacts") or {},
         "action_errors": state.get("action_errors") or {},
     }
     AgentTaskRepository.complete(session, task, result, state_json={**state, "action": None})
@@ -1231,18 +1249,19 @@ def _emit(
         content,
         stored_metadata,
     )
-    event_bus.publish(
-        task.conversation_id,
-        {
-            "type": thought_event_name(stored_metadata),
-            "id": str(thought.id),
-            "task_id": str(task.id),
-            "thought_type": "thought",
-            "content": thought.content,
-            "metadata": stored_metadata,
-            "created_at": thought.created_at.isoformat(),
-        },
-    )
+    event: dict[str, Any] = {
+        "type": thought_event_name(stored_metadata),
+        "id": str(thought.id),
+        "task_id": str(task.id),
+        "thought_type": "thought",
+        "content": thought.content,
+        "metadata": stored_metadata,
+        "created_at": thought.created_at.isoformat(),
+    }
+    artifact = stored_metadata.get("artifact")
+    if isinstance(artifact, dict):
+        event["artifact"] = artifact
+    event_bus.publish(task.conversation_id, event)
 
 
 def _append_message(

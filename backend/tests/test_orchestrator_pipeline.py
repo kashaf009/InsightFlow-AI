@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from app.config.settings import Settings
@@ -13,6 +15,7 @@ from app.db.base import Base
 from app.db.models import AgentTask, AgentThought, Conversation, Message, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.schemas.profiles import DatasetProfile, ProfileColumn
+from app.schemas.report_content import ReportContent, ReportSection
 from app.services import chat_control, orchestrator
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -152,6 +155,77 @@ def test_pipeline_emits_typed_narration_and_eta(
     assert all(thought.thought_type == "thought" for thought in thoughts)
     assert all(thought.metadata_json.get("phase") == "step" for thought in thoughts)
     assert any(thought.metadata_json.get("status") == "running" for thought in thoughts)
+
+
+def test_report_stage_persists_and_broadcasts_chat_artifact(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, _engine = orchestrator_session
+    task = make_task(session)
+    conversation = session.get(Conversation, CONVERSATION_A)
+    assert conversation is not None
+    report_id = uuid4()
+    dataset_id = uuid4()
+    report_content = ReportContent(
+        content_version="2.0",
+        title="Sales analysis report",
+        generated_at=datetime(2026, 1, 2, 3, 4, tzinfo=UTC),
+        project_id=PROJECT_A,
+        dataset_id=dataset_id,
+        dataset_name="Sales",
+        executive_summary="Revenue grew.",
+        sections=[ReportSection(key="summary", title="Summary", paragraphs=["Revenue grew."])],
+    )
+    bus = RecordingEventBus()
+    monkeypatch.setattr(orchestrator, "event_bus", bus)
+    monkeypatch.setattr(
+        orchestrator,
+        "_primary_version",
+        lambda _session, _state, _owner_id: (
+            SimpleNamespace(id=dataset_id, name="Sales", column_mapping={}),
+            SimpleNamespace(id=uuid4()),
+        ),
+    )
+    monkeypatch.setattr(orchestrator, "_profile_result_id", lambda *_args: None)
+    monkeypatch.setattr(orchestrator, "build_report_content", lambda **_kwargs: report_content)
+    monkeypatch.setattr(
+        orchestrator.ReportRepository,
+        "create",
+        lambda *_args, **_kwargs: SimpleNamespace(id=report_id),
+    )
+
+    state: dict[str, Any] = {}
+    orchestrator._stage_report(session, task, conversation, state)
+
+    artifact = state["artifacts"]["report"]
+    assert artifact["report_id"] == str(report_id)
+    assert artifact["version"] == "2.0"
+    assert artifact["preview_url"] == f"/reports/{report_id}"
+    assert artifact["pdf_url"] == f"/api/v1/reports/{report_id}/pdf"
+    assert artifact["etag"].startswith('"')
+
+    messages = list(
+        session.scalars(select(Message).where(Message.conversation_id == CONVERSATION_A))
+    )
+    assert any(message.metadata_json.get("artifact") == artifact for message in messages)
+
+    thoughts = list(
+        session.scalars(
+            select(AgentThought).where(AgentThought.task_id == task.id)
+        )
+    )
+    artifact_thoughts = [
+        thought
+        for thought in thoughts
+        if thought.metadata_json.get("phase") == "artifact"
+    ]
+    assert len(artifact_thoughts) == 1
+    assert artifact_thoughts[0].metadata_json["artifact"] == artifact
+
+    artifact_events = [event for event in bus.events if event.get("type") == "artifact"]
+    assert len(artifact_events) == 1
+    assert artifact_events[0]["artifact"] == artifact
 
 
 def test_resume_skips_completed_stages(

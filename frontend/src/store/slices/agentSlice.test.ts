@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import reducer, {
+  addChatArtifact,
+  setChatArtifacts,
   setCurrentTask,
   setNeedsHumanInput,
   setStreaming,
@@ -76,5 +78,19 @@ describe("agent slice task controls", () => {
       setTaskEstimate({ estimateRangeLabel: "Done" }),
     );
     expect(withoutTask.currentTask).toBeNull();
+  });
+
+  it("keeps chat artifacts deduplicated across live events and replay", () => {
+    const artifact = {
+      type: "report" as const,
+      id: "report-1",
+      title: "Sales report",
+      preview_url: "/reports/report-1",
+      pdf_url: "/api/v1/reports/report-1/pdf",
+    };
+    let state = reducer(undefined, setChatArtifacts([artifact]));
+    state = reducer(state, addChatArtifact({ ...artifact, version: "2.0" }));
+
+    expect(state.artifacts).toEqual([{ ...artifact, version: "2.0" }]);
   });
 });

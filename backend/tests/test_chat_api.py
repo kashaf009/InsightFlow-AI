@@ -17,6 +17,7 @@ from app.db.base import Base
 from app.db.models import AgentTask, AgentThought, Conversation, Dataset, DatasetVersion, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.db.repositories.agent_thoughts import AgentThoughtRepository
+from app.db.repositories.messages import MessageRepository
 from app.db.repositories.uploads import UploadRepository
 from app.db.session import get_db_session
 from app.main import create_app
@@ -483,6 +484,62 @@ def test_stream_replays_typed_query_page_and_eta_events(
     assert "event: eta" in response.text
     assert '"estimate_range_label": "Paused"' in response.text
     assert "event: paused" in response.text
+
+
+def test_stream_replays_artifact_and_state_keeps_artifact_metadata(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, _started, _storage = chat_client
+    report_id = uuid4()
+    artifact = {
+        "type": "report",
+        "id": str(report_id),
+        "report_id": str(report_id),
+        "version": "2.0",
+        "title": "Sales analysis report",
+        "preview_url": f"/reports/{report_id}",
+        "url": f"/reports/{report_id}",
+        "pdf_url": f"/api/v1/reports/{report_id}/pdf",
+        "generated_at": "2026-01-02T03:04:00+00:00",
+        "etag": '"stable-etag"',
+    }
+    task = make_task(session, status="completed")
+    task.result_json = {"action": "report", "artifacts": {"report": artifact}}
+    session.add(task)
+    session.commit()
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        CONVERSATION_A,
+        "thought",
+        "Report ready: Sales analysis report.",
+        {**artifact, "artifact": artifact, "phase": "artifact", "node": "report"},
+    )
+    MessageRepository.create(
+        session,
+        CONVERSATION_A,
+        "assistant",
+        "Your report is ready.",
+        metadata_json={"report_id": artifact["id"], "artifact": artifact},
+    )
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/stream",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    assert "event: artifact" in response.text
+    assert '"pdf_url": "/api/v1/reports/' in response.text
+    assert '"etag": "\\"stable-etag\\""' in response.text
+
+    state_response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/state",
+        headers=auth_header(),
+    )
+    assert state_response.status_code == 200
+    messages = state_response.json()["messages"]
+    assert any(message["metadata_json"].get("artifact") == artifact for message in messages)
 
 
 def test_conversation_is_required_for_streaming(

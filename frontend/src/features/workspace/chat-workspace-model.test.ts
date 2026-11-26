@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { Conversation } from "@/lib/api/chat";
+import type { ChatState, Conversation } from "@/lib/api/chat";
 
 import {
   activityFromThought,
   buildChatActivities,
+  collectChatArtifacts,
   canComposerEdit,
   canComposerSend,
   canControlTask,
@@ -12,9 +13,12 @@ import {
   createOptimisticConversation,
   isOptimisticConversation,
   isStaleConversationResponse,
+  openReportPreview,
   pickFallbackConversation,
   pickRestoredConversation,
   removeConversation,
+  parseChatArtifact,
+  reportPreviewLayout,
   restoreConversation,
   shouldIgnoreStreamEvent,
   shouldStartStreamFor,
@@ -317,5 +321,85 @@ describe("chat workspace conversation model", () => {
       detail: "researching",
     });
     expect(legacy.kind).toBe("step");
+  });
+
+  it("parses report artifacts and ignores incomplete or unrelated metadata", () => {
+    expect(
+      parseChatArtifact({
+        type: "report",
+        id: "report-1",
+        version: "2.0",
+        title: "Sales report",
+        preview_url: "/reports/report-1",
+        pdf_url: "/api/v1/reports/report-1/pdf",
+        generated_at: "2026-01-02T03:04:00+00:00",
+        etag: '"etag"',
+      }),
+    ).toMatchObject({
+      id: "report-1",
+      version: "2.0",
+      title: "Sales report",
+      pdf_url: "/api/v1/reports/report-1/pdf",
+      etag: '"etag"',
+    });
+    expect(parseChatArtifact({ type: "report", id: "" })).toBeNull();
+    expect(parseChatArtifact({ type: "dashboard", id: "d1" })).toBeNull();
+    expect(parseChatArtifact(null)).toBeNull();
+  });
+
+  it("collects artifacts from persisted messages and task state without duplicates", () => {
+    const artifact = {
+      type: "report",
+      id: "report-1",
+      version: "2.0",
+      title: "Sales report",
+      preview_url: "/reports/report-1",
+      pdf_url: "/api/v1/reports/report-1/pdf",
+    };
+    const state = {
+      conversation: conversation("c1"),
+      messages: [
+        {
+          id: "m1",
+          conversation_id: "c1",
+          role: "assistant",
+          content: "Your report is ready.",
+          content_type: "text",
+          metadata_json: { report_id: "report-1", artifact },
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      uploads: [],
+      active_task: {
+        id: "task-1",
+        conversation_id: "c1",
+        result_json: { artifacts: { report: artifact } },
+      },
+      thoughts: [],
+      needs_human_input: false,
+      human_prompt: null,
+      actions: [],
+    } as unknown as ChatState;
+
+    expect(collectChatArtifacts(state)).toEqual([parseChatArtifact(artifact)]);
+  });
+
+  it("opens a report preview without removing the chat column or composer", () => {
+    const reportId = openReportPreview({
+      id: "report-1",
+      report_id: "report-1",
+    });
+    const layout = reportPreviewLayout({ reportId, composerEnabled: true });
+
+    expect(layout).toEqual({
+      reportId: "report-1",
+      surface: "report-preview",
+      rightSideColumn: false,
+      chatVisible: true,
+      composerEnabled: true,
+    });
+    expect(reportPreviewLayout({ reportId: null, composerEnabled: false })).toMatchObject(
+      { surface: "none", chatVisible: true, composerEnabled: false },
+    );
   });
 });

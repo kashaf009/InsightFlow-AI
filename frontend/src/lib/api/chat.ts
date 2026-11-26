@@ -73,6 +73,19 @@ export type ChatState = {
   actions: ChatAction[];
 };
 
+export type ChatArtifact = {
+  type: "report";
+  id: string;
+  report_id?: string;
+  version?: string | null;
+  title?: string | null;
+  preview_url?: string | null;
+  url?: string | null;
+  pdf_url?: string | null;
+  generated_at?: string | null;
+  etag?: string | null;
+};
+
 export type ChatControlStatus = "paused" | "stopped" | "idle";
 
 export type ChatControlResponse = {
@@ -130,6 +143,7 @@ export type StreamEvent = {
   estimated_total_seconds?: number | null;
   error?: Record<string, unknown>;
   result?: Record<string, unknown>;
+  artifact?: Record<string, unknown>;
 };
 
 export function createConversation(

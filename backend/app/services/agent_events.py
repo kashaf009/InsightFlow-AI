@@ -40,7 +40,7 @@ def thought_event_payload(thought: AgentThought) -> dict[str, Any]:
     """Build the durable SSE payload for a persisted thought."""
 
     metadata = dict(thought.metadata_json or {})
-    return {
+    payload: dict[str, Any] = {
         "type": thought_event_name(metadata),
         "id": str(thought.id),
         "task_id": str(thought.task_id),
@@ -49,6 +49,10 @@ def thought_event_payload(thought: AgentThought) -> dict[str, Any]:
         "metadata": metadata,
         "created_at": thought.created_at.isoformat(),
     }
+    artifact = metadata.get("artifact")
+    if isinstance(artifact, dict):
+        payload["artifact"] = artifact
+    return payload
 
 
 def eta_payload(task: AgentTask) -> dict[str, Any]:
