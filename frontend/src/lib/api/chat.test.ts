@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "./client";
-import { createConversation, deleteConversation, listConversations } from "./chat";
+import {
+  controlChatTask,
+  createConversation,
+  deleteConversation,
+  listConversations,
+} from "./chat";
 
 describe("chat API client", () => {
   afterEach(() => {
@@ -89,5 +94,49 @@ describe("chat API client", () => {
     await expect(
       deleteConversation("access-token", "project-1", "missing"),
     ).rejects.toMatchObject({ status: 404 } satisfies Partial<ApiError>);
+  });
+
+  it("calls pause and stop once with the active task id", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              task_id: "task-1",
+              status: "paused",
+              message: "Paused by you.",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        ),
+      ),
+    );
+
+    await expect(
+      controlChatTask("access-token", "project-1", "conv 1", "pause", "task-1"),
+    ).resolves.toEqual({
+      task_id: "task-1",
+      status: "paused",
+      message: "Paused by you.",
+    });
+
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(
+      "http://localhost:8000/api/v1/projects/project-1/chat/sessions/conv%201/pause",
+    );
+    expect(vi.mocked(fetch).mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ task_id: "task-1" }),
+      }),
+    );
+
+    await controlChatTask("access-token", "project-1", "conv-1", "stop");
+    expect(vi.mocked(fetch).mock.calls[1][0]).toBe(
+      "http://localhost:8000/api/v1/projects/project-1/chat/sessions/conv-1/stop",
+    );
+    expect(vi.mocked(fetch).mock.calls[1][1]).toEqual(
+      expect.objectContaining({ body: JSON.stringify({}) }),
+    );
   });
 });

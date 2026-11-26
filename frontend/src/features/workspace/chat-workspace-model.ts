@@ -1,6 +1,12 @@
 import type { AgentTask, Conversation } from "@/lib/api/chat";
 
-const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
+const TERMINAL_TASK_STATUSES = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "paused",
+  "stopped",
+]);
 export const OPTIMISTIC_CONVERSATION_PREFIX = "optimistic-";
 
 /** Build the temporary sidebar entry shown while the create request is in flight. */
@@ -161,6 +167,35 @@ export function canComposerSend({
 /** Only active tasks should reconnect a stream. */
 export function shouldStartStreamFor(task: Pick<AgentTask, "status"> | null): boolean {
   return Boolean(task && !TERMINAL_TASK_STATUSES.has(task.status));
+}
+
+/** Pause/Stop controls are visible only for a run that is actively streaming. */
+export function canControlTask({
+  isStreaming,
+  status,
+  isControlling,
+}: {
+  isStreaming: boolean;
+  status: string | null;
+  isControlling: boolean;
+}): boolean {
+  return isStreaming && !isControlling && (status === "pending" || status === "running");
+}
+
+/** Reject frames from an aborted run or a task that is no longer active. */
+export function shouldIgnoreStreamEvent({
+  runId,
+  currentRunId,
+  eventTaskId,
+  activeTaskId,
+}: {
+  runId: number;
+  currentRunId: number;
+  eventTaskId?: string | null;
+  activeTaskId?: string | null;
+}): boolean {
+  if (runId !== currentRunId) return true;
+  return Boolean(eventTaskId && activeTaskId && eventTaskId !== activeTaskId);
 }
 
 /** Guard against stale loads and stream events after a switch or delete. */

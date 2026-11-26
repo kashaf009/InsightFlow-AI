@@ -10,9 +10,11 @@ import {
   setCurrentTask,
   setNeedsHumanInput,
   setStreaming,
+  setTaskControlStatus,
   setThoughts,
 } from "@/store/slices/agentSlice";
 import {
+  controlChatTask,
   createConversation,
   deleteConversation,
   getChatState,
@@ -40,6 +42,7 @@ import {
 import {
   canComposerEdit,
   canComposerSend,
+  canControlTask,
   commitOptimisticConversation,
   createOptimisticConversation,
   isOptimisticConversation,
@@ -48,6 +51,7 @@ import {
   pickRestoredConversation,
   removeConversation,
   restoreConversation,
+  shouldIgnoreStreamEvent,
   shouldStartStreamFor,
   upsertConversation,
   withOptimisticConversation,
@@ -106,6 +110,7 @@ export function ChatWorkspace({
   const [files, setFiles] = useState<File[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [isControlling, setIsControlling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isSwitchingConversation, setIsSwitchingConversation] = useState(false);
@@ -199,11 +204,19 @@ export function ChatWorkspace({
   }, [onSignOut]);
 
   const streamRef = useRef<AbortController | null>(null);
+  const streamRunRef = useRef(0);
+  const isControllingRef = useRef(false);
+  const activeTaskIdRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
+  useEffect(() => {
+    activeTaskIdRef.current = currentTask?.id ?? null;
+  }, [currentTask]);
+
   const stopStream = useCallback(() => {
+    streamRunRef.current += 1;
     streamRef.current?.abort();
     streamRef.current = null;
     dispatch(setStreaming(false));
@@ -266,6 +279,8 @@ export function ChatWorkspace({
               | "pending"
               | "running"
               | "waiting_human"
+              | "paused"
+              | "stopped"
               | "completed"
               | "failed"
               | "cancelled",
@@ -352,6 +367,7 @@ export function ChatWorkspace({
         });
       if (isStale()) return;
       const controller = new AbortController();
+      const runId = streamRunRef.current;
       streamRef.current = controller;
       dispatch(setStreaming(true));
 
@@ -362,6 +378,24 @@ export function ChatWorkspace({
         signal: controller.signal,
         onEvent: (event: StreamEvent) => {
           if (isStale()) return;
+          const taskScoped = [
+            "task",
+            "paused",
+            "stopped",
+            "done",
+            "human_input",
+            "error",
+          ].includes(event.type);
+          if (
+            shouldIgnoreStreamEvent({
+              runId,
+              currentRunId: streamRunRef.current,
+              eventTaskId: taskScoped ? (event.task?.id ?? event.task_id) : undefined,
+              activeTaskId: activeTaskIdRef.current,
+            })
+          ) {
+            return;
+          }
           if (event.type === "thought" && event.content) {
             dispatch(
               addThought({
@@ -389,6 +423,8 @@ export function ChatWorkspace({
                   | "pending"
                   | "running"
                   | "waiting_human"
+                  | "paused"
+                  | "stopped"
                   | "completed"
                   | "failed"
                   | "cancelled",
@@ -414,6 +450,12 @@ export function ChatWorkspace({
             setError(message);
             return;
           }
+          if (event.type === "paused" || event.type === "stopped") {
+            dispatch(setTaskControlStatus(event.type));
+            stopStream();
+            void loadState(activeProjectId, conversationId);
+            return;
+          }
           if (event.type === "done") {
             stopStream();
             void loadState(activeProjectId, conversationId);
@@ -421,7 +463,9 @@ export function ChatWorkspace({
         },
       })
         .catch((caught) => {
-          if (controller.signal.aborted || isStale()) return;
+          if (controller.signal.aborted || runId !== streamRunRef.current || isStale()) {
+            return;
+          }
           if (caught instanceof ApiError && caught.status === 401) {
             onSessionExpired();
             return;
@@ -429,7 +473,11 @@ export function ChatWorkspace({
           setError("The live analysis stream disconnected. Reconnecting is safe.");
         })
         .finally(() => {
-          if (!controller.signal.aborted && !isStale()) {
+          if (
+            runId === streamRunRef.current &&
+            !controller.signal.aborted &&
+            !isStale()
+          ) {
             dispatch(setStreaming(false));
           }
         });
@@ -674,6 +722,59 @@ export function ChatWorkspace({
     }
   }
 
+  async function handleTaskControl(action: "pause" | "stop") {
+    if (!projectId || !currentConversationId || isControllingRef.current) return;
+    const controlConversationId = currentConversationId;
+    if (
+      isStaleConversationResponse({
+        conversationId: controlConversationId,
+        activeConversationId: activeConversationRef.current,
+      })
+    ) {
+      return;
+    }
+    const taskId = currentTask?.id;
+    if (!taskId) {
+      await loadState(projectId, controlConversationId, { silent: true });
+      return;
+    }
+
+    isControllingRef.current = true;
+    setIsControlling(true);
+    stopStream();
+    dispatch(setTaskControlStatus(action === "pause" ? "paused" : "stopped"));
+    setError(null);
+    try {
+      const response = await controlChatTask(
+        accessToken,
+        projectId,
+        controlConversationId,
+        action,
+        taskId,
+      );
+      if (response.status === "idle") {
+        await loadState(projectId, controlConversationId, { silent: true });
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setError(
+        formatError(
+          caught,
+          action === "pause"
+            ? "The task could not be paused. Try again."
+            : "The task could not be stopped. Try again.",
+        ),
+      );
+      await loadState(projectId, controlConversationId, { silent: true });
+    } finally {
+      isControllingRef.current = false;
+      setIsControlling(false);
+    }
+  }
+
   async function handleNewConversation() {
     if (!projectId || isCreatingRef.current) return;
     const createToken = ++createConversationRef.current;
@@ -901,6 +1002,11 @@ export function ChatWorkspace({
     isSwitchingConversation,
     hasContent: Boolean(input.trim() || files.length > 0),
   });
+  const canControlTaskRun = canControlTask({
+    isStreaming,
+    status: currentTask?.status ?? null,
+    isControlling,
+  });
   const showEmptyPrompt =
     workspaceReady &&
     !isLoading &&
@@ -1021,19 +1127,49 @@ export function ChatWorkspace({
                 </div>
               </div>
               {currentTask && currentTask.status !== "completed" ? (
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-3 text-[12px] text-[#93aac8]">
-                    <span className="truncate">
-                      {currentTask.currentStep || "Working…"}
-                    </span>
-                    <span>{currentTask.progressPercent}%</span>
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex items-center justify-between gap-3 text-[12px] text-[#93aac8]">
+                      <span className="truncate">
+                        {currentTask.currentStep || "Working…"}
+                      </span>
+                      <span>{currentTask.progressPercent}%</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b3d6b]">
+                      <div
+                        className="h-full rounded-full bg-[#38bdf8] transition-all duration-500"
+                        style={{ width: `${currentTask.progressPercent}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b3d6b]">
-                    <div
-                      className="h-full rounded-full bg-[#38bdf8] transition-all duration-500"
-                      style={{ width: `${currentTask.progressPercent}%` }}
-                    />
-                  </div>
+                  {canControlTaskRun ? (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        aria-label="Pause analysis"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-2.5 py-1.5 text-[12px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={isControlling}
+                        onClick={() => void handleTaskControl("pause")}
+                        type="button"
+                      >
+                        <span aria-hidden="true" className="ws-icon text-[15px]">
+                          pause
+                        </span>
+                        Pause
+                      </button>
+                      <button
+                        aria-label="Stop analysis"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#5a4a24] bg-[#2a2312]/80 px-2.5 py-1.5 text-[12px] font-medium text-[#fcd34d] transition-colors hover:bg-[#3a2f18] focus:outline-none focus:ring-2 focus:ring-[#fcd34d] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={isControlling}
+                        onClick={() => void handleTaskControl("stop")}
+                        type="button"
+                      >
+                        <span aria-hidden="true" className="ws-icon text-[15px]">
+                          stop
+                        </span>
+                        Stop
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>

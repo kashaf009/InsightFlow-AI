@@ -17,7 +17,15 @@ export interface AgentTask {
     | "analyze"
     | "create_dashboard"
     | "create_report";
-  status: "pending" | "running" | "waiting_human" | "completed" | "failed" | "cancelled";
+  status:
+    | "pending"
+    | "running"
+    | "waiting_human"
+    | "paused"
+    | "stopped"
+    | "completed"
+    | "failed"
+    | "cancelled";
   progressPercent: number;
   currentStep: string | null;
   result?: unknown;
@@ -63,6 +71,15 @@ const agentSlice = createSlice({
         }
       }
     },
+    setTaskControlStatus: (state, action: PayloadAction<"paused" | "stopped">) => {
+      if (!state.currentTask) return;
+      state.currentTask.status = action.payload;
+      state.currentTask.currentStep =
+        action.payload === "paused" ? "Paused by you" : "Stopped by you";
+      state.isStreaming = false;
+      state.needsHumanInput = false;
+      state.humanPrompt = null;
+    },
     setThoughts: (state, action: PayloadAction<AgentThought[]>) => {
       state.thoughts = action.payload;
     },
@@ -93,6 +110,7 @@ const agentSlice = createSlice({
 
 export const {
   setCurrentTask,
+  setTaskControlStatus,
   updateTaskProgress,
   setThoughts,
   addThought,

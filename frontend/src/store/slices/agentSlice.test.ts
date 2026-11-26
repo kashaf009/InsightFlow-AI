@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+
+import reducer, {
+  setCurrentTask,
+  setNeedsHumanInput,
+  setStreaming,
+  setTaskControlStatus,
+  type AgentTask,
+} from "./agentSlice";
+
+function runningTask(): AgentTask {
+  return {
+    id: "task-1",
+    conversationId: "conv-1",
+    taskType: "analyze",
+    status: "running",
+    progressPercent: 42,
+    currentStep: "Analyzing",
+  };
+}
+
+describe("agent slice task controls", () => {
+  it("marks a task paused or stopped immediately while preserving its checkpoint", () => {
+    let state = reducer(undefined, setCurrentTask(runningTask()));
+    state = reducer(state, setStreaming(true));
+    state = reducer(state, setNeedsHumanInput({ needs: true, prompt: "Choose next" }));
+
+    state = reducer(state, setTaskControlStatus("paused"));
+
+    expect(state.currentTask).toMatchObject({
+      id: "task-1",
+      status: "paused",
+      progressPercent: 42,
+      currentStep: "Paused by you",
+    });
+    expect(state.isStreaming).toBe(false);
+    expect(state.needsHumanInput).toBe(false);
+    expect(state.humanPrompt).toBeNull();
+
+    state = reducer(state, setTaskControlStatus("stopped"));
+    expect(state.currentTask).toMatchObject({
+      id: "task-1",
+      status: "stopped",
+      progressPercent: 42,
+      currentStep: "Stopped by you",
+    });
+  });
+
+  it("keeps a paused task available for the composer", () => {
+    const state = reducer(undefined, setTaskControlStatus("stopped"));
+    expect(state.currentTask).toBeNull();
+    expect(state.isStreaming).toBe(false);
+  });
+});

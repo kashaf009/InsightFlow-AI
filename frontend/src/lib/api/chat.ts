@@ -69,6 +69,14 @@ export type ChatState = {
   actions: ChatAction[];
 };
 
+export type ChatControlStatus = "paused" | "stopped" | "idle";
+
+export type ChatControlResponse = {
+  task_id: string | null;
+  status: ChatControlStatus;
+  message: string;
+};
+
 export type SendMessageResponse = {
   message_id: string;
   task_id: string | null;
@@ -169,6 +177,25 @@ export function sendChatAction(
     )}/actions`,
     accessToken,
     { body: JSON.stringify({ action }), method: "POST" },
+  );
+}
+
+export async function controlChatTask(
+  accessToken: string,
+  projectId: string,
+  sessionId: string,
+  action: "pause" | "stop",
+  taskId?: string | null,
+): Promise<ChatControlResponse> {
+  return apiRequest<ChatControlResponse>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
+      sessionId,
+    )}/${action}`,
+    accessToken,
+    {
+      body: JSON.stringify(taskId ? { task_id: taskId } : {}),
+      method: "POST",
+    },
   );
 }
 

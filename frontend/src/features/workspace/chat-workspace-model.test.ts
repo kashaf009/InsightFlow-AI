@@ -5,6 +5,7 @@ import type { Conversation } from "@/lib/api/chat";
 import {
   canComposerEdit,
   canComposerSend,
+  canControlTask,
   commitOptimisticConversation,
   createOptimisticConversation,
   isOptimisticConversation,
@@ -13,6 +14,7 @@ import {
   pickRestoredConversation,
   removeConversation,
   restoreConversation,
+  shouldIgnoreStreamEvent,
   shouldStartStreamFor,
   upsertConversation,
   withOptimisticConversation,
@@ -154,7 +156,57 @@ describe("chat workspace conversation model", () => {
     expect(shouldStartStreamFor({ status: "completed" })).toBe(false);
     expect(shouldStartStreamFor({ status: "failed" })).toBe(false);
     expect(shouldStartStreamFor({ status: "cancelled" })).toBe(false);
+    expect(shouldStartStreamFor({ status: "paused" })).toBe(false);
+    expect(shouldStartStreamFor({ status: "stopped" })).toBe(false);
     expect(shouldStartStreamFor(null)).toBe(false);
+  });
+
+  it("shows control actions only while a run is actively streaming", () => {
+    expect(
+      canControlTask({ isStreaming: true, status: "running", isControlling: false }),
+    ).toBe(true);
+    expect(
+      canControlTask({ isStreaming: true, status: "pending", isControlling: false }),
+    ).toBe(true);
+    expect(
+      canControlTask({ isStreaming: false, status: "running", isControlling: false }),
+    ).toBe(false);
+    expect(
+      canControlTask({ isStreaming: true, status: "paused", isControlling: false }),
+    ).toBe(false);
+    expect(
+      canControlTask({ isStreaming: true, status: "stopped", isControlling: false }),
+    ).toBe(false);
+    expect(
+      canControlTask({ isStreaming: true, status: "running", isControlling: true }),
+    ).toBe(false);
+  });
+
+  it("ignores frames from superseded runs and other tasks", () => {
+    expect(
+      shouldIgnoreStreamEvent({
+        runId: 1,
+        currentRunId: 2,
+        eventTaskId: "task-1",
+        activeTaskId: "task-1",
+      }),
+    ).toBe(true);
+    expect(
+      shouldIgnoreStreamEvent({
+        runId: 2,
+        currentRunId: 2,
+        eventTaskId: "old-task",
+        activeTaskId: "task-1",
+      }),
+    ).toBe(true);
+    expect(
+      shouldIgnoreStreamEvent({
+        runId: 2,
+        currentRunId: 2,
+        eventTaskId: "task-1",
+        activeTaskId: "task-1",
+      }),
+    ).toBe(false);
   });
 
   it("ignores responses from stale conversations and superseded loads", () => {
