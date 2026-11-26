@@ -241,9 +241,12 @@ class AgentTaskRepository:
         task: AgentTask,
         *,
         current_step: str = "Paused by you",
+        state_json: dict[str, Any] | None = None,
     ) -> AgentTask:
         """Pause a task while preserving its checkpoint, files, and artifacts."""
 
+        if state_json is not None:
+            task.state_json = state_json
         task.status = "paused"
         task.current_step = current_step
         task.lease_expires_at = None

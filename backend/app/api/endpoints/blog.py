@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from ...blog.cancellation import request_cancel
+from ...blog.cancellation import request_cancel, request_pause
 from ...blog.events import thought_event_name
 from ...blog.media import (
     content_type_for,
@@ -66,7 +66,7 @@ from ...db.models import (
     Message,
 )
 from ...db.readiness import assert_blog_schema
-from ...db.repositories.agent_tasks import AgentTaskRepository
+from ...db.repositories.agent_tasks import BLOG_TASK_TYPES, AgentTaskRepository
 from ...db.repositories.agent_thoughts import AgentThoughtRepository
 from ...db.repositories.blog import (
     BlogDocumentRepository,
@@ -79,11 +79,13 @@ from ...db.repositories.projects import ProjectRepository
 from ...db.session import get_db_session
 from ...schemas.blog import (
     BlogCancelAccepted,
+    BlogControlRequest,
     BlogDocumentResponse,
     BlogDocumentSummary,
     BlogImageResponse,
     BlogMessageAccepted,
     BlogMessageCreate,
+    BlogPauseAccepted,
     BlogPreviewResponse,
     BlogRegenerateRequest,
     BlogReviseRequest,
@@ -108,6 +110,7 @@ logger = logging.getLogger(__name__)
 _THOUGHT_REPLAY_LIMIT = 200
 _STREAM_IDLE_TIMEOUT_SECONDS = 300
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "cancelled"}
+_PAUSABLE_TASK_STATUSES = {"pending", "running"}
 
 
 def _blog_rate_limit() -> str:
@@ -786,6 +789,54 @@ def get_blog_state(
         active_document_id=active_document_id,
         is_generating=is_generating,
     )
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/blog/sessions/{session_id}/pause",
+    response_model=BlogPauseAccepted,
+)
+def pause_blog_generation(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    payload: BlogControlRequest | None = None,
+) -> BlogPauseAccepted:
+    """Pause the active run without touching its document, artifacts, or thread."""
+
+    _require_blog(settings)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id_for(user))
+    task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
+    if task is None or task.task_type not in BLOG_TASK_TYPES:
+        return BlogPauseAccepted(
+            task_id=None,
+            status="idle",
+            message="Nothing is running in this blog session.",
+        )
+    if payload is not None and payload.task_id is not None and payload.task_id != task.id:
+        raise AppError(
+            409,
+            "STALE_TASK",
+            "That task is no longer active.",
+            "Refresh the session and retry.",
+        )
+    if task.status not in _PAUSABLE_TASK_STATUSES:
+        return BlogPauseAccepted(
+            task_id=None,
+            status="idle",
+            message="Nothing is running in this blog session.",
+        )
+
+    request_pause(task.id)
+    checkpoint = task.state_json if isinstance(task.state_json, dict) else {}
+    AgentTaskRepository.pause(session, task, state_json=checkpoint)
+    event_bus.publish(conversation.id, {"type": "task", "task": _task_payload(task)})
+    event_bus.publish(
+        conversation.id,
+        {"type": "paused", "task_id": str(task.id), "status": "paused"},
+    )
+    return BlogPauseAccepted(task_id=task.id, status="paused", message="Paused by you.")
 
 
 @router.post(

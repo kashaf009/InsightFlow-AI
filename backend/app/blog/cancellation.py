@@ -46,6 +46,12 @@ def request_cancel(task_id: UUID | str) -> bool:
     return True
 
 
+def request_pause(task_id: UUID | str) -> None:
+    """Register and set the pause signal, even before a worker registers it."""
+
+    event_for(task_id).set()
+
+
 def is_cancel_requested(task_id: UUID | str) -> bool:
     key = _key(task_id)
     with _guard:
@@ -67,4 +73,5 @@ __all__ = [
     "event_for",
     "is_cancel_requested",
     "request_cancel",
+    "request_pause",
 ]
