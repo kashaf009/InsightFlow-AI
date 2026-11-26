@@ -12,6 +12,7 @@ import pytest
 from app.blog import orchestration
 from app.blog.cancellation import (
     BlogCancelled,
+    clear_cancel,
     is_cancel_requested,
     request_cancel,
     request_pause,
@@ -542,6 +543,68 @@ def test_initial_state_carries_identity_and_input(blog_task: Any) -> None:
     assert state["document_id"] == state_json["document_id"]
     assert state["brief"] == state_json["brief"]
     assert state["force_refresh"] is False
+
+
+def test_initial_state_replays_checkpoint_without_allowing_spoofed_identity(
+    blog_task: Any,
+) -> None:
+    _session, _project_id, _conversation, _document, task = blog_task
+    state_json = dict(task.state_json or {})
+    state_json["graph_state"] = {
+        "mode": "research",
+        "plan": {"sections": [{"id": "kept"}]},
+        "task_id": str(uuid4()),
+        "owner_id": str(uuid4()),
+    }
+
+    state = orchestration._initial_state(task, state_json)
+
+    assert state["mode"] == "research"
+    assert state["plan"] == {"sections": [{"id": "kept"}]}
+    assert state["task_id"] == str(task.id)
+    assert state["owner_id"] == str(OWNER)
+
+
+def test_resume_replays_checkpoint_after_clearing_a_stale_event(blog_task: Any) -> None:
+    session, _project_id, _conversation, _document, task = blog_task
+    checkpoint = {"mode": "direct", "plan": {"sections": [{"id": "kept"}]}}
+    persisted = dict(task.state_json or {})
+    persisted["graph_state"] = checkpoint
+    AgentTaskRepository.checkpoint(
+        session,
+        task,
+        step_index=1,
+        completed_steps=["router", "orchestrator"],
+        progress_percent=25,
+        current_step="Planning the article outline",
+        state_json=persisted,
+    )
+    task.lease_expires_at = None
+    session.commit()
+    request_pause(task.id)
+    assert is_cancel_requested(task.id)
+    clear_cancel(task.id)
+    AgentTaskRepository.resume(session, task)
+
+    captured: dict[str, Any] = {}
+
+    class ReplayGraph(FakeGraph):
+        def stream(self, state: dict[str, Any], *, stream_mode: str | None = None) -> Any:
+            captured.update(state)
+            yield from super().stream(state, stream_mode=stream_mode)
+
+    queue = event_bus.subscribe(task.conversation_id)
+    try:
+        _run(task, session, ReplayGraph(_updates()))
+    finally:
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    assert captured["mode"] == "direct"
+    assert captured["plan"] == checkpoint["plan"]
+    refreshed = _refresh(session, task)
+    assert refreshed.status == "completed"
+    assert refreshed.result_json["title"] == "Data quality that holds up"
+    assert any(event.get("type") == "done" for event in _events(queue))
 
 
 def test_start_blog_task_queues_on_bound_loop_from_worker_thread(

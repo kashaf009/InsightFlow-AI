@@ -142,6 +142,22 @@ NODE_LABELS: dict[str, str] = {
 GENERATION_FAILED_MESSAGE = "I couldn't generate this article. Please try again."
 STOPPED_MESSAGE = "Stopped by you."
 
+# Only these graph keys are durable across a pause; identity, brief, and user
+# input always come from the task row so a checkpoint cannot spoof ownership.
+CHECKPOINT_STATE_KEYS = (
+    "mode",
+    "route_reason",
+    "plan",
+    "merged",
+    "quality",
+    "seo",
+    "image_plan",
+    "final",
+    "repair_count",
+    "warnings",
+    "progress",
+)
+
 
 def start_blog_task(task_id: UUID | str, settings: Any, *, engine: Any = None) -> None:
     """Schedule a blog task without assuming the caller owns an event loop."""
@@ -253,7 +269,7 @@ def _build_runtime(
 def _initial_state(task: AgentTask, state_json: dict[str, Any]) -> dict[str, Any]:
     """Turn a task's durable JSON payload into the graph's initial state."""
 
-    return {
+    state: dict[str, Any] = {
         "task_id": str(task.id),
         "conversation_id": str(task.conversation_id),
         "project_id": str(task.project_id),
@@ -266,6 +282,12 @@ def _initial_state(task: AgentTask, state_json: dict[str, Any]) -> dict[str, Any
         "relevant_memories": state_json.get("relevant_memories") or [],
         "force_refresh": bool(state_json.get("force_refresh", False)),
     }
+    checkpoint = state_json.get("graph_state")
+    if isinstance(checkpoint, dict):
+        for key in CHECKPOINT_STATE_KEYS:
+            if key in checkpoint:
+                state[key] = checkpoint[key]
+    return state
 
 
 def _progress_for(node: str, completed: list[str], state: dict[str, Any]) -> int:
@@ -567,20 +589,7 @@ def run_blog_task(
 def _snapshot(state: dict[str, Any]) -> dict[str, Any]:
     """Keep the durable checkpoint small and JSON-safe."""
 
-    keys = (
-        "mode",
-        "route_reason",
-        "plan",
-        "merged",
-        "quality",
-        "seo",
-        "image_plan",
-        "final",
-        "repair_count",
-        "warnings",
-        "progress",
-    )
-    return {key: state[key] for key in keys if key in state}
+    return {key: state[key] for key in CHECKPOINT_STATE_KEYS if key in state}
 
 
 def find_client_request_task(
@@ -603,6 +612,7 @@ def find_client_request_task(
 
 __all__ = [
     "BLOG_TASK_TYPES",
+    "CHECKPOINT_STATE_KEYS",
     "NODE_PROGRESS",
     "find_client_request_task",
     "recover_stale_blog_tasks",

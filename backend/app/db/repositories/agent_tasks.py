@@ -266,6 +266,24 @@ class AgentTaskRepository:
         return task
 
     @staticmethod
+    def resume(
+        session: Session,
+        task: AgentTask,
+        *,
+        current_step: str = "Resuming from checkpoint",
+    ) -> AgentTask:
+        """Requeue a paused task with its checkpoint intact and no lease held."""
+
+        task.status = "pending"
+        task.current_step = current_step
+        task.lease_expires_at = None
+        task.updated_at = datetime.now(UTC)
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task
+
+    @staticmethod
     def stop(
         session: Session,
         task: AgentTask,

@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from ...blog.cancellation import request_cancel, request_pause
+from ...blog.cancellation import clear_cancel, request_cancel, request_pause
 from ...blog.events import thought_event_name
 from ...blog.media import (
     content_type_for,
@@ -111,6 +111,7 @@ _THOUGHT_REPLAY_LIMIT = 200
 _STREAM_IDLE_TIMEOUT_SECONDS = 300
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "cancelled"}
 _PAUSABLE_TASK_STATUSES = {"pending", "running"}
+_RESUMABLE_TASK_STATUSES = {"paused"}
 
 
 def _blog_rate_limit() -> str:
@@ -837,6 +838,57 @@ def pause_blog_generation(
         {"type": "paused", "task_id": str(task.id), "status": "paused"},
     )
     return BlogPauseAccepted(task_id=task.id, status="paused", message="Paused by you.")
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/blog/sessions/{session_id}/resume",
+    response_model=AgentTaskResponse,
+)
+def resume_blog_generation(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    payload: BlogControlRequest | None = None,
+) -> AgentTaskResponse:
+    """Requeue this session's paused task and replay its durable checkpoint."""
+
+    _require_blog(settings)
+    owner_id = owner_id_for(user)
+    conversation = _owned_conversation(session, project_id, session_id, owner_id)
+    task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
+    if task is None or task.task_type not in BLOG_TASK_TYPES:
+        raise AppError(
+            409,
+            "NO_PAUSED_TASK",
+            "There is no paused generation to resume.",
+            "Start a new article or wait for the current one to finish.",
+        )
+    if payload is not None and payload.task_id is not None and payload.task_id != task.id:
+        raise AppError(
+            409,
+            "STALE_TASK",
+            "That task is no longer active.",
+            "Refresh the session and retry.",
+        )
+    if (
+        task.conversation_id != conversation.id
+        or task.owner_id != owner_id
+        or task.status not in _RESUMABLE_TASK_STATUSES
+    ):
+        raise AppError(
+            409,
+            "NO_PAUSED_TASK",
+            "There is no paused generation to resume.",
+            "Start a new article or wait for the current one to finish.",
+        )
+
+    clear_cancel(task.id)
+    AgentTaskRepository.resume(session, task)
+    event_bus.publish(conversation.id, {"type": "task", "task": _task_payload(task)})
+    start_blog_task(task.id, settings)
+    return _task_response(task)
 
 
 @router.post(
