@@ -6,7 +6,12 @@ import json
 from typing import Any
 
 from app.blog.nodes import BlogRuntime, Thought
-from app.blog.nodes.merge import MERGE_UNAVAILABLE, build_merge_node, deterministic_merge
+from app.blog.nodes.merge import (
+    MERGE_UNAVAILABLE,
+    MERGE_VALIDATION_FAILED,
+    build_merge_node,
+    deterministic_merge,
+)
 from app.blog.nodes.quality import (
     QUALITY_REPAIR_EXHAUSTED,
     QUALITY_REVIEW_UNAVAILABLE,
@@ -228,6 +233,38 @@ def _merged_draft(
     ).model_dump(mode="json")
 
 
+def _worker_outputs() -> list[dict[str, Any]]:
+    return [
+        {
+            "section_id": "introduction",
+            "heading": "Introduction",
+            "markdown": "## Introduction\n\nRevenue teams rely on trustworthy information.",
+            "citations": [],
+            "word_count": 8,
+            "image_anchor": None,
+        },
+        {
+            "section_id": "why-it-matters",
+            "heading": "Why It Matters",
+            "markdown": "## Why It Matters\n\nPoor records slow handoffs [s1] and trust [s2].",
+            "citations": [
+                {"source_id": "s1", "claim": "slow handoffs"},
+                {"source_id": "s2", "claim": "trust"},
+            ],
+            "word_count": 10,
+            "image_anchor": None,
+        },
+        {
+            "section_id": "conclusion",
+            "heading": "Conclusion",
+            "markdown": "## Conclusion\n\nClear ownership keeps improvements sustainable.",
+            "citations": [],
+            "word_count": 7,
+            "image_anchor": None,
+        },
+    ]
+
+
 def _state(**overrides: Any) -> dict[str, Any]:
     values: dict[str, Any] = {
         "brief": _brief(),
@@ -243,19 +280,11 @@ def _state(**overrides: Any) -> dict[str, Any]:
     return values
 
 
-def test_merge_uses_llm_result_when_available() -> None:
+def test_merge_uses_llm_result_when_integrity_checks_pass() -> None:
     model = FakeModel(
         {
             "MergeResult": {
-                "markdown": (
-                    "# Data Quality for Revenue Teams\n\n"
-                    "## Introduction\n\n"
-                    "Revenue teams rely on trustworthy information to prioritize work.\n\n"
-                    "## Why It Matters\n\n"
-                    "Poor records slow handoffs [s1]. Reliable data improves trust [s2].\n\n"
-                    "## Conclusion\n\n"
-                    "Clear ownership keeps improvements sustainable.\n"
-                ),
+                "markdown": _merged_draft()["markdown"],
                 "transition_notes": ["Linked impact to conclusion."],
             }
         }
@@ -271,6 +300,71 @@ def test_merge_uses_llm_result_when_available() -> None:
     assert any(
         thought.node == "merge" and thought.status == "completed" for thought in sink.thoughts
     )
+
+
+def test_merge_falls_back_when_model_drops_the_body() -> None:
+    model = FakeModel(
+        {
+            "MergeResult": {
+                "markdown": (
+                    "# Data Quality for Revenue Teams\n\n"
+                    "## Introduction\n\n"
+                    "## Why It Matters\n\n"
+                    "## Conclusion\n"
+                ),
+                "transition_notes": ["Lost the body."],
+            }
+        }
+    )
+    runtime, sink = _runtime(model)
+
+    result = build_merge_node(runtime)(_state(worker_outputs=_worker_outputs()))
+
+    assert result["warnings"] == [MERGE_VALIDATION_FAILED]
+    assert result["merged"]["transition_notes"] == []
+    assert "Revenue teams rely on trustworthy information" in result["merged"]["markdown"]
+    assert "[s1]" in result["merged"]["markdown"]
+    assert any(thought.status == "warning" for thought in sink.thoughts)
+
+
+def test_merge_falls_back_when_headings_are_reordered() -> None:
+    markdown = (
+        _merged_draft()["markdown"]
+        .replace("## Introduction", "## TEMPORARY")
+        .replace("## Why It Matters", "## Introduction")
+        .replace("## TEMPORARY", "## Why It Matters")
+    )
+    model = FakeModel({"MergeResult": {"markdown": markdown, "transition_notes": []}})
+    runtime, _sink = _runtime(model)
+
+    result = build_merge_node(runtime)(_state(worker_outputs=_worker_outputs()))
+
+    assert result["warnings"] == [MERGE_VALIDATION_FAILED]
+    body = result["merged"]["markdown"]
+    assert body.index("## Introduction") < body.index("## Why It Matters")
+    assert "<" not in body  # no XML wrappers were introduced by the fallback
+
+
+def test_merge_falls_back_when_citations_are_dropped() -> None:
+    markdown = _merged_draft()["markdown"].replace("[s1]", "")
+    model = FakeModel({"MergeResult": {"markdown": markdown, "transition_notes": []}})
+    runtime, _sink = _runtime(model)
+
+    result = build_merge_node(runtime)(_state(worker_outputs=_worker_outputs()))
+
+    assert result["warnings"] == [MERGE_VALIDATION_FAILED]
+    assert result["merged"]["markdown"].count("[s1]") >= 1
+
+
+def test_merge_falls_back_when_h1_is_missing() -> None:
+    markdown = _merged_draft()["markdown"].removeprefix("# Data Quality for Revenue Teams\n\n")
+    model = FakeModel({"MergeResult": {"markdown": markdown, "transition_notes": []}})
+    runtime, _sink = _runtime(model)
+
+    result = build_merge_node(runtime)(_state(worker_outputs=_worker_outputs()))
+
+    assert result["warnings"] == [MERGE_VALIDATION_FAILED]
+    assert result["merged"]["markdown"].startswith("# Data Quality for Revenue Teams")
 
 
 def test_merge_falls_back_to_deterministic_join_on_llm_failure() -> None:
