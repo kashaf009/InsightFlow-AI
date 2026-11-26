@@ -48,6 +48,7 @@ export default function ChatPage() {
   return (
     <ChatWorkspace
       accessToken={session.access_token}
+      cacheScope={session.user.id}
       onSessionExpired={handleSessionExpired}
       onSignOut={handleSignOut}
     />

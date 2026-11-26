@@ -18,8 +18,10 @@ from sqlalchemy.orm import Session
 
 from ..models import AgentTask
 
-ACTIVE_STATUSES = ("pending", "running", "waiting_human")
-TERMINAL_STATUSES = ("completed", "failed", "cancelled")
+# Paused tasks stay visible to state/replay but claim and recovery deliberately
+# ignore them until a later commit resumes the checkpoint.
+ACTIVE_STATUSES = ("pending", "running", "waiting_human", "paused")
+TERMINAL_STATUSES = ("completed", "failed", "cancelled", "stopped")
 DEFAULT_LEASE_SECONDS = 180
 
 # Both agents persist runs in agent_tasks. Recovery must never hand one agent's
@@ -223,10 +225,47 @@ class AgentTaskRepository:
 
     @staticmethod
     def cancel(session: Session, task: AgentTask) -> AgentTask:
-        """Mark a task stopped and release its lease immediately."""
+        """Mark a task cancelled and release its lease immediately."""
 
         task.status = "cancelled"
         task.lease_expires_at = None
+        task.updated_at = datetime.now(UTC)
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task
+
+    @staticmethod
+    def pause(
+        session: Session,
+        task: AgentTask,
+        *,
+        current_step: str = "Paused by you",
+    ) -> AgentTask:
+        """Pause a task while preserving its checkpoint, files, and artifacts."""
+
+        task.status = "paused"
+        task.current_step = current_step
+        task.lease_expires_at = None
+        task.updated_at = datetime.now(UTC)
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task
+
+    @staticmethod
+    def stop(
+        session: Session,
+        task: AgentTask,
+        *,
+        current_step: str = "Stopped by you",
+    ) -> AgentTask:
+        """End the current run without deleting chat history or artifacts."""
+
+        task.status = "stopped"
+        task.current_step = current_step
+        task.lease_expires_at = None
+        task.completed_at = datetime.now(UTC)
         task.updated_at = datetime.now(UTC)
         session.add(task)
         session.commit()

@@ -45,6 +45,10 @@ export type AgentTask = {
   completed_steps: string[];
   result_json: Record<string, unknown> | null;
   error_json: Record<string, unknown> | null;
+  started_at?: string | null;
+  estimated_remaining_seconds?: number | null;
+  estimated_total_seconds?: number | null;
+  estimate_range_label?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -69,14 +73,37 @@ export type ChatState = {
   actions: ChatAction[];
 };
 
+export type ChatControlStatus = "paused" | "stopped" | "idle";
+
+export type ChatControlResponse = {
+  task_id: string | null;
+  status: ChatControlStatus;
+  message: string;
+};
+
 export type SendMessageResponse = {
   message_id: string;
   task_id: string | null;
   status: string;
 };
 
+export type ChatStreamEventType =
+  | "thought"
+  | "step"
+  | "search_query"
+  | "search_result"
+  | "source"
+  | "artifact"
+  | "eta"
+  | "task"
+  | "human_input"
+  | "error"
+  | "paused"
+  | "stopped"
+  | "done";
+
 export type StreamEvent = {
-  type: string;
+  type: ChatStreamEventType | string;
   task?: {
     id: string;
     status: string;
@@ -85,6 +112,10 @@ export type StreamEvent = {
     completed_steps: string[];
     step_index: number;
     error: Record<string, unknown> | null;
+    started_at?: string | null;
+    estimated_remaining_seconds?: number | null;
+    estimated_total_seconds?: number | null;
+    estimate_range_label?: string | null;
   };
   id?: string;
   task_id?: string;
@@ -94,6 +125,9 @@ export type StreamEvent = {
   created_at?: string;
   prompt?: string | null;
   actions?: ChatAction[];
+  estimate_range_label?: string | null;
+  estimated_remaining_seconds?: number | null;
+  estimated_total_seconds?: number | null;
   error?: Record<string, unknown>;
   result?: Record<string, unknown>;
 };
@@ -169,6 +203,25 @@ export function sendChatAction(
     )}/actions`,
     accessToken,
     { body: JSON.stringify({ action }), method: "POST" },
+  );
+}
+
+export async function controlChatTask(
+  accessToken: string,
+  projectId: string,
+  sessionId: string,
+  action: "pause" | "stop",
+  taskId?: string | null,
+): Promise<ChatControlResponse> {
+  return apiRequest<ChatControlResponse>(
+    `/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
+      sessionId,
+    )}/${action}`,
+    accessToken,
+    {
+      body: JSON.stringify(taskId ? { task_id: taskId } : {}),
+      method: "POST",
+    },
   );
 }
 

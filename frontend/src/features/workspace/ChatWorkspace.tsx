@@ -10,9 +10,12 @@ import {
   setCurrentTask,
   setNeedsHumanInput,
   setStreaming,
+  setTaskControlStatus,
+  setTaskEstimate,
   setThoughts,
 } from "@/store/slices/agentSlice";
 import {
+  controlChatTask,
   createConversation,
   deleteConversation,
   getChatState,
@@ -29,6 +32,34 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { openWorkspace } from "@/lib/api/workspace";
 
+import {
+  clearAllChatWorkspaces,
+  clearChatWorkspace,
+  readChatWorkspace,
+  updateChatDraft,
+  writeChatWorkspace,
+  type ChatDraftSnapshot,
+} from "./chat-workspace-cache";
+import {
+  buildChatActivities,
+  canComposerEdit,
+  canComposerSend,
+  canControlTask,
+  commitOptimisticConversation,
+  createOptimisticConversation,
+  isOptimisticConversation,
+  isStaleConversationResponse,
+  pickFallbackConversation,
+  pickRestoredConversation,
+  removeConversation,
+  restoreConversation,
+  CHAT_ACTIVITY_ICONS,
+  shouldIgnoreStreamEvent,
+  shouldStartStreamFor,
+  upsertConversation,
+  type ChatActivityItem,
+  withOptimisticConversation,
+} from "./chat-workspace-model";
 import { WorkspaceEmblem3D } from "./WorkspaceEmblem3D";
 import { WorkspaceShell } from "./WorkspaceShell";
 
@@ -42,9 +73,6 @@ function formatError(caught: unknown, fallback: string): string {
 }
 
 const CONVERSATION_KEY = "insightflow.chat.conversation";
-const STATE_CACHE_PREFIX = "insightflow.chat.state.v1:";
-const STATE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min: instant back/forth; silent revalidation keeps data fresh
-const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 const ACTION_LABELS: Record<ChatAction, string> = {
   dashboard: "Create dashboard",
@@ -62,12 +90,32 @@ const ACTION_ICONS: Record<ChatAction, string> = {
 
 const ACCEPTED_FILES = ".csv,.xlsx,.json,.ndjson,.jsonl,.pdf,.txt,.md,.markdown";
 
+const ACTIVITY_EVENT_TYPES = new Set([
+  "thought",
+  "step",
+  "search_query",
+  "search_result",
+  "source",
+  "artifact",
+]);
+const TASK_SCOPED_EVENT_TYPES = new Set([
+  "task",
+  "eta",
+  "paused",
+  "stopped",
+  "done",
+  "human_input",
+  "error",
+]);
+
 export function ChatWorkspace({
   accessToken,
+  cacheScope,
   onSessionExpired,
   onSignOut,
 }: {
   accessToken: string;
+  cacheScope: string;
   onSessionExpired: () => void;
   onSignOut: () => void;
 }) {
@@ -84,6 +132,7 @@ export function ChatWorkspace({
   const [files, setFiles] = useState<File[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [isControlling, setIsControlling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isSwitchingConversation, setIsSwitchingConversation] = useState(false);
@@ -96,68 +145,111 @@ export function ChatWorkspace({
   );
 
   const workspaceReady = Boolean(projectId);
+  const projectIdRef = useRef<string | null>(null);
   const activeConversationRef = useRef<string | null>(null);
+  const conversationsRef = useRef<Conversation[]>([]);
   const loadRequestRef = useRef(0);
   const createConversationRef = useRef(0);
-  const stateCacheRef = useRef<Map<string, ChatState>>(new Map());
+  const isCreatingRef = useRef(false);
+  const deleteRequestRef = useRef(0);
+  const listVersionRef = useRef(0);
+  const discardedOptimisticIdsRef = useRef<Set<string>>(new Set());
+  const draftRef = useRef<Map<string, ChatDraftSnapshot>>(new Map());
+  const filesRef = useRef<Map<string, File[]>>(new Map());
 
-  const readCachedState = useCallback((conversationId: string): ChatState | null => {
-    const mem = stateCacheRef.current.get(conversationId);
-    if (mem) return mem;
-    if (typeof window === "undefined") return null;
-    try {
-      const raw = window.localStorage.getItem(STATE_CACHE_PREFIX + conversationId);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { cachedAt?: number; state?: ChatState };
-      if (!parsed?.state || typeof parsed.cachedAt !== "number") return null;
-      if (Date.now() - parsed.cachedAt > STATE_CACHE_TTL_MS) {
-        window.localStorage.removeItem(STATE_CACHE_PREFIX + conversationId);
-        return null;
-      }
-      stateCacheRef.current.set(conversationId, parsed.state);
-      return parsed.state;
-    } catch {
-      return null;
-    }
-  }, []);
+  const updateConversations = useCallback(
+    (updater: (current: Conversation[]) => Conversation[]) => {
+      const next = updater(conversationsRef.current);
+      conversationsRef.current = next;
+      setConversations(next);
+      return next;
+    },
+    [],
+  );
 
-  const writeCachedState = useCallback((state: ChatState) => {
-    stateCacheRef.current.set(state.conversation.id, state);
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(
-        STATE_CACHE_PREFIX + state.conversation.id,
-        JSON.stringify({ cachedAt: Date.now(), state }),
-      );
-    } catch {
-      // Ignore quota/serialization errors; in-memory cache still works.
-    }
-  }, []);
+  const cacheOptions = useCallback(
+    (conversationId: string) => ({ scope: cacheScope, conversationId }),
+    [cacheScope],
+  );
 
-  const removeCachedState = useCallback((conversationId: string) => {
-    stateCacheRef.current.delete(conversationId);
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.removeItem(STATE_CACHE_PREFIX + conversationId);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const readCachedState = useCallback(
+    (conversationId: string) => readChatWorkspace(cacheOptions(conversationId)),
+    [cacheOptions],
+  );
+
+  const writeCachedState = useCallback(
+    (state: ChatState, draft?: ChatDraftSnapshot | null) =>
+      writeChatWorkspace(cacheOptions(state.conversation.id), state, draft),
+    [cacheOptions],
+  );
+
+  const removeCachedState = useCallback(
+    (conversationId: string) => {
+      clearChatWorkspace(cacheOptions(conversationId));
+      draftRef.current.delete(conversationId);
+      filesRef.current.delete(conversationId);
+    },
+    [cacheOptions],
+  );
+
+  const persistDraft = useCallback(
+    (conversationId: string | null, text: string, attachedFiles: File[]) => {
+      if (!conversationId) return;
+      const draft: ChatDraftSnapshot = {
+        text,
+        attachmentNames: attachedFiles.map((file) => file.name),
+        updatedAt: Date.now(),
+      };
+      draftRef.current.set(conversationId, draft);
+      filesRef.current.set(conversationId, attachedFiles);
+      updateChatDraft(cacheOptions(conversationId), draft);
+    },
+    [cacheOptions],
+  );
+
+  const restoreDraft = useCallback(
+    (conversationId: string, cachedDraft?: ChatDraftSnapshot | null) => {
+      const draft = cachedDraft ?? draftRef.current.get(conversationId) ?? null;
+      setInput(draft?.text ?? "");
+      setFiles(filesRef.current.get(conversationId) ?? []);
+    },
+    [],
+  );
+
+  const handleSignOut = useCallback(() => {
+    clearAllChatWorkspaces();
+    draftRef.current.clear();
+    filesRef.current.clear();
+    conversationsRef.current = [];
+    projectIdRef.current = null;
+    onSignOut();
+  }, [onSignOut]);
 
   const streamRef = useRef<AbortController | null>(null);
+  const streamRunRef = useRef(0);
+  const isControllingRef = useRef(false);
+  const activeTaskIdRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
+  useEffect(() => {
+    activeTaskIdRef.current = currentTask?.id ?? null;
+  }, [currentTask]);
+
   const stopStream = useCallback(() => {
+    streamRunRef.current += 1;
     streamRef.current?.abort();
     streamRef.current = null;
     dispatch(setStreaming(false));
   }, [dispatch]);
 
   const applyState = useCallback(
-    (state: ChatState) => {
-      writeCachedState(state);
+    (state: ChatState, draft?: ChatDraftSnapshot | null) => {
+      writeCachedState(state, draft);
+      if (draft !== undefined) {
+        restoreDraft(state.conversation.id, draft);
+      }
       dispatch(
         setMessages(
           state.messages.map((message) => ({
@@ -188,6 +280,7 @@ export function ChatWorkspace({
               | "observation"
               | "summary",
             content: thought.content,
+            metadata: thought.metadata_json ?? {},
             createdAt: thought.created_at,
           })),
         ),
@@ -209,11 +302,17 @@ export function ChatWorkspace({
               | "pending"
               | "running"
               | "waiting_human"
+              | "paused"
+              | "stopped"
               | "completed"
               | "failed"
               | "cancelled",
             progressPercent: state.active_task.progress_percent,
             currentStep: state.active_task.current_step,
+            estimateRangeLabel: state.active_task.estimate_range_label ?? null,
+            estimatedRemainingSeconds:
+              state.active_task.estimated_remaining_seconds ?? null,
+            estimatedTotalSeconds: state.active_task.estimated_total_seconds ?? null,
             result: state.active_task.result_json,
             error: state.active_task.error_json,
           }),
@@ -228,7 +327,7 @@ export function ChatWorkspace({
         }),
       );
     },
-    [dispatch, writeCachedState],
+    [dispatch, restoreDraft, writeCachedState],
   );
 
   const clearConversationView = useCallback(() => {
@@ -238,6 +337,8 @@ export function ChatWorkspace({
     dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
     setUploads([]);
     setActions([]);
+    setInput("");
+    setFiles([]);
     setError(null);
   }, [dispatch]);
 
@@ -248,23 +349,24 @@ export function ChatWorkspace({
       options?: { silent?: boolean },
     ) => {
       const requestId = ++loadRequestRef.current;
+      const isStale = () =>
+        isStaleConversationResponse({
+          conversationId,
+          activeConversationId: activeConversationRef.current,
+          requestId,
+          currentRequestId: loadRequestRef.current,
+        });
       try {
         const state = await getChatState(accessToken, activeProjectId, conversationId);
-        if (
-          requestId !== loadRequestRef.current ||
-          activeConversationRef.current !== conversationId
-        ) {
-          return null;
-        }
-        applyState(state);
+        if (isStale()) return null;
+        const cachedDraft =
+          readCachedState(conversationId)?.draft ??
+          draftRef.current.get(conversationId) ??
+          undefined;
+        applyState(state, cachedDraft);
         return state;
       } catch (caught) {
-        if (
-          requestId !== loadRequestRef.current ||
-          activeConversationRef.current !== conversationId
-        ) {
-          return null;
-        }
+        if (isStale()) return null;
         if (caught instanceof ApiError && caught.status === 401) {
           onSessionExpired();
           return null;
@@ -279,14 +381,20 @@ export function ChatWorkspace({
         return null;
       }
     },
-    [accessToken, applyState, onSessionExpired],
+    [accessToken, applyState, onSessionExpired, readCachedState],
   );
 
   const startStream = useCallback(
     (activeProjectId: string, conversationId: string) => {
       stopStream();
-      if (activeConversationRef.current !== conversationId) return;
+      const isStale = () =>
+        isStaleConversationResponse({
+          conversationId,
+          activeConversationId: activeConversationRef.current,
+        });
+      if (isStale()) return;
       const controller = new AbortController();
+      const runId = streamRunRef.current;
       streamRef.current = controller;
       dispatch(setStreaming(true));
 
@@ -296,8 +404,20 @@ export function ChatWorkspace({
         sessionId: conversationId,
         signal: controller.signal,
         onEvent: (event: StreamEvent) => {
-          if (activeConversationRef.current !== conversationId) return;
-          if (event.type === "thought" && event.content) {
+          if (isStale()) return;
+          if (
+            shouldIgnoreStreamEvent({
+              runId,
+              currentRunId: streamRunRef.current,
+              eventTaskId: TASK_SCOPED_EVENT_TYPES.has(event.type)
+                ? (event.task?.id ?? event.task_id)
+                : undefined,
+              activeTaskId: activeTaskIdRef.current,
+            })
+          ) {
+            return;
+          }
+          if (ACTIVITY_EVENT_TYPES.has(event.type) && event.content) {
             dispatch(
               addThought({
                 id: event.id ?? `${Date.now()}`,
@@ -309,6 +429,7 @@ export function ChatWorkspace({
                   | "observation"
                   | "summary",
                 content: event.content,
+                metadata: event.metadata ?? {},
                 createdAt: event.created_at ?? new Date().toISOString(),
               }),
             );
@@ -324,12 +445,27 @@ export function ChatWorkspace({
                   | "pending"
                   | "running"
                   | "waiting_human"
+                  | "paused"
+                  | "stopped"
                   | "completed"
                   | "failed"
                   | "cancelled",
                 progressPercent: event.task.progress_percent,
                 currentStep: event.task.current_step,
+                estimateRangeLabel: event.task.estimate_range_label ?? null,
+                estimatedRemainingSeconds: event.task.estimated_remaining_seconds ?? null,
+                estimatedTotalSeconds: event.task.estimated_total_seconds ?? null,
                 error: event.task.error,
+              }),
+            );
+            return;
+          }
+          if (event.type === "eta") {
+            dispatch(
+              setTaskEstimate({
+                estimateRangeLabel: event.estimate_range_label ?? null,
+                estimatedRemainingSeconds: event.estimated_remaining_seconds ?? null,
+                estimatedTotalSeconds: event.estimated_total_seconds ?? null,
               }),
             );
             return;
@@ -349,6 +485,12 @@ export function ChatWorkspace({
             setError(message);
             return;
           }
+          if (event.type === "paused" || event.type === "stopped") {
+            dispatch(setTaskControlStatus(event.type));
+            stopStream();
+            void loadState(activeProjectId, conversationId);
+            return;
+          }
           if (event.type === "done") {
             stopStream();
             void loadState(activeProjectId, conversationId);
@@ -356,8 +498,9 @@ export function ChatWorkspace({
         },
       })
         .catch((caught) => {
-          if (controller.signal.aborted) return;
-          if (activeConversationRef.current !== conversationId) return;
+          if (controller.signal.aborted || runId !== streamRunRef.current || isStale()) {
+            return;
+          }
           if (caught instanceof ApiError && caught.status === 401) {
             onSessionExpired();
             return;
@@ -366,8 +509,9 @@ export function ChatWorkspace({
         })
         .finally(() => {
           if (
+            runId === streamRunRef.current &&
             !controller.signal.aborted &&
-            activeConversationRef.current === conversationId
+            !isStale()
           ) {
             dispatch(setStreaming(false));
           }
@@ -391,36 +535,43 @@ export function ChatWorkspace({
           );
           return;
         }
+        projectIdRef.current = workspace.project_id;
         setProjectId(workspace.project_id);
-        let available = workspace.conversations;
+        const available = workspace.conversations;
         if (available.length === 0) {
-          const conversation = await createConversation(
-            accessToken,
-            workspace.project_id,
-            "New analysis",
+          setError(
+            "Your analysis chat could not be started. Reload the page to try again.",
           );
-          available = [conversation];
+          return;
         }
         if (isCancelled?.()) return;
-        setConversations(available);
+        updateConversations(() => available);
 
         const stored =
           typeof window !== "undefined"
             ? window.localStorage.getItem(CONVERSATION_KEY)
             : null;
-        const selected =
-          available.find((conversation) => conversation.id === stored) ?? available[0];
+        const selected = pickRestoredConversation(available, stored);
+        if (!selected) return;
         activeConversationRef.current = selected.id;
         dispatch(setCurrentConversation(selected.id));
         if (typeof window !== "undefined") {
           window.localStorage.setItem(CONVERSATION_KEY, selected.id);
         }
+        const cached = readCachedState(selected.id);
+        if (cached) {
+          applyState(cached.state, cached.draft);
+        } else {
+          clearConversationView();
+        }
         const state = await loadState(workspace.project_id, selected.id);
         if (
           state &&
-          activeConversationRef.current === selected.id &&
-          state.active_task &&
-          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
+          !isStaleConversationResponse({
+            conversationId: selected.id,
+            activeConversationId: activeConversationRef.current,
+          }) &&
+          shouldStartStreamFor(state.active_task)
         ) {
           startStream(workspace.project_id, selected.id);
         }
@@ -434,7 +585,18 @@ export function ChatWorkspace({
         if (!isCancelled?.()) setIsLoading(false);
       }
     },
-    [accessToken, dispatch, loadState, onSessionExpired, startStream, stopStream],
+    [
+      accessToken,
+      applyState,
+      clearConversationView,
+      dispatch,
+      loadState,
+      onSessionExpired,
+      readCachedState,
+      startStream,
+      stopStream,
+      updateConversations,
+    ],
   );
 
   useEffect(() => {
@@ -460,8 +622,16 @@ export function ChatWorkspace({
   }, [isHistoryOpen]);
 
   async function refreshConversations(activeProjectId: string) {
+    const version = listVersionRef.current;
     try {
-      setConversations(await listConversations(accessToken, activeProjectId));
+      const listed = await listConversations(accessToken, activeProjectId);
+      if (
+        version !== listVersionRef.current ||
+        activeProjectId !== projectIdRef.current
+      ) {
+        return;
+      }
+      updateConversations(() => listed);
     } catch {
       // The list is a convenience; the active conversation stays usable.
     }
@@ -469,8 +639,12 @@ export function ChatWorkspace({
 
   async function handleSend() {
     if ((!input.trim() && files.length === 0) || isSending) return;
-    if (isCreatingConversation) {
-      setError("A new conversation is starting. Try again in a moment.");
+    if (isCreatingConversation || isCreatingRef.current) {
+      setError("A new conversation is starting. Your message is still saved as a draft.");
+      return;
+    }
+    if (isSwitchingConversation) {
+      setError("This conversation is loading. Your message is still saved as a draft.");
       return;
     }
     if (!projectId) {
@@ -490,8 +664,10 @@ export function ChatWorkspace({
     setIsSending(true);
     setError(null);
 
+    let targetConversationId: string | null =
+      activeConversationRef.current ?? currentConversationId;
     try {
-      let conversationId = activeConversationRef.current ?? currentConversationId;
+      let conversationId = targetConversationId;
       if (!conversationId) {
         const conversation = await createConversation(
           accessToken,
@@ -504,13 +680,13 @@ export function ChatWorkspace({
         if (typeof window !== "undefined") {
           window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
         }
-        setConversations((current) => [
-          conversation,
-          ...current.filter((item) => item.id !== conversation.id),
-        ]);
+        listVersionRef.current += 1;
+        updateConversations((current) => upsertConversation(current, conversation));
       } else {
         activeConversationRef.current = conversationId;
       }
+      targetConversationId = conversationId;
+      persistDraft(conversationId, "", []);
 
       const response = await sendMessage(
         accessToken,
@@ -521,7 +697,13 @@ export function ChatWorkspace({
       );
       await loadState(projectId, conversationId);
       void refreshConversations(projectId);
-      if (response.task_id && activeConversationRef.current === conversationId) {
+      if (
+        response.task_id &&
+        !isStaleConversationResponse({
+          conversationId,
+          activeConversationId: activeConversationRef.current,
+        })
+      ) {
         startStream(projectId, conversationId);
       }
     } catch (caught) {
@@ -532,6 +714,7 @@ export function ChatWorkspace({
       setError(formatError(caught, "Your message could not be sent. Try again."));
       setInput(content);
       setFiles(attached);
+      persistDraft(targetConversationId, content, attached);
     } finally {
       setIsSending(false);
     }
@@ -539,16 +722,25 @@ export function ChatWorkspace({
 
   async function handleAction(action: ChatAction) {
     if (!projectId || !currentConversationId || isSending) return;
+    const actionConversationId = currentConversationId;
     setIsSending(true);
     setError(null);
     dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
     try {
-      await sendChatAction(accessToken, projectId, currentConversationId, action);
-      await loadState(projectId, currentConversationId);
+      await sendChatAction(accessToken, projectId, actionConversationId, action);
+      await loadState(projectId, actionConversationId);
+      if (
+        isStaleConversationResponse({
+          conversationId: actionConversationId,
+          activeConversationId: activeConversationRef.current,
+        })
+      ) {
+        return;
+      }
       if (action === "follow_up") {
         composerRef.current?.focus();
       } else {
-        startStream(projectId, currentConversationId);
+        startStream(projectId, actionConversationId);
       }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
@@ -565,15 +757,75 @@ export function ChatWorkspace({
     }
   }
 
+  async function handleTaskControl(action: "pause" | "stop") {
+    if (!projectId || !currentConversationId || isControllingRef.current) return;
+    const controlConversationId = currentConversationId;
+    if (
+      isStaleConversationResponse({
+        conversationId: controlConversationId,
+        activeConversationId: activeConversationRef.current,
+      })
+    ) {
+      return;
+    }
+    const taskId = currentTask?.id;
+    if (!taskId) {
+      await loadState(projectId, controlConversationId, { silent: true });
+      return;
+    }
+
+    isControllingRef.current = true;
+    setIsControlling(true);
+    stopStream();
+    dispatch(setTaskControlStatus(action === "pause" ? "paused" : "stopped"));
+    setError(null);
+    try {
+      const response = await controlChatTask(
+        accessToken,
+        projectId,
+        controlConversationId,
+        action,
+        taskId,
+      );
+      if (response.status === "idle") {
+        await loadState(projectId, controlConversationId, { silent: true });
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setError(
+        formatError(
+          caught,
+          action === "pause"
+            ? "The task could not be paused. Try again."
+            : "The task could not be stopped. Try again.",
+        ),
+      );
+      await loadState(projectId, controlConversationId, { silent: true });
+    } finally {
+      isControllingRef.current = false;
+      setIsControlling(false);
+    }
+  }
+
   async function handleNewConversation() {
-    if (!projectId || isCreatingConversation) return;
+    if (!projectId || isCreatingRef.current) return;
     const createToken = ++createConversationRef.current;
+    isCreatingRef.current = true;
+    const optimistic = createOptimisticConversation(projectId, createToken);
     const previousConversationId = activeConversationRef.current;
+    if (previousConversationId) {
+      persistDraft(previousConversationId, input, files);
+    }
     setIsHistoryOpen(false);
     stopStream();
     loadRequestRef.current += 1;
-    activeConversationRef.current = null;
-    dispatch(setCurrentConversation(null));
+    listVersionRef.current += 1;
+    activeConversationRef.current = optimistic.id;
+    dispatch(setCurrentConversation(optimistic.id));
+    updateConversations((current) => withOptimisticConversation(current, optimistic));
     clearConversationView();
     setIsCreatingConversation(true);
     try {
@@ -582,36 +834,38 @@ export function ChatWorkspace({
         projectId,
         "New analysis",
       );
-      if (
-        createToken !== createConversationRef.current ||
-        activeConversationRef.current !== null
-      ) {
-        return;
+      if (createToken !== createConversationRef.current) return;
+      if (discardedOptimisticIdsRef.current.has(optimistic.id)) return;
+      updateConversations((current) =>
+        commitOptimisticConversation(current, optimistic.id, conversation),
+      );
+      if (activeConversationRef.current === optimistic.id) {
+        activeConversationRef.current = conversation.id;
+        dispatch(setCurrentConversation(conversation.id));
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
+        }
       }
-      activeConversationRef.current = conversation.id;
-      dispatch(setCurrentConversation(conversation.id));
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
-      }
-      setConversations((current) => [
-        conversation,
-        ...current.filter((item) => item.id !== conversation.id),
-      ]);
     } catch (caught) {
       if (createToken !== createConversationRef.current) return;
+      updateConversations((current) => removeConversation(current, optimistic.id));
+      if (activeConversationRef.current === optimistic.id) {
+        activeConversationRef.current = null;
+        dispatch(setCurrentConversation(null));
+        const previous = conversationsRef.current.find(
+          (item) => item.id === previousConversationId,
+        );
+        if (previous) selectConversation(previous);
+      }
       if (caught instanceof ApiError && caught.status === 401) {
         onSessionExpired();
         return;
       }
       setError(formatError(caught, "A new conversation could not be started."));
-      if (previousConversationId) {
-        const previous = conversations.find((item) => item.id === previousConversationId);
-        if (previous) {
-          selectConversation(previous);
-        }
-      }
     } finally {
+      discardedOptimisticIdsRef.current.delete(optimistic.id);
       if (createToken === createConversationRef.current) {
+        isCreatingRef.current = false;
         setIsCreatingConversation(false);
       }
     }
@@ -619,37 +873,41 @@ export function ChatWorkspace({
 
   function selectConversation(conversation: Conversation) {
     if (!projectId) return;
-    if (activeConversationRef.current === conversation.id && !isSwitchingConversation)
-      return;
+    const alreadyActive = activeConversationRef.current === conversation.id;
+    if (alreadyActive && !isSwitchingConversation) return;
+    const previousConversationId = activeConversationRef.current;
+    if (
+      previousConversationId &&
+      !isOptimisticConversation({ id: previousConversationId })
+    ) {
+      persistDraft(previousConversationId, input, files);
+    }
+    const isStale = () =>
+      isStaleConversationResponse({
+        conversationId: conversation.id,
+        activeConversationId: activeConversationRef.current,
+      });
     setIsHistoryOpen(false);
     stopStream();
     loadRequestRef.current += 1;
     activeConversationRef.current = conversation.id;
     dispatch(setCurrentConversation(conversation.id));
     setError(null);
+    setIsSwitchingConversation(false);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
     }
     const cached = readCachedState(conversation.id);
     if (cached) {
-      applyState(cached);
-      // Show immediately; reconnect stream optimistically if cache indicates work in progress.
-      if (cached.active_task && !TERMINAL_TASK_STATUSES.has(cached.active_task.status)) {
+      applyState(cached.state, cached.draft);
+      if (shouldStartStreamFor(cached.state.active_task)) {
         startStream(projectId, conversation.id);
       }
       void loadState(projectId, conversation.id, { silent: true }).then((state) => {
-        if (
-          state &&
-          activeConversationRef.current === conversation.id &&
-          state.active_task &&
-          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
-        ) {
+        if (!state || isStale()) return;
+        if (shouldStartStreamFor(state.active_task)) {
           startStream(projectId, conversation.id);
-        } else if (
-          state &&
-          activeConversationRef.current === conversation.id &&
-          (!state.active_task || TERMINAL_TASK_STATUSES.has(state.active_task.status))
-        ) {
+        } else {
           // Fresh state says no active work; stop any optimistically started stream.
           stopStream();
         }
@@ -657,68 +915,88 @@ export function ChatWorkspace({
       return;
     }
     clearConversationView();
+    restoreDraft(conversation.id);
     setIsSwitchingConversation(true);
     void loadState(projectId, conversation.id)
       .then((state) => {
-        if (
-          state &&
-          activeConversationRef.current === conversation.id &&
-          state.active_task &&
-          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
-        ) {
+        if (!state || isStale()) return;
+        if (shouldStartStreamFor(state.active_task)) {
           startStream(projectId, conversation.id);
         }
       })
       .finally(() => {
-        if (activeConversationRef.current === conversation.id) {
-          setIsSwitchingConversation(false);
-        }
+        if (!isStale()) setIsSwitchingConversation(false);
       });
   }
 
   async function handleDeleteConversation(conversation: Conversation) {
     if (!projectId || deletingConversationId) return;
 
+    const deleteToken = ++deleteRequestRef.current;
+    const previousConversations = conversationsRef.current;
     const wasActive = activeConversationRef.current === conversation.id;
+    const isOptimistic = isOptimisticConversation(conversation);
+    const remaining = removeConversation(previousConversations, conversation.id);
+    const fallback = wasActive ? pickFallbackConversation(remaining) : null;
+
     setDeletingConversationId(conversation.id);
     setError(null);
+    if (wasActive) {
+      stopStream();
+      loadRequestRef.current += 1;
+    }
+    if (isOptimistic) {
+      discardedOptimisticIdsRef.current.add(conversation.id);
+    }
+    listVersionRef.current += 1;
+    updateConversations(() => remaining);
+    removeCachedState(conversation.id);
+
+    if (wasActive) {
+      activeConversationRef.current = null;
+      dispatch(setCurrentConversation(null));
+      clearConversationView();
+      if (fallback) {
+        selectConversation(fallback);
+      } else if (typeof window !== "undefined") {
+        window.localStorage.removeItem(CONVERSATION_KEY);
+      }
+    }
 
     try {
-      if (wasActive) {
-        stopStream();
-        loadRequestRef.current += 1;
+      if (!isOptimistic) {
+        await deleteConversation(accessToken, projectId, conversation.id);
       }
-      await deleteConversation(accessToken, projectId, conversation.id);
-      removeCachedState(conversation.id);
-      const remaining = conversations.filter((item) => item.id !== conversation.id);
-      setConversations(remaining);
-
-      if (remaining.length === 0) {
-        activeConversationRef.current = null;
-        dispatch(setCurrentConversation(null));
-        clearConversationView();
-        if (typeof window !== "undefined") {
-          window.localStorage.removeItem(CONVERSATION_KEY);
-        }
+      if (deleteToken !== deleteRequestRef.current) return;
+      const withoutDeleted = updateConversations((current) =>
+        removeConversation(current, conversation.id),
+      );
+      if (withoutDeleted.length === 0 && !isOptimistic) {
         await handleNewConversation();
-        return;
-      }
-
-      if (wasActive) {
-        activeConversationRef.current = null;
-        dispatch(setCurrentConversation(null));
-        clearConversationView();
-        selectConversation(remaining[0]);
       }
     } catch (caught) {
+      if (deleteToken !== deleteRequestRef.current) return;
+      if (!isOptimistic) {
+        updateConversations((current) =>
+          restoreConversation(current, previousConversations, conversation.id),
+        );
+        const restoreSelection =
+          wasActive &&
+          (fallback
+            ? activeConversationRef.current === fallback.id
+            : activeConversationRef.current === null);
+        if (restoreSelection) selectConversation(conversation);
+      }
       if (caught instanceof ApiError && caught.status === 401) {
         onSessionExpired();
         return;
       }
       setError(formatError(caught, "The conversation could not be deleted."));
     } finally {
-      setDeletingConversationId(null);
-      setConversationToDelete(null);
+      if (deleteToken === deleteRequestRef.current) {
+        setDeletingConversationId(null);
+        setConversationToDelete(null);
+      }
     }
   }
 
@@ -751,7 +1029,20 @@ export function ChatWorkspace({
   const hasConversation = Boolean(currentConversationId);
   const showWorkspaceError = !workspaceReady && !isLoading;
   const isConversationBusy = isSwitchingConversation || isCreatingConversation;
-  const canSend = workspaceReady && !isSending && !isConversationBusy;
+  const canType = canComposerEdit({ workspaceReady, isLoading });
+  const canSend = canComposerSend({
+    workspaceReady,
+    isSending,
+    isCreatingConversation,
+    isSwitchingConversation,
+    hasContent: Boolean(input.trim() || files.length > 0),
+  });
+  const canControlTaskRun = canControlTask({
+    isStreaming,
+    status: currentTask?.status ?? null,
+    isControlling,
+  });
+  const activityItems = buildChatActivities(thoughts.slice(-8));
   const showEmptyPrompt =
     workspaceReady &&
     !isLoading &&
@@ -760,7 +1051,7 @@ export function ChatWorkspace({
     thoughts.length === 0;
 
   return (
-    <WorkspaceShell activeSection="chat" onSignOut={onSignOut}>
+    <WorkspaceShell activeSection="chat" onSignOut={handleSignOut}>
       <div className="flex h-[calc(100dvh-70px)] min-h-0">
         <aside className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex">
           <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
@@ -858,6 +1149,7 @@ export function ChatWorkspace({
                     History
                   </button>
                   <button
+                    aria-label="Start a new conversation"
                     className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady || isCreatingConversation}
                     onClick={() => void handleNewConversation()}
@@ -871,19 +1163,54 @@ export function ChatWorkspace({
                 </div>
               </div>
               {currentTask && currentTask.status !== "completed" ? (
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-3 text-[12px] text-[#93aac8]">
-                    <span className="truncate">
-                      {currentTask.currentStep || "Working…"}
-                    </span>
-                    <span>{currentTask.progressPercent}%</span>
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex items-center justify-between gap-3 text-[12px] text-[#93aac8]">
+                      <span className="truncate">
+                        {currentTask.currentStep || "Working…"}
+                      </span>
+                      <span className="shrink-0">
+                        {currentTask.estimateRangeLabel
+                          ? `${currentTask.estimateRangeLabel} · `
+                          : ""}
+                        {currentTask.progressPercent}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b3d6b]">
+                      <div
+                        className="h-full rounded-full bg-[#38bdf8] transition-all duration-500"
+                        style={{ width: `${currentTask.progressPercent}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b3d6b]">
-                    <div
-                      className="h-full rounded-full bg-[#38bdf8] transition-all duration-500"
-                      style={{ width: `${currentTask.progressPercent}%` }}
-                    />
-                  </div>
+                  {canControlTaskRun ? (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        aria-label="Pause analysis"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-2.5 py-1.5 text-[12px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={isControlling}
+                        onClick={() => void handleTaskControl("pause")}
+                        type="button"
+                      >
+                        <span aria-hidden="true" className="ws-icon text-[15px]">
+                          pause
+                        </span>
+                        Pause
+                      </button>
+                      <button
+                        aria-label="Stop analysis"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#5a4a24] bg-[#2a2312]/80 px-2.5 py-1.5 text-[12px] font-medium text-[#fcd34d] transition-colors hover:bg-[#3a2f18] focus:outline-none focus:ring-2 focus:ring-[#fcd34d] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={isControlling}
+                        onClick={() => void handleTaskControl("stop")}
+                        type="button"
+                      >
+                        <span aria-hidden="true" className="ws-icon text-[15px]">
+                          stop
+                        </span>
+                        Stop
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -974,8 +1301,8 @@ export function ChatWorkspace({
                 <MessageBubble key={message.id} message={message} />
               ))}
 
-              {thoughts.length > 0 ? (
-                <AgentActivity isStreaming={isStreaming} thoughts={thoughts.slice(-6)} />
+              {activityItems.length > 0 ? (
+                <AgentActivity activities={activityItems} isStreaming={isStreaming} />
               ) : null}
 
               {needsHumanInput ? (
@@ -1072,9 +1399,11 @@ export function ChatWorkspace({
                       <button
                         aria-label={`Remove ${file.name}`}
                         className="ml-1 rounded p-0.5 hover:bg-[#1d4d78] focus:outline-none focus:ring-1 focus:ring-[#38bdf8]"
-                        onClick={() =>
-                          setFiles((current) => current.filter((item) => item !== file))
-                        }
+                        onClick={() => {
+                          const nextFiles = files.filter((item) => item !== file);
+                          setFiles(nextFiles);
+                          persistDraft(activeConversationRef.current, input, nextFiles);
+                        }}
                         type="button"
                       >
                         <span aria-hidden="true" className="ws-icon text-[13px]">
@@ -1091,19 +1420,18 @@ export function ChatWorkspace({
                   accept={ACCEPTED_FILES}
                   className="hidden"
                   multiple
-                  onChange={(event) =>
-                    setFiles((current) => [
-                      ...current,
-                      ...Array.from(event.target.files ?? []),
-                    ])
-                  }
+                  onChange={(event) => {
+                    const nextFiles = [...files, ...Array.from(event.target.files ?? [])];
+                    setFiles(nextFiles);
+                    persistDraft(activeConversationRef.current, input, nextFiles);
+                  }}
                   ref={fileInputRef}
                   type="file"
                 />
                 <button
                   aria-label="Attach documents"
                   className="ws-btn3d ws-btn3d--ghost ws-btn3d--icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#93aac8] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={!canSend}
+                  disabled={!canType}
                   onClick={() => fileInputRef.current?.click()}
                   type="button"
                 >
@@ -1114,8 +1442,15 @@ export function ChatWorkspace({
                 <textarea
                   aria-label="Message the data analyst"
                   className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#eef7ff] placeholder:text-[#7f9ab9] focus:outline-none disabled:cursor-not-allowed"
-                  disabled={!workspaceReady || isSending || isConversationBusy}
-                  onChange={(event) => setInput(event.target.value)}
+                  disabled={!canType}
+                  onChange={(event) => {
+                    setInput(event.target.value);
+                    persistDraft(
+                      activeConversationRef.current,
+                      event.target.value,
+                      files,
+                    );
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
@@ -1139,7 +1474,7 @@ export function ChatWorkspace({
                 />
                 <button
                   className="ws-btn3d ws-btn3d--primary inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={!canSend || (!input.trim() && files.length === 0)}
+                  disabled={!canSend}
                   onClick={() => void handleSend()}
                   type="button"
                 >
@@ -1456,18 +1791,16 @@ function ChatArtifactCard({ id, kind }: { id: string; kind: "dashboard" | "repor
 }
 
 function AgentActivity({
+  activities,
   isStreaming,
-  thoughts,
 }: {
+  activities: ChatActivityItem[];
   isStreaming: boolean;
-  thoughts: Array<{
-    id: string;
-    thoughtType: string;
-    content: string;
-  }>;
 }) {
   return (
     <section
+      aria-label="Agent activity"
+      aria-live="polite"
       className="rounded-xl border border-[#1b3d6b] bg-[#0a1e3e]/80 p-4"
       data-ws-reveal
     >
@@ -1483,24 +1816,39 @@ function AgentActivity({
         Agent activity
       </div>
       <ul className="mt-3 flex flex-col gap-2">
-        {thoughts.map((thought) => (
+        {activities.map((activity) => (
           <li
             className="flex items-start gap-2 text-[13px] leading-5 text-[#b6c9e2]"
-            key={thought.id}
+            key={activity.id}
           >
             <span
               aria-hidden="true"
               className="ws-icon mt-0.5 shrink-0 text-[16px] text-[#93aac8]"
             >
-              {thought.thoughtType === "action"
-                ? "play_arrow"
-                : thought.thoughtType === "observation"
-                  ? "visibility"
-                  : thought.thoughtType === "summary"
-                    ? "check_circle"
-                    : "psychology"}
+              {CHAT_ACTIVITY_ICONS[activity.kind]}
             </span>
-            <span>{thought.content}</span>
+            <div className="min-w-0">
+              <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7f9ab9]">
+                {activity.label}
+              </span>
+              {activity.href ? (
+                <a
+                  className="break-words text-[#7dd3fc] underline decoration-[#2a5486] underline-offset-2 hover:text-[#bae6fd]"
+                  href={activity.href}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  {activity.content}
+                </a>
+              ) : (
+                <span className="break-words">{activity.content}</span>
+              )}
+              {activity.detail ? (
+                <span className="mt-0.5 block break-all text-[11px] leading-4 text-[#7f9ab9]">
+                  {activity.detail}
+                </span>
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>

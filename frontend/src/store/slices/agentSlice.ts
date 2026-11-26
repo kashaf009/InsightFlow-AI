@@ -5,6 +5,7 @@ export interface AgentThought {
   taskId: string;
   thoughtType: "thought" | "action" | "tool_call" | "observation" | "summary";
   content: string;
+  metadata: Record<string, unknown>;
   createdAt: string;
 }
 
@@ -17,9 +18,20 @@ export interface AgentTask {
     | "analyze"
     | "create_dashboard"
     | "create_report";
-  status: "pending" | "running" | "waiting_human" | "completed" | "failed" | "cancelled";
+  status:
+    | "pending"
+    | "running"
+    | "waiting_human"
+    | "paused"
+    | "stopped"
+    | "completed"
+    | "failed"
+    | "cancelled";
   progressPercent: number;
   currentStep: string | null;
+  estimateRangeLabel?: string | null;
+  estimatedRemainingSeconds?: number | null;
+  estimatedTotalSeconds?: number | null;
   result?: unknown;
   error?: unknown;
 }
@@ -63,6 +75,30 @@ const agentSlice = createSlice({
         }
       }
     },
+    setTaskControlStatus: (state, action: PayloadAction<"paused" | "stopped">) => {
+      if (!state.currentTask) return;
+      state.currentTask.status = action.payload;
+      state.currentTask.currentStep =
+        action.payload === "paused" ? "Paused by you" : "Stopped by you";
+      state.isStreaming = false;
+      state.needsHumanInput = false;
+      state.humanPrompt = null;
+    },
+    setTaskEstimate: (
+      state,
+      action: PayloadAction<{
+        estimateRangeLabel?: string | null;
+        estimatedRemainingSeconds?: number | null;
+        estimatedTotalSeconds?: number | null;
+      }>,
+    ) => {
+      if (!state.currentTask) return;
+      state.currentTask.estimateRangeLabel = action.payload.estimateRangeLabel ?? null;
+      state.currentTask.estimatedRemainingSeconds =
+        action.payload.estimatedRemainingSeconds ?? null;
+      state.currentTask.estimatedTotalSeconds =
+        action.payload.estimatedTotalSeconds ?? null;
+    },
     setThoughts: (state, action: PayloadAction<AgentThought[]>) => {
       state.thoughts = action.payload;
     },
@@ -93,6 +129,8 @@ const agentSlice = createSlice({
 
 export const {
   setCurrentTask,
+  setTaskControlStatus,
+  setTaskEstimate,
   updateTaskProgress,
   setThoughts,
   addThought,

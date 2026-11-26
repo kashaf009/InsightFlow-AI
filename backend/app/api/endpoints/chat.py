@@ -33,7 +33,7 @@ from ...core.errors import (
 )
 from ...core.ownership import owner_id_for
 from ...db.models import AgentTask, AgentThought
-from ...db.repositories.agent_tasks import AgentTaskRepository
+from ...db.repositories.agent_tasks import ANALYSIS_TASK_TYPES, AgentTaskRepository
 from ...db.repositories.agent_thoughts import AgentThoughtRepository
 from ...db.repositories.conversations import ConversationRepository
 from ...db.repositories.datasets import DatasetRepository
@@ -45,18 +45,24 @@ from ...schemas.chat import (
     AgentTaskResponse,
     AgentThoughtResponse,
     ChatActionRequest,
+    ChatControlAccepted,
+    ChatControlRequest,
+    ChatControlStatus,
     ChatStateResponse,
     ConversationCreate,
     ConversationResponse,
     MessageResponse,
     UploadResponse,
 )
+from ...services.agent_events import eta_payload, thought_event_name, thought_event_payload
+from ...services.chat_control import request_pause, request_stop
 from ...services.document_ingest import extension_for
 from ...services.events import event_bus
 from ...services.filename import sanitize_filename
 from ...services.memory import retrieve, short_term_context
 from ...services.orchestrator import start_task
 from ...services.storage import StorageAdapter, get_cleaned_storage, get_storage
+from ...services.task_estimates import task_estimate, task_snapshot, task_started_at
 
 router = APIRouter(tags=["chat"])
 
@@ -64,6 +70,13 @@ _ACTIONS = ["dashboard", "report", "both", "follow_up"]
 # The activity panel renders only recent thoughts; bounding the replay keeps
 # long conversations from returning megabytes of stale activity rows.
 _THOUGHT_REPLAY_LIMIT = 200
+_PAUSABLE_STATUSES = frozenset({"pending", "running"})
+_STOPPABLE_STATUSES = frozenset({"pending", "running", "paused"})
+# A terminal replay still closes the SSE stream and gives late subscribers the
+# typed control event instead of leaving them waiting for a live frame.
+_STREAM_TERMINAL_STATUSES = frozenset(
+    {"completed", "failed", "cancelled", "stopped", "paused"}
+)
 
 
 def _conversation_response(conversation) -> ConversationResponse:
@@ -89,6 +102,8 @@ def _task_response(task: AgentTask) -> AgentTaskResponse:
         completed_steps=list(task.completed_steps or []),
         result_json=task.result_json,
         error_json=task.error_json,
+        started_at=task_started_at(task),
+        **task_estimate(task),
         created_at=task.created_at,
         updated_at=task.updated_at,
     )
@@ -117,6 +132,81 @@ def _upload_response(upload) -> UploadResponse:
         error_code=upload.error_code,
         metadata_json=upload.metadata_json,
         created_at=upload.created_at,
+    )
+
+
+def _owned_chat_conversation(
+    session: Session,
+    project_id: UUID,
+    session_id: UUID,
+    owner_id: UUID,
+):
+    conversation = ConversationRepository.get_for_owner(
+        session, session_id, owner_id, surface="chat"
+    )
+    if conversation is None or conversation.project_id != project_id:
+        raise ConversationNotFoundError()
+    return conversation
+
+
+def _control_chat_task(
+    project_id: UUID,
+    session_id: UUID,
+    action: str,
+    payload: ChatControlRequest | None,
+    user: CurrentUser,
+    session: Session,
+) -> ChatControlAccepted:
+    conversation = _owned_chat_conversation(
+        session, project_id, session_id, owner_id_for(user)
+    )
+    task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
+    if task is None or task.task_type not in ANALYSIS_TASK_TYPES:
+        return ChatControlAccepted(task_id=None, status="idle", message="No active task.")
+    if payload is not None and payload.task_id is not None and payload.task_id != task.id:
+        raise AppError(
+            409,
+            "STALE_TASK",
+            "That task is no longer active.",
+            "Refresh the conversation and retry.",
+        )
+
+    allowed = _PAUSABLE_STATUSES if action == "pause" else _STOPPABLE_STATUSES
+    if task.status not in allowed:
+        return ChatControlAccepted(task_id=None, status="idle", message="No active task.")
+
+    controlled_status: ChatControlStatus
+    if action == "pause":
+        request_pause(task.id)
+        AgentTaskRepository.pause(session, task)
+        controlled_status = "paused"
+        message = "Paused by you."
+    else:
+        request_stop(task.id)
+        AgentTaskRepository.stop(session, task)
+        controlled_status = "stopped"
+        message = "Stopped by you."
+
+    event_bus.publish(
+        conversation.id,
+        {"type": "task", "task": _task_payload(task)},
+    )
+    event_bus.publish(
+        conversation.id,
+        {
+            "type": controlled_status,
+            "task_id": str(task.id),
+            "status": controlled_status,
+        },
+    )
+    event_bus.publish(
+        conversation.id,
+        {"type": "done", "task_id": str(task.id), "status": controlled_status},
+    )
+    return ChatControlAccepted(
+        task_id=task.id,
+        status=controlled_status,
+        message=message,
     )
 
 
@@ -391,6 +481,38 @@ async def chat_action(
     return _task_response(task)
 
 
+@router.post(
+    "/api/v1/projects/{project_id}/chat/sessions/{session_id}/pause",
+    response_model=ChatControlAccepted,
+)
+def pause_chat_task(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    payload: ChatControlRequest | None = None,
+) -> ChatControlAccepted:
+    """Pause the active run while preserving its checkpoint and files."""
+
+    return _control_chat_task(project_id, session_id, "pause", payload, user, session)
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/chat/sessions/{session_id}/stop",
+    response_model=ChatControlAccepted,
+)
+def stop_chat_task(
+    project_id: UUID,
+    session_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    payload: ChatControlRequest | None = None,
+) -> ChatControlAccepted:
+    """End the current run without deleting the chat or its artifacts."""
+
+    return _control_chat_task(project_id, session_id, "stop", payload, user, session)
+
+
 @router.get(
     "/api/v1/projects/{project_id}/chat/sessions/{session_id}/state",
     response_model=ChatStateResponse,
@@ -471,35 +593,14 @@ async def stream_chat(
                 limit=_THOUGHT_REPLAY_LIMIT,
             )
             for thought in thoughts:
-                yield _sse(
-                    "thought",
-                    {
-                        "type": "thought",
-                        "id": str(thought.id),
-                        "task_id": str(thought.task_id),
-                        "thought_type": thought.thought_type,
-                        "content": thought.content,
-                        "metadata": thought.metadata_json,
-                        "created_at": thought.created_at.isoformat(),
-                    },
-                )
+                yield _thought_sse(thought)
                 last_seen = thought.created_at
-            task = AgentTaskRepository.get_active_for_conversation(db_session, conversation.id)
-            if task is not None:
-                yield _sse("task", {"type": "task", "task": _task_payload(task)})
-                if task.status in {"completed", "failed", "cancelled"}:
-                    yield _sse("done", {"type": "done", "task_id": str(task.id)})
-                    return
-                if task.status == "waiting_human":
-                    yield _sse(
-                        "human_input",
-                        {
-                            "type": "human_input",
-                            "task_id": str(task.id),
-                            "prompt": (task.state_json or {}).get("human_prompt"),
-                            "actions": _ACTIONS,
-                        },
-                    )
+            task = AgentTaskRepository.get_latest_for_conversation(db_session, conversation.id)
+            if task is not None and task.task_type in ANALYSIS_TASK_TYPES:
+                replay, finished = _task_replay_events(task)
+                for event in replay:
+                    yield event
+                if finished:
                     return
 
             idle_seconds = 0
@@ -508,8 +609,18 @@ async def stream_chat(
                     return
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=1.0)
-                    yield _sse(event.get("type", "message"), event)
-                    if event.get("type") in {"done", "error", "human_input"}:
+                    event_name = event.get("type", "message")
+                    if event_name == "thought":
+                        event_name = thought_event_name(event.get("metadata"))
+                        event = {**event, "type": event_name}
+                    yield _sse(event_name, event)
+                    if event.get("type") in {
+                        "done",
+                        "error",
+                        "human_input",
+                        "paused",
+                        "stopped",
+                    }:
                         return
                     continue
                 except TimeoutError:
@@ -525,35 +636,16 @@ async def stream_chat(
                     )
                 )
                 for thought in fresh:
-                    yield _sse(
-                        "thought",
-                        {
-                            "type": "thought",
-                            "id": str(thought.id),
-                            "task_id": str(thought.task_id),
-                            "thought_type": thought.thought_type,
-                            "content": thought.content,
-                            "metadata": thought.metadata_json,
-                            "created_at": thought.created_at.isoformat(),
-                        },
-                    )
+                    yield _thought_sse(thought)
                     last_seen = thought.created_at
-                task = AgentTaskRepository.get_active_for_conversation(db_session, conversation.id)
-                if task is not None:
-                    yield _sse("task", {"type": "task", "task": _task_payload(task)})
-                    if task.status in {"completed", "failed", "cancelled"}:
-                        yield _sse("done", {"type": "done", "task_id": str(task.id)})
-                        return
-                    if task.status == "waiting_human":
-                        yield _sse(
-                            "human_input",
-                            {
-                                "type": "human_input",
-                                "task_id": str(task.id),
-                                "prompt": (task.state_json or {}).get("human_prompt"),
-                                "actions": _ACTIONS,
-                            },
-                        )
+                task = AgentTaskRepository.get_latest_for_conversation(
+                    db_session, conversation.id
+                )
+                if task is not None and task.task_type in ANALYSIS_TASK_TYPES:
+                    replay, finished = _task_replay_events(task)
+                    for event in replay:
+                        yield event
+                    if finished:
                         return
                 if idle_seconds % 15 == 0:
                     yield ": keep-alive\n\n"
@@ -567,16 +659,53 @@ async def stream_chat(
     )
 
 
+def _task_replay_events(task: AgentTask) -> tuple[list[str], bool]:
+    """Build durable stream frames for a task found on reconnect."""
+
+    events = [
+        _sse("task", {"type": "task", "task": _task_payload(task)}),
+        _sse("eta", eta_payload(task)),
+    ]
+    if task.status in _STREAM_TERMINAL_STATUSES:
+        if task.status in {"paused", "stopped"}:
+            events.append(
+                _sse(
+                    task.status,
+                    {
+                        "type": task.status,
+                        "task_id": str(task.id),
+                        "status": task.status,
+                    },
+                )
+            )
+        events.append(
+            _sse("done", {"type": "done", "task_id": str(task.id), "status": task.status})
+        )
+        return events, True
+    if task.status == "waiting_human":
+        events.append(
+            _sse(
+                "human_input",
+                {
+                    "type": "human_input",
+                    "task_id": str(task.id),
+                    "prompt": (task.state_json or {}).get("human_prompt"),
+                    "actions": _ACTIONS,
+                },
+            )
+        )
+        return events, True
+    return events, False
+
+
 def _task_payload(task: AgentTask) -> dict[str, Any]:
-    return {
-        "id": str(task.id),
-        "status": task.status,
-        "progress_percent": task.progress_percent,
-        "current_step": task.current_step,
-        "completed_steps": list(task.completed_steps or []),
-        "step_index": task.step_index,
-        "error": task.error_json,
-    }
+    return task_snapshot(task)
+
+
+def _thought_sse(thought: AgentThought) -> str:
+    payload = thought_event_payload(thought)
+    event_name = payload.pop("type")
+    return _sse(str(event_name), payload)
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:

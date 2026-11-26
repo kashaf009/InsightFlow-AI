@@ -10,10 +10,10 @@ import pytest
 from app.config.settings import Settings
 from app.core.errors import UploadValidationError
 from app.db.base import Base
-from app.db.models import AgentTask, Conversation, Message, Project
+from app.db.models import AgentTask, AgentThought, Conversation, Message, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.schemas.profiles import DatasetProfile, ProfileColumn
-from app.services import orchestrator
+from app.services import chat_control, orchestrator
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -66,6 +66,16 @@ def settings_for_tests() -> Settings:
     return Settings(_env_file=None, database_url="sqlite+pysqlite://")
 
 
+class RecordingEventBus:
+    """Capture published events without touching the global in-process bus."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def publish(self, _conversation_id: Any, event: dict[str, Any]) -> None:
+        self.events.append(dict(event))
+
+
 def recording_stage(calls: list[str], state_updates: dict[str, Any] | None = None):
     def fake_execute(
         session: Session,
@@ -108,6 +118,40 @@ def test_pipeline_runs_every_stage_and_waits_for_human(
     assert refreshed.current_step == "Waiting for your decision"
     assert refreshed.state_json["ingest"] == "done"
     assert refreshed.state_json["summarize"] == "done"
+
+
+def test_pipeline_emits_typed_narration_and_eta(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    bus = RecordingEventBus()
+    monkeypatch.setattr(orchestrator, "event_bus", bus)
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage([]))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    event_types = {event["type"] for event in bus.events}
+    assert {"task", "eta", "step"}.issubset(event_types)
+    assert any(
+        event["type"] == "step" and event["metadata"].get("activity") == "researching"
+        for event in bus.events
+    )
+    task_events = [event["task"] for event in bus.events if event["type"] == "task"]
+    assert task_events[0]["estimate_range_label"]
+
+    thoughts = list(
+        session.scalars(
+            select(AgentThought)
+            .where(AgentThought.task_id == task.id)
+            .order_by(AgentThought.created_at, AgentThought.id)
+        )
+    )
+    assert thoughts
+    assert all(thought.thought_type == "thought" for thought in thoughts)
+    assert all(thought.metadata_json.get("phase") == "step" for thought in thoughts)
+    assert any(thought.metadata_json.get("status") == "running" for thought in thoughts)
 
 
 def test_resume_skips_completed_stages(
@@ -423,3 +467,84 @@ def test_default_cleaning_plan_is_valid_and_targets_missing_columns() -> None:
         "flag_duplicates",
     ]
     assert dumped["operations"][1]["columns"] == ["revenue"]
+
+
+def test_pre_requested_pause_stops_before_any_stage_and_preserves_state(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session, state_json={"keep": "checkpoint"})
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+    chat_control.request_pause(task.id)
+
+    try:
+        orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+    finally:
+        chat_control.clear(task.id)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == []
+    assert refreshed is not None
+    assert refreshed.status == "paused"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.completed_steps == []
+    assert refreshed.state_json == {"keep": "checkpoint"}
+    assert refreshed.current_step == "Paused by you"
+    assert not chat_control.is_pause_requested(task.id)
+    assert list(session.scalars(select(Message))) == []
+
+
+def test_stop_after_checkpoint_ends_at_next_safe_boundary(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    calls: list[str] = []
+
+    def stopping_stage(*args: Any, **_kwargs: Any) -> dict[str, Any]:
+        stage = args[3]
+        calls.append(stage)
+        state: dict[str, Any] = args[4]
+        state[stage] = "done"
+        if stage == "ingest":
+            chat_control.request_stop(task.id)
+        return state
+
+    monkeypatch.setattr(orchestrator, "_execute_stage", stopping_stage)
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == ["ingest"]
+    assert refreshed is not None
+    assert refreshed.status == "stopped"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.completed_steps == ["ingest"]
+    assert refreshed.step_index == 1
+    assert refreshed.state_json["ingest"] == "done"
+    assert refreshed.current_step == "Stopped by you"
+    assert not chat_control.is_stop_requested(task.id)
+    assert list(session.scalars(select(Message))) == []
+
+
+def test_durable_stopped_task_is_not_reclaimable(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    task.status = "stopped"
+    task.lease_expires_at = None
+    session.add(task)
+    session.commit()
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    assert calls == []

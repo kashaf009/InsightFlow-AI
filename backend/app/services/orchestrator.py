@@ -44,6 +44,8 @@ from ..schemas.cleaning import (
 )
 from ..schemas.dashboards import DashboardSpec
 from ..schemas.profiles import DatasetProfile
+from ..services import chat_control
+from ..services.agent_events import STEP_PHASE, eta_payload, thought_event_name
 from ..services.auto_analysis import (
     run_document_analysis,
     run_tabular_analysis,
@@ -57,6 +59,7 @@ from ..services.parquet import table_to_parquet
 from ..services.profile import profile_parquet
 from ..services.report_content import build_report_content
 from ..services.storage import StorageAdapter
+from ..services.task_estimates import task_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +89,26 @@ STAGE_LABELS = {
     "summarize": "Preparing your summary",
     "dashboard": "Building your dashboard",
     "report": "Writing your report",
+}
+STAGE_ACTIVITY = {
+    "ingest": "planning",
+    "assess": "planning",
+    "clean": "planning",
+    "validate": "planning",
+    "analyze": "researching",
+    "summarize": "generating",
+    "dashboard": "exporting",
+    "report": "exporting",
+}
+STAGE_NARRATION = {
+    "ingest": "Planning: inspecting your file and storing a private copy.",
+    "assess": "Planning: checking quality before changing any values.",
+    "clean": "Planning: cleaning only what needs fixing.",
+    "validate": "Planning: validating the stored dataset.",
+    "analyze": "Researching: exploring patterns in the persisted data.",
+    "summarize": "Generating: preparing a concise summary of the findings.",
+    "dashboard": "Exporting: building your dashboard.",
+    "report": "Exporting: writing your report.",
 }
 
 
@@ -141,7 +164,13 @@ def run_task(
     active_engine = engine or get_engine(database_url or "")
     with Session(active_engine) as session:
         task = session.get(AgentTask, task_id)
-        if task is None or task.status in {"completed", "failed", "cancelled"}:
+        if task is None or task.status in {
+            "completed",
+            "failed",
+            "cancelled",
+            "stopped",
+            "paused",
+        }:
             return
         if task.task_type not in ANALYSIS_TASK_TYPES:
             logger.debug(
@@ -177,12 +206,15 @@ def run_task(
             action or "-",
         )
 
+        chat_control.register(task.id)
         try:
             for stage in stages:
                 if stage in completed:
                     continue
                 if stage == "summarize" and action:
                     continue
+                _check_chat_control(session, task)
+                _emit_stage_start(session, task, stage)
                 _publish_task(task)
                 logger.info("agent stage start task_id=%s stage=%s", task.id, stage)
                 stage_started = time.perf_counter()
@@ -217,6 +249,14 @@ def run_task(
                             )
                             completed.append(stage)
                             _checkpoint(session, task, completed, stage, state)
+                            _check_chat_control(session, task)
+                            _emit_stage_complete(
+                                session,
+                                task,
+                                stage,
+                                status="warning",
+                                message=f"I could not finish the {stage}: {_safe_message(exc)}",
+                            )
                             continue
                         raise
                 else:
@@ -232,6 +272,8 @@ def run_task(
                     )
                 completed.append(stage)
                 _checkpoint(session, task, completed, stage, state)
+                _check_chat_control(session, task)
+                _emit_stage_complete(session, task, stage)
                 logger.info(
                     "agent stage complete task_id=%s stage=%s duration_ms=%s",
                     task.id,
@@ -245,6 +287,20 @@ def run_task(
             if action:
                 _complete_action(session, task, conversation, state, action)
                 return
+        except chat_control.ChatPaused:
+            AgentTaskRepository.pause(session, task)
+            logger.info(
+                "agent task paused task_id=%s conversation_id=%s",
+                task.id,
+                task.conversation_id,
+            )
+        except chat_control.ChatStopped:
+            AgentTaskRepository.stop(session, task)
+            logger.info(
+                "agent task stopped task_id=%s conversation_id=%s",
+                task.id,
+                task.conversation_id,
+            )
         except UploadValidationError as exc:
             _fail_task(
                 session,
@@ -286,6 +342,62 @@ def run_task(
                 next_step="Retry the request or upload the file again.",
                 detail=_safe_message(exc),
             )
+        finally:
+            chat_control.clear(task.id)
+
+
+def _check_chat_control(session: Session, task: AgentTask) -> None:
+    """Observe durable status first, then the in-process fast signal."""
+
+    session.refresh(task)
+    if task.status == "stopped":
+        raise chat_control.ChatStopped()
+    if task.status == "paused":
+        raise chat_control.ChatPaused()
+    chat_control.raise_if_requested(task.id)
+
+
+def _emit_stage_start(session: Session, task: AgentTask, stage: str) -> None:
+    """Persist and broadcast the start of one narrated pipeline stage."""
+
+    _emit(
+        session,
+        task,
+        "action",
+        STAGE_NARRATION.get(stage, f"Working on {stage}."),
+        {
+            "phase": STEP_PHASE,
+            "node": stage,
+            "status": "running",
+            "stage": stage,
+            "activity": STAGE_ACTIVITY.get(stage, "planning"),
+        },
+    )
+
+
+def _emit_stage_complete(
+    session: Session,
+    task: AgentTask,
+    stage: str,
+    *,
+    status: str = "completed",
+    message: str | None = None,
+) -> None:
+    """Persist and broadcast the end of one narrated pipeline stage."""
+
+    _emit(
+        session,
+        task,
+        "observation",
+        message or f"Finished: {STAGE_LABELS.get(stage, stage)}.",
+        {
+            "phase": STEP_PHASE,
+            "node": stage,
+            "status": status,
+            "stage": stage,
+            "activity": STAGE_ACTIVITY.get(stage, "planning"),
+        },
+    )
 
 
 def _execute_stage(
@@ -1089,47 +1201,45 @@ def _checkpoint(
 
 
 def _publish_task(task: AgentTask) -> None:
-    event_bus.publish(
-        task.conversation_id,
-        {
-            "type": "task",
-            "task": {
-                "id": str(task.id),
-                "status": task.status,
-                "progress_percent": task.progress_percent,
-                "current_step": task.current_step,
-                "completed_steps": list(task.completed_steps or []),
-                "step_index": task.step_index,
-                "error": task.error_json,
-            },
-        },
-    )
+    event_bus.publish(task.conversation_id, {"type": "task", "task": task_snapshot(task)})
+    event_bus.publish(task.conversation_id, eta_payload(task))
 
 
 def _emit(
     session: Session,
     task: AgentTask,
-    thought_type: str,
+    kind: str,
     content: str,
     metadata: dict[str, Any] | None = None,
 ) -> None:
+    """Persist one thought row and publish its typed live event.
+
+    Only ``thought`` rows are persisted. The source node and status stay in
+    ``metadata_json`` so replay can rebuild the same typed event.
+    """
+
+    stored_metadata = dict(metadata or {})
+    stored_metadata.setdefault("kind", kind)
+    stored_metadata.setdefault("phase", STEP_PHASE)
+    stored_metadata.setdefault("node", "analysis")
+    stored_metadata.setdefault("status", kind)
     thought = AgentThoughtRepository.create(
         session,
         task.id,
         task.conversation_id,
-        thought_type,
+        "thought",
         content,
-        metadata or {},
+        stored_metadata,
     )
     event_bus.publish(
         task.conversation_id,
         {
-            "type": "thought",
+            "type": thought_event_name(stored_metadata),
             "id": str(thought.id),
             "task_id": str(task.id),
-            "thought_type": thought.thought_type,
+            "thought_type": "thought",
             "content": thought.content,
-            "metadata": thought.metadata_json,
+            "metadata": stored_metadata,
             "created_at": thought.created_at.isoformat(),
         },
     )
