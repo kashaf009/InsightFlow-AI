@@ -210,15 +210,9 @@ def test_report_stage_persists_and_broadcasts_chat_artifact(
     )
     assert any(message.metadata_json.get("artifact") == artifact for message in messages)
 
-    thoughts = list(
-        session.scalars(
-            select(AgentThought).where(AgentThought.task_id == task.id)
-        )
-    )
+    thoughts = list(session.scalars(select(AgentThought).where(AgentThought.task_id == task.id)))
     artifact_thoughts = [
-        thought
-        for thought in thoughts
-        if thought.metadata_json.get("phase") == "artifact"
+        thought for thought in thoughts if thought.metadata_json.get("phase") == "artifact"
     ]
     assert len(artifact_thoughts) == 1
     assert artifact_thoughts[0].metadata_json["artifact"] == artifact

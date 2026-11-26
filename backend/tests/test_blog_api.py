@@ -522,9 +522,12 @@ def test_pause_preserves_checkpoint_document_and_thread(
     assert task_after.state_json == checkpoint
     assert document_after.status == document_status
     assert document_after.content_markdown == document_markdown
-    assert len(
-        session.scalars(select(Message).where(Message.conversation_id == conversation_id)).all()
-    ) == message_count
+    assert (
+        len(
+            session.scalars(select(Message).where(Message.conversation_id == conversation_id)).all()
+        )
+        == message_count
+    )
 
     state = client.get(
         f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/state",

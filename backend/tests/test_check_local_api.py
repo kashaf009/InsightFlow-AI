@@ -123,9 +123,7 @@ def test_browser_origin_allows_https_and_same_origin_api() -> None:
     https_api = check_local_api.check_browser_origin(
         "https://api.example/api/v1", "https://app.example"
     )
-    relative_api = check_local_api.check_browser_origin(
-        "/api/v1", "https://app.example"
-    )
+    relative_api = check_local_api.check_browser_origin("/api/v1", "https://app.example")
 
     assert https_api.ok
     assert relative_api.ok

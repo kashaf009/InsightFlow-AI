@@ -74,9 +74,7 @@ _PAUSABLE_STATUSES = frozenset({"pending", "running"})
 _STOPPABLE_STATUSES = frozenset({"pending", "running", "paused"})
 # A terminal replay still closes the SSE stream and gives late subscribers the
 # typed control event instead of leaving them waiting for a live frame.
-_STREAM_TERMINAL_STATUSES = frozenset(
-    {"completed", "failed", "cancelled", "stopped", "paused"}
-)
+_STREAM_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "stopped", "paused"})
 
 
 def _conversation_response(conversation) -> ConversationResponse:
@@ -157,9 +155,7 @@ def _control_chat_task(
     user: CurrentUser,
     session: Session,
 ) -> ChatControlAccepted:
-    conversation = _owned_chat_conversation(
-        session, project_id, session_id, owner_id_for(user)
-    )
+    conversation = _owned_chat_conversation(session, project_id, session_id, owner_id_for(user))
     task = AgentTaskRepository.get_active_for_conversation(session, conversation.id)
     if task is None or task.task_type not in ANALYSIS_TASK_TYPES:
         return ChatControlAccepted(task_id=None, status="idle", message="No active task.")
@@ -638,9 +634,7 @@ async def stream_chat(
                 for thought in fresh:
                     yield _thought_sse(thought)
                     last_seen = thought.created_at
-                task = AgentTaskRepository.get_latest_for_conversation(
-                    db_session, conversation.id
-                )
+                task = AgentTaskRepository.get_latest_for_conversation(db_session, conversation.id)
                 if task is not None and task.task_type in ANALYSIS_TASK_TYPES:
                     replay, finished = _task_replay_events(task)
                     for event in replay:
