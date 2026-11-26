@@ -107,3 +107,27 @@ def test_cors_check_rejects_a_different_allowed_origin() -> None:
     assert not result.ok
     assert "http://example.com" in result.detail
     assert "http://localhost:3000" in result.detail
+
+
+def test_browser_origin_flags_mixed_content() -> None:
+    result = check_local_api.check_browser_origin(
+        "http://localhost:8000/api/v1", "https://app.example"
+    )
+
+    assert not result.ok
+    assert "mixed content" in result.detail
+    assert "HTTPS API URL or a same-origin proxy" in result.detail
+
+
+def test_browser_origin_allows_https_and_same_origin_api() -> None:
+    https_api = check_local_api.check_browser_origin(
+        "https://api.example/api/v1", "https://app.example"
+    )
+    relative_api = check_local_api.check_browser_origin(
+        "/api/v1", "https://app.example"
+    )
+
+    assert https_api.ok
+    assert relative_api.ok
+    assert "without mixed-content blocking" in https_api.detail
+    assert "same-origin API path" in relative_api.detail

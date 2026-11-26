@@ -182,6 +182,20 @@ class BlogCancelAccepted(BaseModel):
     message: str
 
 
+class BlogControlRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: UUID | None = None
+
+
+class BlogPauseAccepted(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: UUID | None
+    status: Literal["paused", "idle"]
+    message: str
+
+
 class BlogMessageAccepted(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -32,7 +32,7 @@ import {
   type StreamEvent,
   type Upload,
 } from "@/lib/api/chat";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, formatApiError as formatError } from "@/lib/api/client";
 import { downloadReportPdf, getReport, type ReportDetail } from "@/lib/api/reports";
 import { openWorkspace } from "@/lib/api/workspace";
 
@@ -68,20 +68,12 @@ import {
   shouldIgnoreStreamEvent,
   shouldStartStreamFor,
   upsertConversation,
+  workspaceConnectionMessage,
   type ChatActivityItem,
   withOptimisticConversation,
 } from "./chat-workspace-model";
 import { WorkspaceEmblem3D } from "./WorkspaceEmblem3D";
 import { WorkspaceShell } from "./WorkspaceShell";
-
-function formatError(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError) {
-    return caught.nextStep && caught.nextStep !== "Try again."
-      ? `${caught.message} ${caught.nextStep}`
-      : caught.message;
-  }
-  return fallback;
-}
 
 const CONVERSATION_KEY = "insightflow.chat.conversation";
 
@@ -428,11 +420,7 @@ export function ChatWorkspace({
           return null;
         }
         if (!options?.silent) {
-          setError(
-            caught instanceof ApiError
-              ? caught.message
-              : "The conversation could not be loaded.",
-          );
+          setError(formatError(caught, "The conversation could not be loaded."));
         }
         return null;
       }
@@ -558,11 +546,7 @@ export function ChatWorkspace({
             return;
           }
           if (event.type === "error") {
-            const message =
-              typeof event.error?.message === "string"
-                ? event.error.message
-                : "The analysis could not be completed.";
-            setError(message);
+            setError(formatError(event.error, "The analysis could not be completed."));
             return;
           }
           if (event.type === "paused" || event.type === "stopped") {
@@ -585,7 +569,12 @@ export function ChatWorkspace({
             onSessionExpired();
             return;
           }
-          setError("The live analysis stream disconnected. Reconnecting is safe.");
+          setError(
+            formatError(
+              caught,
+              "The live analysis stream disconnected. Reconnecting is safe.",
+            ),
+          );
         })
         .finally(() => {
           if (
@@ -610,18 +599,14 @@ export function ChatWorkspace({
         const workspace = await openWorkspace(accessToken);
         if (isCancelled?.()) return;
         if (!workspace.project_id) {
-          setError(
-            "Your workspace could not be created. Check the backend connection and try again.",
-          );
+          setError(workspaceConnectionMessage(null));
           return;
         }
         projectIdRef.current = workspace.project_id;
         setProjectId(workspace.project_id);
         const available = workspace.conversations;
         if (available.length === 0) {
-          setError(
-            "Your analysis chat could not be started. Reload the page to try again.",
-          );
+          setError(workspaceConnectionMessage(null));
           return;
         }
         if (isCancelled?.()) return;
@@ -660,7 +645,7 @@ export function ChatWorkspace({
           onSessionExpired();
           return;
         }
-        setError(formatError(caught, "The workspace could not be opened."));
+        setError(workspaceConnectionMessage(caught));
       } finally {
         if (!isCancelled?.()) setIsLoading(false);
       }
@@ -827,11 +812,7 @@ export function ChatWorkspace({
         onSessionExpired();
         return;
       }
-      setError(
-        caught instanceof ApiError
-          ? caught.message
-          : "Your decision could not be saved. Try again.",
-      );
+      setError(formatError(caught, "Your decision could not be saved. Try again."));
     } finally {
       setIsSending(false);
     }
@@ -1361,11 +1342,10 @@ export function ChatWorkspace({
                   role="alert"
                 >
                   <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#fca5a5]">
-                    Workspace unavailable
+                    Reconnecting to your workspace
                   </p>
                   <p className="mt-2 text-[14px] leading-6 text-[#b6c9e2]">
-                    {error ||
-                      "The workspace could not be opened. Check that the backend is running, your API URL is correct, and you are signed in."}
+                    {error || workspaceConnectionMessage(null)}
                   </p>
                   <button
                     className="ws-btn3d ws-btn3d--primary mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"

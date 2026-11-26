@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, apiBaseUrl, apiRequest } from "./client";
+import {
+  ApiError,
+  apiBaseUrl,
+  apiRequest,
+  browserRequestHint,
+  formatApiError,
+  normalizeApiError,
+} from "./client";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -36,7 +43,7 @@ describe("apiRequest network handling", () => {
     const err = await apiRequest("/workspace", "token").catch((e: unknown) => e);
 
     expect((err as ApiError).nextStep).toContain("Page origin: https://app.example");
-    expect((err as ApiError).nextStep).toContain("HTTPS page cannot call an HTTP API");
+    expect((err as ApiError).nextStep).toContain("HTTPS page cannot call this HTTP API");
   });
 
   it("does not retry writes", async () => {
@@ -85,6 +92,139 @@ describe("apiRequest network handling", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort));
 
     await expect(apiRequest("/workspace", "token")).rejects.toBe(abort);
+  });
+
+  it("normalizes a 504 timeout without exposing the raw code", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            code: "REQUEST_TIMEOUT",
+            message: "timeout",
+            next_step: "Try again.",
+          },
+        },
+        504,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await apiRequest("/workspace", "token", {
+      method: "POST",
+      body: "{}",
+    }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 504, code: "REQUEST_TIMEOUT" });
+    expect((err as ApiError).message).toBe("The request took too long.");
+    expect((err as ApiError).message).not.toContain("REQUEST_TIMEOUT");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizes 401 as a session problem and never retries it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            code: "AUTH_REQUIRED",
+            message: "Invalid token",
+            next_step: "Try again.",
+          },
+        },
+        401,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await apiRequest("/workspace", "token").catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 401, code: "AUTH_REQUIRED" });
+    expect((err as ApiError).message).toBe("Your session needs attention.");
+    expect((err as ApiError).nextStep).toContain("Sign in again");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizes 5xx envelopes without leaking INTERNAL_ERROR to the UI", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            code: "INTERNAL_ERROR",
+            message: "Boom",
+            next_step: "Retry the request.",
+          },
+        },
+        500,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await apiRequest("/workspace", "token", {
+      method: "POST",
+      body: "{}",
+    }).catch((e: unknown) => e);
+    const text = formatApiError(err, "Fallback");
+
+    expect(text).toContain("temporary problem");
+    expect(text).not.toContain("INTERNAL_ERROR");
+    expect(text).not.toContain("Boom");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a 504 on an idempotent read", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "REQUEST_TIMEOUT" } }, 504))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiRequest("/health", "token")).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds browser-origin guidance only for network failures", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://app.example", protocol: "https:" },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ error: { code: "INTERNAL_ERROR", message: "Boom" } }, 500),
+      )
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await apiRequest("/workspace", "token", {
+      method: "POST",
+      body: "{}",
+    }).catch((e: unknown) => e);
+
+    expect((err as ApiError).nextStep).not.toContain("Page origin");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits origin hints for same-origin network failures", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "http://localhost:8000", protocol: "http:" },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    const err = await apiRequest("/workspace", "token").catch((e: unknown) => e);
+
+    expect((err as ApiError).nextStep).not.toContain("Page origin");
+    expect((err as ApiError).nextStep).not.toContain("mixed-content");
+  });
+
+  it("normalizes stream error envelopes with snake_case next steps", () => {
+    const normalized = normalizeApiError({
+      code: "AGENT_TIMEOUT",
+      message: "The analysis took too long.",
+      next_step: "Try again.",
+    });
+
+    expect(normalized).toMatchObject({ status: 0, code: "AGENT_TIMEOUT" });
+    expect(normalized?.message).toBe("The request took too long.");
+    expect(formatApiError(normalized, "Fallback")).toContain("saved checkpoint");
+    expect(browserRequestHint("http://localhost:8000/api/v1")).toBe("");
   });
 });
 

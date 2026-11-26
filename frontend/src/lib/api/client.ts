@@ -39,6 +39,13 @@ const DEFAULT_API_BASE_URL = "http://localhost:8000/api/v1";
 const DEFAULT_INTERNAL_API_BASE_URL = "http://127.0.0.1:8000";
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 const RETRY_DELAYS_MS = [250, 750];
+const SESSION_ERROR_CODES = new Set(["AUTH_REQUIRED", "INVALID_TOKEN", "TOKEN_EXPIRED"]);
+const TIMEOUT_ERROR_CODES = new Set(["REQUEST_TIMEOUT", "AGENT_TIMEOUT"]);
+const TEMPORARY_API_CODES = new Set([
+  "INTERNAL_ERROR",
+  "UNAVAILABLE",
+  "AGENT_LLM_INVALID_OUTPUT",
+]);
 
 function stripTrailingSlashes(value: string): string {
   return value.replace(/\/+$/, "");
@@ -94,27 +101,169 @@ function resolveApiBaseUrl(): string {
 
 export const apiBaseUrl = resolveApiBaseUrl();
 
-function networkHint(): string {
+/**
+ * Browser-only hints for a failed request. A server that answered with an HTTP
+ * status already gave us the real problem, so callers must not add these hints
+ * to 4xx/5xx responses.
+ */
+export function browserRequestHint(url: string): string {
   if (typeof window === "undefined" || !window.location?.origin) return "";
-  const hints = [`Page origin: ${window.location.origin}.`];
-  if (window.location.protocol === "https:" && apiBaseUrl.startsWith("http://")) {
+
+  let page: URL;
+  let target: URL;
+  try {
+    page = new URL(window.location.origin);
+    target = new URL(url, page);
+  } catch {
+    return "";
+  }
+
+  const hints: string[] = [];
+  if (page.protocol === "https:" && target.protocol === "http:") {
     hints.push(
-      "An HTTPS page cannot call an HTTP API; use an HTTPS or same-origin proxy URL.",
+      `An HTTPS page cannot call this HTTP API at ${target.origin}; use an HTTPS or same-origin proxy URL.`,
     );
   }
-  return ` ${hints.join(" ")}`;
+  if (page.origin !== target.origin) {
+    hints.push(
+      `Page origin: ${page.origin}. API origin: ${target.origin}. Check NEXT_PUBLIC_API_BASE_URL and CORS.`,
+    );
+  }
+  return hints.length > 0 ? ` ${hints.join(" ")}` : "";
 }
 
-function networkError(cause: unknown): ApiError {
+export function networkError(cause: unknown, url: string = apiBaseUrl): ApiError {
   if (cause instanceof Error && cause.name === "AbortError") {
     throw cause;
   }
+  const hint = browserRequestHint(url);
   return new ApiError(
     0,
     "NETWORK_ERROR",
-    "Could not reach the InsightFlow API.",
-    `Check that the backend is running and NEXT_PUBLIC_API_BASE_URL is correct (${apiBaseUrl}), and that CORS allows this origin.${networkHint()}`,
+    "The API could not be reached.",
+    `Check that the backend is running and that this browser can reach ${url}.${hint}`,
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function toApiError(value: unknown): ApiError | null {
+  if (value instanceof ApiError) return value;
+  if (!isRecord(value) || typeof value.message !== "string") return null;
+
+  const status = typeof value.status === "number" ? value.status : 0;
+  const code =
+    typeof value.code === "string" && value.code.length > 0 ? value.code : "API_ERROR";
+  const nextStep =
+    typeof value.nextStep === "string"
+      ? value.nextStep
+      : typeof value.next_step === "string"
+        ? value.next_step
+        : "Try again.";
+  const requestId =
+    typeof value.requestId === "string"
+      ? value.requestId
+      : typeof value.request_id === "string"
+        ? value.request_id
+        : undefined;
+  const details = isRecord(value.details) ? (value.details as ErrorDetails) : undefined;
+
+  return new ApiError(status, code, value.message, nextStep, requestId, details);
+}
+
+function friendlyFields({
+  status,
+  code,
+  message,
+  nextStep,
+}: {
+  status: number;
+  code: string;
+  message: string;
+  nextStep: string;
+}): { message: string; nextStep: string } {
+  if (status === 401 || SESSION_ERROR_CODES.has(code)) {
+    return {
+      message: "Your session needs attention.",
+      nextStep: "Sign in again to continue.",
+    };
+  }
+  if (status === 504 || TIMEOUT_ERROR_CODES.has(code)) {
+    return {
+      message: "The request took too long.",
+      nextStep: "Try again. Any work that started continues from its saved checkpoint.",
+    };
+  }
+  if (status === 503 || code === "UNAVAILABLE") {
+    return {
+      message: "The API is starting or temporarily busy.",
+      nextStep: "Wait a moment and try again.",
+    };
+  }
+  if (status === 502 || status >= 500 || TEMPORARY_API_CODES.has(code)) {
+    return {
+      message: "The server had a temporary problem.",
+      nextStep:
+        "Try again in a moment. If it continues, share the request ID with support.",
+    };
+  }
+  return {
+    message: message.length > 0 ? message : "The request could not be completed.",
+    nextStep: nextStep.length > 0 ? nextStep : "Try again.",
+  };
+}
+
+/** Central parser for HTTP envelopes, SSE error frames, and plain failures. */
+export function normalizeApiError(value: unknown): ApiError | null {
+  const error = toApiError(value);
+  if (!error) return null;
+  // networkError() already has browser-specific guidance; do not replace it.
+  if (error.status === 0 && error.code === "NETWORK_ERROR") return error;
+
+  const fields = friendlyFields({
+    status: error.status,
+    code: error.code,
+    message: error.message,
+    nextStep: error.nextStep,
+  });
+  return new ApiError(
+    error.status,
+    error.code,
+    fields.message,
+    fields.nextStep,
+    error.requestId,
+    error.details,
+  );
+}
+
+/** User-facing text: never includes raw error codes such as INTERNAL_ERROR. */
+export function formatApiError(value: unknown, fallback: string): string {
+  const error = normalizeApiError(value);
+  if (!error) return fallback;
+  const nextStep = error.nextStep.trim();
+  if (!nextStep || nextStep === "Try again.") return error.message;
+  return `${error.message} ${nextStep}`;
+}
+
+export function isSessionApiError(value: unknown): boolean {
+  const error = toApiError(value);
+  return error !== null && (error.status === 401 || SESSION_ERROR_CODES.has(error.code));
+}
+
+export async function apiErrorFromResponse(response: Response): Promise<ApiError> {
+  const body = (await response.json().catch(() => ({}))) as ErrorEnvelope;
+  const error = body.error;
+  const raw = new ApiError(
+    response.status,
+    error?.code ?? "API_ERROR",
+    error?.message ?? "The request could not be completed.",
+    error?.next_step ?? "Try again.",
+    error?.request_id,
+    error?.details,
+  );
+  return normalizeApiError(raw) ?? raw;
 }
 
 function isRetryable(error: unknown): boolean {
@@ -167,27 +316,19 @@ async function performRequest<T>(
     headers["Content-Type"] = "application/json";
   }
 
+  const url = `${apiBaseUrl}${path}`;
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, {
+    response = await fetch(url, {
       ...options,
       headers,
     });
   } catch (cause) {
-    throw networkError(cause);
+    throw networkError(cause, url);
   }
 
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as ErrorEnvelope;
-    const error = body.error;
-    throw new ApiError(
-      response.status,
-      error?.code ?? "API_ERROR",
-      error?.message ?? "The request could not be completed.",
-      error?.next_step ?? "Try again.",
-      error?.request_id,
-      error?.details,
-    );
+    throw await apiErrorFromResponse(response);
   }
 
   if (response.status === 204) {

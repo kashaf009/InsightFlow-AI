@@ -2,7 +2,7 @@
 
 import React from "react";
 
-import { ApiError } from "@/lib/api/client";
+import { isSessionApiError, normalizeApiError } from "@/lib/api/client";
 
 export type RequestFailure = {
   code?: string;
@@ -11,19 +11,16 @@ export type RequestFailure = {
   requestId?: string;
 };
 
-export function isSessionError(error: unknown): boolean {
-  return (
-    error instanceof ApiError && (error.status === 401 || error.code === "AUTH_REQUIRED")
-  );
-}
+export const isSessionError = isSessionApiError;
 
 export function toRequestFailure(error: unknown): RequestFailure {
-  if (error instanceof ApiError) {
+  const normalized = normalizeApiError(error);
+  if (normalized) {
     return {
-      code: error.code,
-      message: error.message,
-      nextStep: error.nextStep,
-      requestId: error.requestId,
+      code: normalized.code,
+      message: normalized.message,
+      nextStep: normalized.nextStep,
+      requestId: normalized.requestId,
     };
   }
   return {

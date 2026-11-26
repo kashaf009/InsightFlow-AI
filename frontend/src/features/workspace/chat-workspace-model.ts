@@ -1,4 +1,5 @@
 import type { AgentTask, ChatArtifact, ChatState, Conversation } from "@/lib/api/chat";
+import { formatApiError } from "@/lib/api/client";
 
 const TERMINAL_TASK_STATUSES = new Set([
   "completed",
@@ -8,6 +9,13 @@ const TERMINAL_TASK_STATUSES = new Set([
   "stopped",
 ]);
 export const OPTIMISTIC_CONVERSATION_PREFIX = "optimistic-";
+
+export function workspaceConnectionMessage(error: unknown): string {
+  return formatApiError(
+    error,
+    "The workspace is reconnecting. Check the backend connection, then try again.",
+  );
+}
 
 /** Build the temporary sidebar entry shown while the create request is in flight. */
 export function createOptimisticConversation(

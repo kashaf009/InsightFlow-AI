@@ -14,7 +14,7 @@ from app.blog.schemas import (
     SectionPlan,
     SourceRecord,
 )
-from app.schemas.blog import BlogBriefInput
+from app.schemas.blog import BlogBriefInput, BlogControlRequest, BlogPauseAccepted
 from pydantic import ValidationError
 
 
@@ -175,3 +175,14 @@ def test_api_brief_input_round_trips_to_graph_brief() -> None:
     assert brief.audience == "founders"
     assert brief.tone == "practical"
     assert brief.target_word_count == 900
+
+
+def test_blog_pause_control_schema_accepts_only_paused_or_idle() -> None:
+    paused = BlogPauseAccepted(task_id=None, status="paused", message="Paused by you.")
+    idle = BlogPauseAccepted(task_id=None, status="idle", message="Nothing running.")
+
+    assert BlogControlRequest().task_id is None
+    assert paused.status == "paused"
+    assert idle.status == "idle"
+    with pytest.raises(ValidationError):
+        BlogPauseAccepted(task_id=None, status="cancelled", message="Stopped by you.")

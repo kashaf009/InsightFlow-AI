@@ -343,6 +343,15 @@ def test_recover_stale_blog_tasks(monkeypatch: pytest.MonkeyPatch, blog_task: An
         "upload_process",
         state_json={"upload_ids": []},
     )
+    paused_task = AgentTaskRepository.create(
+        session,
+        conversation.id,
+        project_id,
+        OWNER,
+        "blog_generate",
+        state_json={"graph_state": {"step": "writing"}},
+    )
+    AgentTaskRepository.pause(session, paused_task)
     started: list[UUID] = []
     monkeypatch.setattr(orchestration, "get_engine", lambda _url: session.get_bind())
     monkeypatch.setattr(
@@ -356,6 +365,7 @@ def test_recover_stale_blog_tasks(monkeypatch: pytest.MonkeyPatch, blog_task: An
     assert count == 1
     assert started == [task.id]
     assert analysis_task.id not in started
+    assert paused_task.id not in started
 
 
 def test_run_blog_task_drives_the_real_graph(blog_task: Any) -> None:
