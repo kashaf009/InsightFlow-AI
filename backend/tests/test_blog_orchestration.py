@@ -26,6 +26,7 @@ from app.db.repositories.agent_thoughts import AgentThoughtRepository
 from app.db.repositories.blog import BlogDocumentRepository
 from app.db.repositories.messages import MessageRepository
 from app.services.events import event_bus
+from langgraph.types import Overwrite
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -387,11 +388,14 @@ def test_pause_keeps_checkpoint_at_every_stage(
     assert document_after is not None
     assert document_after.status == document_status
     assert document_after.content_markdown == document_markdown
-    assert len(
-        session.scalars(
-            select(Message).where(Message.conversation_id == task.conversation_id)
-        ).all()
-    ) == message_count
+    assert (
+        len(
+            session.scalars(
+                select(Message).where(Message.conversation_id == task.conversation_id)
+            ).all()
+        )
+        == message_count
+    )
 
     event_types = [event.get("type") for event in _events(queue)]
     assert "task" in event_types
@@ -563,6 +567,95 @@ def test_initial_state_replays_checkpoint_without_allowing_spoofed_identity(
     assert state["plan"] == {"sections": [{"id": "kept"}]}
     assert state["task_id"] == str(task.id)
     assert state["owner_id"] == str(OWNER)
+
+
+def test_initial_state_replays_generated_content_from_checkpoint(blog_task: Any) -> None:
+    _session, _project_id, _conversation, _document, task = blog_task
+    state_json = dict(task.state_json or {})
+    state_json["graph_state"] = {
+        "router": {"mode": "research"},
+        "research": {"sources": [{"id": "s1", "url": "https://example.com"}]},
+        "source_urls": ["https://example.com"],
+        "plan": {"sections": [{"id": "kept"}]},
+        "section_tasks": [{"section": {"id": "kept"}}],
+        "worker_outputs": [{"section_id": "kept", "markdown": "## Kept\n\nReal body."}],
+        "worker_errors": [{"section_id": "kept", "code": "worker_failed"}],
+        "merged": {"title": "Kept", "markdown": "# Kept\n\n## Kept\n\nReal body."},
+        "quality": {"score": 0.9, "issues": []},
+        "repair_sections": ["kept"],
+        "seo": {"slug": "kept"},
+        "image_plan": {"required": False, "images": []},
+        "images": [{"spec_id": "img_01", "status": "ready"}],
+        "final": {"title": "Kept"},
+        "progress": {"percent": 50},
+        "owner_id": str(uuid4()),
+    }
+
+    state = orchestration._initial_state(task, state_json)
+
+    assert state["router"] == state_json["graph_state"]["router"]
+    assert state["research"] == state_json["graph_state"]["research"]
+    assert state["source_urls"] == state_json["graph_state"]["source_urls"]
+    assert state["section_tasks"] == state_json["graph_state"]["section_tasks"]
+    assert state["worker_outputs"] == state_json["graph_state"]["worker_outputs"]
+    assert state["worker_errors"] == state_json["graph_state"]["worker_errors"]
+    assert state["repair_sections"] == state_json["graph_state"]["repair_sections"]
+    assert state["images"] == state_json["graph_state"]["images"]
+    assert state["owner_id"] == str(OWNER)
+
+
+def test_state_patch_preserves_reducer_lists_and_respects_overwrite() -> None:
+    state: dict[str, Any] = {
+        "worker_outputs": [{"section_id": "a"}],
+        "warnings": ["first"],
+        "plan": {"title": "Original"},
+    }
+
+    orchestration._apply_state_patch(
+        state,
+        {
+            "worker_outputs": [{"section_id": "b"}],
+            "warnings": ["second"],
+            "plan": {"title": "Updated"},
+        },
+    )
+
+    assert state["worker_outputs"] == [{"section_id": "a"}, {"section_id": "b"}]
+    assert state["warnings"] == ["first", "second"]
+    assert state["plan"] == {"title": "Updated"}
+
+    orchestration._apply_state_patch(
+        state, {"worker_outputs": Overwrite(value=[{"section_id": "c"}])}
+    )
+    assert state["worker_outputs"] == [{"section_id": "c"}]
+
+
+def test_pause_after_writing_preserves_worker_drafts_for_resume(blog_task: Any) -> None:
+    session, _project_id, _conversation, _document, task = blog_task
+    updates = _updates()[:5]
+    queue = event_bus.subscribe(task.conversation_id)
+
+    class PausingGraph:
+        def stream(self, state: dict[str, Any], *, stream_mode: str | None = None) -> Any:
+            assert stream_mode == "updates"
+            yield from updates
+            request_pause(task.id)
+            raise BlogCancelled("Paused after writing.")
+
+    try:
+        _run(task, session, PausingGraph())  # type: ignore[arg-type]
+    finally:
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    refreshed = _refresh(session, task)
+    checkpoint = refreshed.state_json["graph_state"]
+    assert refreshed.status == "paused"
+    assert checkpoint["section_tasks"] == [1, 2, 3]
+    assert checkpoint["worker_outputs"] == [{"section_id": "a"}, {"section_id": "b"}]
+
+    restored = orchestration._initial_state(refreshed, dict(refreshed.state_json or {}))
+    assert restored["worker_outputs"] == checkpoint["worker_outputs"]
+    assert restored["section_tasks"] == checkpoint["section_tasks"]
 
 
 def test_resume_replays_checkpoint_after_clearing_a_stale_event(blog_task: Any) -> None:
