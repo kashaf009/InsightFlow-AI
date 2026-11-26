@@ -13,10 +13,12 @@ import {
   createOptimisticConversation,
   isOptimisticConversation,
   isStaleConversationResponse,
+  openReportPreview,
   pickFallbackConversation,
   pickRestoredConversation,
   removeConversation,
   parseChatArtifact,
+  reportPreviewLayout,
   restoreConversation,
   shouldIgnoreStreamEvent,
   shouldStartStreamFor,
@@ -380,5 +382,24 @@ describe("chat workspace conversation model", () => {
     } as unknown as ChatState;
 
     expect(collectChatArtifacts(state)).toEqual([parseChatArtifact(artifact)]);
+  });
+
+  it("opens a report preview without removing the chat column or composer", () => {
+    const reportId = openReportPreview({
+      id: "report-1",
+      report_id: "report-1",
+    });
+    const layout = reportPreviewLayout({ reportId, composerEnabled: true });
+
+    expect(layout).toEqual({
+      reportId: "report-1",
+      surface: "report-preview",
+      rightSideColumn: false,
+      chatVisible: true,
+      composerEnabled: true,
+    });
+    expect(reportPreviewLayout({ reportId: null, composerEnabled: false })).toMatchObject(
+      { surface: "none", chatVisible: true, composerEnabled: false },
+    );
   });
 });

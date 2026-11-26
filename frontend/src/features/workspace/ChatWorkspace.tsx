@@ -33,8 +33,11 @@ import {
   type Upload,
 } from "@/lib/api/chat";
 import { ApiError } from "@/lib/api/client";
-import { downloadReportPdf } from "@/lib/api/reports";
+import { downloadReportPdf, getReport, type ReportDetail } from "@/lib/api/reports";
 import { openWorkspace } from "@/lib/api/workspace";
+
+import { isSessionError, toRequestFailure, type RequestFailure } from "./States";
+import { ReportPreviewSurface } from "./ReportPreviewSurface";
 
 import {
   clearAllChatWorkspaces,
@@ -54,12 +57,14 @@ import {
   createOptimisticConversation,
   isOptimisticConversation,
   isStaleConversationResponse,
+  openReportPreview,
   pickFallbackConversation,
   pickRestoredConversation,
   removeConversation,
   restoreConversation,
   CHAT_ACTIVITY_ICONS,
   parseChatArtifact,
+  reportPreviewLayout,
   shouldIgnoreStreamEvent,
   shouldStartStreamFor,
   upsertConversation,
@@ -141,6 +146,10 @@ export function ChatWorkspace({
   const [isSending, setIsSending] = useState(false);
   const [isControlling, setIsControlling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [previewReportId, setPreviewReportId] = useState<string | null>(null);
+  const [previewReport, setPreviewReport] = useState<ReportDetail | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewFailure, setPreviewFailure] = useState<RequestFailure | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isSwitchingConversation, setIsSwitchingConversation] = useState(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
@@ -338,6 +347,43 @@ export function ChatWorkspace({
     [dispatch, restoreDraft, writeCachedState],
   );
 
+  const closeReportPreview = useCallback(() => {
+    setPreviewReportId(null);
+    setPreviewReport(null);
+    setPreviewFailure(null);
+    setPreviewLoading(false);
+  }, []);
+
+  const loadPreviewReport = useCallback(
+    async (reportId: string) => {
+      setPreviewLoading(true);
+      setPreviewFailure(null);
+      setPreviewReport(null);
+      try {
+        setPreviewReport(await getReport(accessToken, reportId));
+      } catch (caught) {
+        if (isSessionError(caught)) {
+          onSessionExpired();
+          closeReportPreview();
+        } else {
+          setPreviewFailure(toRequestFailure(caught));
+        }
+      } finally {
+        setPreviewLoading(false);
+      }
+    },
+    [accessToken, closeReportPreview, onSessionExpired],
+  );
+
+  const openReportPreviewForArtifact = useCallback(
+    (artifact: ChatArtifact) => {
+      const reportId = openReportPreview(artifact);
+      setPreviewReportId(reportId);
+      void loadPreviewReport(reportId);
+    },
+    [loadPreviewReport],
+  );
+
   const clearConversationView = useCallback(() => {
     dispatch(setMessages([]));
     dispatch(setThoughts([]));
@@ -349,7 +395,8 @@ export function ChatWorkspace({
     setInput("");
     setFiles([]);
     setError(null);
-  }, [dispatch]);
+    closeReportPreview();
+  }, [closeReportPreview, dispatch]);
 
   const loadState = useCallback(
     async (
@@ -1070,6 +1117,10 @@ export function ChatWorkspace({
     isSwitchingConversation,
     hasContent: Boolean(input.trim() || files.length > 0),
   });
+  const previewLayout = reportPreviewLayout({
+    reportId: previewReportId,
+    composerEnabled: canSend,
+  });
   const canControlTaskRun = canControlTask({
     isStreaming,
     status: currentTask?.status ?? null,
@@ -1339,6 +1390,7 @@ export function ChatWorkspace({
                   accessToken={accessToken}
                   artifacts={artifacts.slice(-3)}
                   onError={setError}
+                  onPreview={openReportPreviewForArtifact}
                 />
               ) : null}
 
@@ -1703,6 +1755,20 @@ export function ChatWorkspace({
           </aside>
         </div>
       ) : null}
+
+      {previewLayout.surface === "report-preview" && previewLayout.reportId ? (
+        <ReportPreviewSurface
+          accessToken={accessToken}
+          failure={previewFailure}
+          isLoading={previewLoading}
+          onClose={closeReportPreview}
+          onRegenerated={setPreviewReport}
+          onRetry={() => void loadPreviewReport(previewLayout.reportId ?? "")}
+          onSessionExpired={onSessionExpired}
+          report={previewReport}
+          reportId={previewLayout.reportId}
+        />
+      ) : null}
     </WorkspaceShell>
   );
 }
@@ -1711,10 +1777,12 @@ function ChatArtifactList({
   artifacts,
   accessToken,
   onError,
+  onPreview,
 }: {
   artifacts: ChatArtifact[];
   accessToken: string;
   onError: (message: string) => void;
+  onPreview: (artifact: ChatArtifact) => void;
 }) {
   return (
     <section
@@ -1728,6 +1796,7 @@ function ChatArtifactList({
           artifact={artifact}
           key={artifact.id}
           onError={onError}
+          onPreview={onPreview}
         />
       ))}
     </section>
@@ -1738,10 +1807,12 @@ function ChatReportArtifactCard({
   artifact,
   accessToken,
   onError,
+  onPreview,
 }: {
   artifact: ChatArtifact;
   accessToken: string;
   onError: (message: string) => void;
+  onPreview: (artifact: ChatArtifact) => void;
 }) {
   const [isDownloading, setIsDownloading] = useState(false);
   const details = [
@@ -1781,15 +1852,16 @@ function ChatReportArtifactCard({
           </p>
         ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Link
+          <button
             className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-3 py-1.5 text-[12px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
-            href={artifact.preview_url ?? `/reports/${encodeURIComponent(artifact.id)}`}
+            onClick={() => onPreview(artifact)}
+            type="button"
           >
             <span aria-hidden="true" className="ws-icon text-[15px]">
               open_in_new
             </span>
             Open preview
-          </Link>
+          </button>
           <button
             className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] px-3 py-1.5 text-[12px] font-semibold text-[#bae6fd] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
             disabled={isDownloading}

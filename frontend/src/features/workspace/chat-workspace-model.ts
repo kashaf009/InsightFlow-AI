@@ -384,6 +384,38 @@ function rememberArtifact(
   artifacts.push(candidate);
 }
 
+export type ChatPreviewLayout = {
+  reportId: string | null;
+  surface: "none" | "report-preview";
+  rightSideColumn: false;
+  chatVisible: true;
+  composerEnabled: boolean;
+};
+
+/** Resolve the report id used by the dedicated preview surface. */
+export function openReportPreview(
+  artifact: Pick<ChatArtifact, "id" | "report_id">,
+): string {
+  return artifact.report_id || artifact.id;
+}
+
+/** Preview is an overlay surface; the chat column and composer stay available. */
+export function reportPreviewLayout({
+  reportId,
+  composerEnabled,
+}: {
+  reportId: string | null;
+  composerEnabled: boolean;
+}): ChatPreviewLayout {
+  return {
+    reportId,
+    surface: reportId ? "report-preview" : "none",
+    rightSideColumn: false,
+    chatVisible: true,
+    composerEnabled,
+  };
+}
+
 /** Collect artifacts from messages and task state so reload keeps the cards. */
 export function collectChatArtifacts(state: ChatState): ChatArtifact[] {
   const artifacts: ChatArtifact[] = [];
