@@ -423,14 +423,12 @@ export function ChatWorkspace({
           return;
         }
         setProjectId(workspace.project_id);
-        let available = workspace.conversations;
+        const available = workspace.conversations;
         if (available.length === 0) {
-          const conversation = await createConversation(
-            accessToken,
-            workspace.project_id,
-            "New analysis",
+          setError(
+            "Your analysis chat could not be started. Reload the page to try again.",
           );
-          available = [conversation];
+          return;
         }
         if (isCancelled?.()) return;
         setConversations(available);
