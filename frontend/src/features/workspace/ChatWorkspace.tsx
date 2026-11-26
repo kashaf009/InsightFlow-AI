@@ -38,6 +38,8 @@ import {
   type ChatDraftSnapshot,
 } from "./chat-workspace-cache";
 import {
+  canComposerEdit,
+  canComposerSend,
   commitOptimisticConversation,
   createOptimisticConversation,
   isOptimisticConversation,
@@ -554,8 +556,12 @@ export function ChatWorkspace({
 
   async function handleSend() {
     if ((!input.trim() && files.length === 0) || isSending) return;
-    if (isCreatingConversation) {
-      setError("A new conversation is starting. Try again in a moment.");
+    if (isCreatingConversation || isCreatingRef.current) {
+      setError("A new conversation is starting. Your message is still saved as a draft.");
+      return;
+    }
+    if (isSwitchingConversation) {
+      setError("This conversation is loading. Your message is still saved as a draft.");
       return;
     }
     if (!projectId) {
@@ -887,7 +893,14 @@ export function ChatWorkspace({
   const hasConversation = Boolean(currentConversationId);
   const showWorkspaceError = !workspaceReady && !isLoading;
   const isConversationBusy = isSwitchingConversation || isCreatingConversation;
-  const canSend = workspaceReady && !isSending && !isConversationBusy;
+  const canType = canComposerEdit({ workspaceReady, isLoading });
+  const canSend = canComposerSend({
+    workspaceReady,
+    isSending,
+    isCreatingConversation,
+    isSwitchingConversation,
+    hasContent: Boolean(input.trim() || files.length > 0),
+  });
   const showEmptyPrompt =
     workspaceReady &&
     !isLoading &&
@@ -994,6 +1007,7 @@ export function ChatWorkspace({
                     History
                   </button>
                   <button
+                    aria-label="Start a new conversation"
                     className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady || isCreatingConversation}
                     onClick={() => void handleNewConversation()}
@@ -1240,7 +1254,7 @@ export function ChatWorkspace({
                 <button
                   aria-label="Attach documents"
                   className="ws-btn3d ws-btn3d--ghost ws-btn3d--icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#93aac8] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={!canSend}
+                  disabled={!canType}
                   onClick={() => fileInputRef.current?.click()}
                   type="button"
                 >
@@ -1251,7 +1265,7 @@ export function ChatWorkspace({
                 <textarea
                   aria-label="Message the data analyst"
                   className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#eef7ff] placeholder:text-[#7f9ab9] focus:outline-none disabled:cursor-not-allowed"
-                  disabled={!workspaceReady || isSending || isConversationBusy}
+                  disabled={!canType}
                   onChange={(event) => {
                     setInput(event.target.value);
                     persistDraft(
@@ -1283,7 +1297,7 @@ export function ChatWorkspace({
                 />
                 <button
                   className="ws-btn3d ws-btn3d--primary inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#38bdf8] px-4 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={!canSend || (!input.trim() && files.length === 0)}
+                  disabled={!canSend}
                   onClick={() => void handleSend()}
                   type="button"
                 >

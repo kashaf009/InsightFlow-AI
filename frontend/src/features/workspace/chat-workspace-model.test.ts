@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Conversation } from "@/lib/api/chat";
 
 import {
+  canComposerEdit,
+  canComposerSend,
   commitOptimisticConversation,
   createOptimisticConversation,
   isOptimisticConversation,
@@ -125,6 +127,24 @@ describe("chat workspace conversation model", () => {
     expect(pickRestoredConversation([first, second], "c2")).toEqual(second);
     expect(pickRestoredConversation([first, second], "missing")).toEqual(first);
     expect(pickRestoredConversation([], "c1")).toBeNull();
+  });
+
+  it("keeps the composer editable while a task is busy", () => {
+    expect(canComposerEdit({ workspaceReady: true, isLoading: false })).toBe(true);
+    expect(canComposerEdit({ workspaceReady: false, isLoading: false })).toBe(false);
+
+    const busy = {
+      workspaceReady: true,
+      isSending: true,
+      isCreatingConversation: false,
+      isSwitchingConversation: false,
+      hasContent: true,
+    };
+    expect(canComposerSend(busy)).toBe(false);
+    expect(canComposerSend({ ...busy, isSending: false })).toBe(true);
+    expect(canComposerSend({ ...busy, isSending: false, hasContent: false })).toBe(false);
+    expect(canComposerSend({ ...busy, isCreatingConversation: true })).toBe(false);
+    expect(canComposerSend({ ...busy, isSwitchingConversation: true })).toBe(false);
   });
 
   it("only reconnects streams for active tasks", () => {

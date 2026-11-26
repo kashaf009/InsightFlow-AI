@@ -94,6 +94,36 @@ describe("chat workspace cache", () => {
     expect(fromStorage?.draft?.text).toBe("Draft");
   });
 
+  it("keeps drafts isolated across conversations for one owner", () => {
+    const scope = "user-conversation-drafts";
+    const storage = fakeStorage();
+    vi.stubGlobal("window", { localStorage: storage });
+    const now = 1_500_000;
+    const options = (conversationId: string) => ({
+      scope,
+      conversationId,
+      storage,
+      now: () => now,
+    });
+
+    writeChatWorkspace(options("conv-a"), makeState("conv-a"), {
+      text: "Draft A",
+      attachmentNames: ["a.csv"],
+      updatedAt: now,
+    });
+    writeChatWorkspace(options("conv-b"), makeState("conv-b"), {
+      text: "Draft B",
+      attachmentNames: ["b.csv"],
+      updatedAt: now,
+    });
+
+    expect(readChatWorkspace(options("conv-a"))?.draft?.text).toBe("Draft A");
+    expect(readChatWorkspace(options("conv-b"))?.draft?.text).toBe("Draft B");
+
+    clearChatWorkspace(options("conv-a"));
+    expect(readChatWorkspace(options("conv-b"))?.draft?.text).toBe("Draft B");
+  });
+
   it("isolates identical conversation ids across owner/session scopes", () => {
     const storage = fakeStorage();
     vi.stubGlobal("window", { localStorage: storage });

@@ -125,6 +125,39 @@ export function pickRestoredConversation(
   return conversations.find((item) => item.id === storedId) ?? conversations[0] ?? null;
 }
 
+/** The composer stays open while a task is running; only sending is paused. */
+export function canComposerEdit({
+  workspaceReady,
+  isLoading,
+}: {
+  workspaceReady: boolean;
+  isLoading: boolean;
+}): boolean {
+  return workspaceReady && !isLoading;
+}
+
+export function canComposerSend({
+  workspaceReady,
+  isSending,
+  isCreatingConversation,
+  isSwitchingConversation,
+  hasContent,
+}: {
+  workspaceReady: boolean;
+  isSending: boolean;
+  isCreatingConversation: boolean;
+  isSwitchingConversation: boolean;
+  hasContent: boolean;
+}): boolean {
+  return (
+    workspaceReady &&
+    !isSending &&
+    !isCreatingConversation &&
+    !isSwitchingConversation &&
+    hasContent
+  );
+}
+
 /** Only active tasks should reconnect a stream. */
 export function shouldStartStreamFor(task: Pick<AgentTask, "status"> | null): boolean {
   return Boolean(task && !TERMINAL_TASK_STATUSES.has(task.status));
