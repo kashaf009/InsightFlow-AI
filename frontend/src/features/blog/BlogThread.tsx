@@ -65,8 +65,10 @@ export function BlogThread({
   isGenerating,
   hasDocument,
   onPreview,
-  onStop,
-  isStopping = false,
+  onPause,
+  onResume,
+  isPausing = false,
+  isResuming = false,
 }: {
   messages: BlogMessage[];
   task: BlogTaskSnapshot | null;
@@ -74,8 +76,10 @@ export function BlogThread({
   isGenerating: boolean;
   hasDocument: boolean;
   onPreview?: () => void;
-  onStop?: () => void;
-  isStopping?: boolean;
+  onPause?: () => void;
+  onResume?: () => void;
+  isPausing?: boolean;
+  isResuming?: boolean;
 }) {
   const latestThought = latestBlogThought(thoughts, task?.id);
   const timeline = liveBlogTimeline(thoughts, task?.id);
@@ -170,18 +174,18 @@ export function BlogThread({
               </ul>
             ) : null}
           </div>
-          {onStop ? (
+          {onPause ? (
             <button
-              aria-label="Stop generation"
+              aria-label="Pause generation"
               className="ws-btn3d ws-btn3d--ghost inline-flex shrink-0 items-center gap-2 !rounded-xl !border-red-300/25 !px-3 !py-2 text-[12.5px] font-semibold text-red-200 disabled:opacity-60"
-              disabled={isStopping}
-              onClick={onStop}
+              disabled={isPausing}
+              onClick={onPause}
               type="button"
             >
               <span aria-hidden="true" className="ws-icon text-[16px] leading-none">
-                stop
+                pause
               </span>
-              {isStopping ? "Stopping" : "Stop"}
+              {isPausing ? "Pausing" : "Pause"}
             </button>
           ) : null}
         </div>
@@ -232,6 +236,53 @@ export function BlogThread({
               You can refine the brief and try again. Previous drafts stay available.
             </p>
           </div>
+        </div>
+      ) : null}
+
+      {!isGenerating && task?.status === "paused" ? (
+        <div
+          className="ws-blog-complete !rounded-2xl !border-blog-glow/20 !bg-gradient-to-br !from-[#0d2d54]/80 !to-blog-deep/85 !p-4 !shadow-[0_16px_40px_rgba(2,10,26,0.3)]"
+          data-blog-reveal
+          role="status"
+        >
+          <span aria-hidden="true" className="ws-icon text-[20px] text-blog-glow">
+            pause_circle
+          </span>
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-blog-foam">Paused by you</p>
+            <p className="mt-0.5 text-xs text-blog-mist">
+              Your draft, sources, images, and checkpoint are saved. Resume to continue
+              from here.
+            </p>
+          </div>
+          {hasDocument && onPreview ? (
+            <button
+              className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3.5 !py-2 text-[12.5px] font-semibold"
+              data-blog-magnetic
+              onClick={onPreview}
+              type="button"
+            >
+              <span aria-hidden="true" className="ws-icon text-[16px]">
+                visibility
+              </span>
+              Preview
+            </button>
+          ) : null}
+          {onResume ? (
+            <button
+              aria-label="Resume generation"
+              className="ws-btn3d ws-btn3d--primary !gap-2 !rounded-xl !px-3.5 !py-2 text-[12.5px] font-semibold"
+              data-blog-magnetic
+              disabled={isResuming}
+              onClick={onResume}
+              type="button"
+            >
+              <span aria-hidden="true" className="ws-icon text-[16px]">
+                play_arrow
+              </span>
+              {isResuming ? "Resuming" : "Resume"}
+            </button>
+          ) : null}
         </div>
       ) : null}
 

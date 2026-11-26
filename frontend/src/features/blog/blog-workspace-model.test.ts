@@ -14,6 +14,7 @@ import {
   compactCachedBlogState,
   deriveBlogViewState,
   isBlogPreviewNotReady,
+  isBlogStopCommand,
   isBlogUnauthorized,
   isSubmitShortcut,
   normalizeKeywords,
@@ -22,6 +23,7 @@ import {
   resolveTargetWordCount,
   selectRestoredSession,
   serializeCachedBlogState,
+  shouldStartBlogStreamFor,
   validateBlogBrief,
 } from "./blog-workspace-model";
 
@@ -76,6 +78,21 @@ describe("blog workspace model", () => {
     expect(isSubmitShortcut("Enter", false, true)).toBe(true);
     expect(isSubmitShortcut("Enter", false, false)).toBe(false);
     expect(isSubmitShortcut("a", true, false)).toBe(false);
+  });
+
+  it("recognizes a typed stop command without treating it as a brief", () => {
+    expect(isBlogStopCommand("stop")).toBe(true);
+    expect(isBlogStopCommand("  STOP  ")).toBe(true);
+    expect(isBlogStopCommand("stop please")).toBe(false);
+    expect(isBlogStopCommand("Write a guide to data quality")).toBe(false);
+  });
+
+  it("does not reopen a stream for a paused task", () => {
+    expect(shouldStartBlogStreamFor({ status: "running" })).toBe(true);
+    expect(shouldStartBlogStreamFor({ status: "pending" })).toBe(true);
+    expect(shouldStartBlogStreamFor({ status: "paused" })).toBe(false);
+    expect(shouldStartBlogStreamFor({ status: "cancelled" })).toBe(false);
+    expect(shouldStartBlogStreamFor(null)).toBe(false);
   });
 
   it("resolves fixed and custom word counts within bounds", () => {
@@ -166,6 +183,20 @@ describe("blog workspace model", () => {
         },
       }),
     ).toBe("generating");
+    expect(
+      deriveBlogViewState({
+        ...base,
+        task: {
+          id: "t1",
+          status: "paused",
+          progress_percent: 20,
+          current_step: "Paused by you",
+          completed_steps: [],
+          step_index: 0,
+          error: null,
+        },
+      }),
+    ).toBe("ready");
     expect(deriveBlogViewState({ ...base, messages: [{ id: "m1" }] })).toBe("ready");
     expect(deriveBlogViewState(base)).toBe("empty");
   });

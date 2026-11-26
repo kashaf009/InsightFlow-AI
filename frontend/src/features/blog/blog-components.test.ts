@@ -72,11 +72,27 @@ describe("BlogComposer", () => {
     expect(markup).not.toContain("Audience");
   });
 
-  it("keeps the composer locked while the agent is busy", () => {
+  it("keeps the composer locked while the brief is being sent", () => {
     const markup = renderToStaticMarkup(
-      React.createElement(BlogComposer, { ...base, disabled: true }),
+      React.createElement(BlogComposer, { ...base, busy: true }),
     );
     expect(markup).toContain("disabled");
+  });
+
+  it("keeps the composer editable during generation and teaches typed stop", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogComposer, {
+        ...base,
+        onStop: () => undefined,
+        value: "",
+      }),
+    );
+
+    const textarea = markup.match(/<textarea[^>]*>/)?.[0] ?? "";
+    expect(textarea).not.toContain("disabled");
+    expect(markup).toContain(
+      'Type <span class="font-mono text-blog-glow">stop</span> + Enter to pause',
+    );
   });
 });
 
@@ -141,13 +157,13 @@ describe("BlogThread", () => {
     expect(markup).toContain("Routing to the research path");
   });
 
-  it("shows the live step, ETA, and a stop control", () => {
+  it("shows the live step, ETA, and a pause control", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogThread, {
         hasDocument: false,
         isGenerating: true,
         messages: [],
-        onStop: () => undefined,
+        onPause: () => undefined,
         task: {
           ...task("running"),
           estimate_range_label: "About 36–60s left",
@@ -175,7 +191,27 @@ describe("BlogThread", () => {
     expect(markup).toContain('aria-valuenow="42"');
     expect(markup).toContain("Searching: &quot;data quality benchmarks&quot;");
     expect(markup).toContain('href="https://hbr.org/quality"');
-    expect(markup).toContain("Stop generation");
+    expect(markup).toContain("Pause generation");
+    expect(markup).toContain("Pause</button>");
+  });
+
+  it("shows a paused card with Resume while preserving the thread and document", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogThread, {
+        hasDocument: true,
+        isGenerating: false,
+        messages: [message("m1", "user", "Write a short guide")],
+        onPreview: () => undefined,
+        onResume: () => undefined,
+        task: task("paused"),
+      }),
+    );
+
+    expect(markup).toContain("Write a short guide");
+    expect(markup).toContain("Paused by you");
+    expect(markup).toContain("Your draft, sources, images, and checkpoint are saved");
+    expect(markup).toContain("Resume generation");
+    expect(markup).toContain("Preview");
   });
 
   it("shows a distinct stopped state after a user cancel", () => {

@@ -12,7 +12,9 @@ import {
   isBlogTerminalEvent,
   listBlogSessions,
   parseBlogEventBlock,
+  pauseBlogGeneration,
   regenerateBlog,
+  resumeBlogGeneration,
   reviseBlog,
   sendBlogBrief,
   streamBlogEvents,
@@ -170,6 +172,69 @@ describe("blog API client", () => {
     );
     expect(fetchMock.mock.calls[0][1]).toEqual(
       expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("posts pause and resume through owner-scoped routes with the active task id", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith("/pause")) {
+        return jsonResponse({
+          task_id: "task-1",
+          status: "paused",
+          message: "Paused by you.",
+        });
+      }
+      return jsonResponse({
+        id: "task-1",
+        conversation_id: "session 1",
+        task_type: "blog_generate",
+        status: "pending",
+        progress_percent: 25,
+        current_step: "Resuming from checkpoint",
+        step_index: 1,
+        completed_steps: ["router"],
+        result_json: null,
+        error_json: null,
+        created_at: "2026-11-26T10:00:00Z",
+        updated_at: "2026-11-26T10:00:00Z",
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      pauseBlogGeneration(
+        asBlogAccessToken("access-token"),
+        asBlogProjectId("project-1"),
+        "session 1",
+        "task-1",
+      ),
+    ).resolves.toMatchObject({ status: "paused", task_id: "task-1" });
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "http://localhost:8000/api/v1/projects/project-1/blog/sessions/session%201/pause",
+    );
+    expect(fetchMock.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        body: JSON.stringify({ task_id: "task-1" }),
+        method: "POST",
+      }),
+    );
+
+    await expect(
+      resumeBlogGeneration(
+        asBlogAccessToken("access-token"),
+        asBlogProjectId("project-1"),
+        "session 1",
+        "task-1",
+      ),
+    ).resolves.toMatchObject({ id: "task-1", status: "pending" });
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      "http://localhost:8000/api/v1/projects/project-1/blog/sessions/session%201/resume",
+    );
+    expect(fetchMock.mock.calls[1][1]).toEqual(
+      expect.objectContaining({
+        body: JSON.stringify({ task_id: "task-1" }),
+        method: "POST",
+      }),
     );
   });
 
@@ -369,6 +434,7 @@ describe("blog API client", () => {
     expect(isBlogTerminalEvent({ type: "done" })).toBe(true);
     expect(isBlogTerminalEvent({ type: "error" })).toBe(true);
     expect(isBlogTerminalEvent({ type: "cancelled" })).toBe(true);
+    expect(isBlogTerminalEvent({ type: "paused" })).toBe(true);
     expect(isBlogTerminalEvent({ type: "task" })).toBe(false);
     expect(isBlogTerminalEvent({ type: "thought" })).toBe(false);
   });

@@ -198,6 +198,12 @@ export type BlogCancelAccepted = {
   message: string;
 };
 
+export type BlogPauseAccepted = {
+  task_id: string | null;
+  status: "paused" | "idle";
+  message: string;
+};
+
 /** Compact task snapshot broadcast by the blog SSE stream. */
 export type BlogTaskSnapshot = {
   id: string;
@@ -300,6 +306,42 @@ export function cancelBlogGeneration(
     )}/cancel`,
     accessToken,
     { body: "{}", method: "POST" },
+  );
+}
+
+export function pauseBlogGeneration(
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
+  sessionId: string,
+  taskId?: string | null,
+): Promise<BlogPauseAccepted> {
+  return apiRequest<BlogPauseAccepted>(
+    `/projects/${encodeURIComponent(projectId)}/blog/sessions/${encodeURIComponent(
+      sessionId,
+    )}/pause`,
+    accessToken,
+    {
+      body: JSON.stringify(taskId ? { task_id: taskId } : {}),
+      method: "POST",
+    },
+  );
+}
+
+export function resumeBlogGeneration(
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
+  sessionId: string,
+  taskId?: string | null,
+): Promise<BlogTask> {
+  return apiRequest<BlogTask>(
+    `/projects/${encodeURIComponent(projectId)}/blog/sessions/${encodeURIComponent(
+      sessionId,
+    )}/resume`,
+    accessToken,
+    {
+      body: JSON.stringify(taskId ? { task_id: taskId } : {}),
+      method: "POST",
+    },
   );
 }
 
@@ -432,7 +474,12 @@ export function parseBlogEventBlock(block: string): BlogStreamEvent | null {
 }
 
 export function isBlogTerminalEvent(event: BlogStreamEvent): boolean {
-  return event.type === "done" || event.type === "error" || event.type === "cancelled";
+  return (
+    event.type === "done" ||
+    event.type === "error" ||
+    event.type === "cancelled" ||
+    event.type === "paused"
+  );
 }
 
 /**

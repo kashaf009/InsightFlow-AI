@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -23,6 +24,16 @@ from . import BlogNode, BlogRuntime, Thought
 logger = logging.getLogger(__name__)
 
 MERGE_UNAVAILABLE = "merge_unavailable"
+MERGE_VALIDATION_FAILED = "merge_validation_failed"
+
+_CITATION_MARKER_RE = re.compile(r"\[s\d+\]")
+_H1_RE = re.compile(r"(?m)^#\s+\S")
+_H2_RE = re.compile(r"(?m)^##\s+(.+?)\s*$")
+
+
+class MergeValidationError(ValueError):
+    """The model rewrote the draft in a way that failed integrity checks."""
+
 
 _SYSTEM_PROMPT = (
     "You are the merge editor for a professional business blog. Combine the "
@@ -97,13 +108,14 @@ def _merge(
             _SYSTEM_PROMPT,
             _merge_prompt(merged, plan, state),
         )
+        candidate = response.value.markdown
+        if not candidate.strip() or not _valid_merge(candidate, merged, plan):
+            raise MergeValidationError("Merged draft failed integrity validation.")
         markdown = _normalize_markdown(
-            response.value.markdown,
+            candidate,
             title=(plan.title if plan else merged.title),
             section_ids=merged.section_ids,
         )
-        if not markdown.strip():
-            raise ValueError("Merged markdown is empty.")
         result = MergedDraft(
             title=plan.title if plan else merged.title,
             markdown=markdown,
@@ -115,10 +127,58 @@ def _merge(
             ][:20],
         )
         return result, None
+    except MergeValidationError:
+        logger.warning("blog merge failed validation; using deterministic join", exc_info=False)
+        return deterministic_merge(state, merged, plan), MERGE_VALIDATION_FAILED
     except (BlogLLMError, ValidationError, ValueError):
         logger.warning("blog merge LLM failed; using deterministic join", exc_info=False)
-        deterministic = deterministic_merge(state, merged, plan)
-        return deterministic, MERGE_UNAVAILABLE
+        return deterministic_merge(state, merged, plan), MERGE_UNAVAILABLE
+
+
+def _valid_merge(candidate: str, merged: MergedDraft, plan: BlogPlan | None) -> bool:
+    """Reject merges that lose the title, section order, body, or citations."""
+
+    if not _H1_RE.search(candidate):
+        return False
+
+    expected_headings = (
+        [_normalize_heading(section.heading) for section in plan.sections]
+        if plan is not None
+        else _headings(merged.markdown)
+    )
+    if not _contains_in_order(_headings(candidate), expected_headings):
+        return False
+
+    previous_words = _body_word_count(merged.markdown)
+    merged_words = _body_word_count(candidate)
+    if previous_words == 0:
+        return merged_words == 0
+    ratio = merged_words / previous_words
+    if ratio < 0.6 or ratio > 1.4:
+        return False
+
+    previous_markers = Counter(_CITATION_MARKER_RE.findall(merged.markdown))
+    merged_markers = Counter(_CITATION_MARKER_RE.findall(candidate))
+    return all(merged_markers[marker] >= count for marker, count in previous_markers.items())
+
+
+def _headings(markdown: str) -> list[str]:
+    return [_normalize_heading(heading) for heading in _H2_RE.findall(markdown)]
+
+
+def _normalize_heading(heading: str) -> str:
+    return re.sub(r"\s+", " ", heading.strip().lower())
+
+
+def _contains_in_order(actual: list[str], expected: list[str]) -> bool:
+    iterator = iter(actual)
+    return all(any(item == wanted for item in iterator) for wanted in expected)
+
+
+def _body_word_count(markdown: str) -> int:
+    body = "\n".join(line for line in markdown.splitlines() if not line.lstrip().startswith("#"))
+    body = _CITATION_MARKER_RE.sub("", body)
+    return len(re.findall(r"\b[\w'-]+\b", body))
 
 
 def deterministic_merge(
@@ -329,4 +389,9 @@ def _is_duplicate(text: str, prior: str) -> bool:
     return overlap >= 0.45
 
 
-__all__ = ["MERGE_UNAVAILABLE", "build_merge_node", "deterministic_merge"]
+__all__ = [
+    "MERGE_UNAVAILABLE",
+    "MERGE_VALIDATION_FAILED",
+    "build_merge_node",
+    "deterministic_merge",
+]
