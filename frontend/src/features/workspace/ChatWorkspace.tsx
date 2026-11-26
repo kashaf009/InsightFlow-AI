@@ -37,6 +37,19 @@ import {
   writeChatWorkspace,
   type ChatDraftSnapshot,
 } from "./chat-workspace-cache";
+import {
+  commitOptimisticConversation,
+  createOptimisticConversation,
+  isOptimisticConversation,
+  isStaleConversationResponse,
+  pickFallbackConversation,
+  pickRestoredConversation,
+  removeConversation,
+  restoreConversation,
+  shouldStartStreamFor,
+  upsertConversation,
+  withOptimisticConversation,
+} from "./chat-workspace-model";
 import { WorkspaceEmblem3D } from "./WorkspaceEmblem3D";
 import { WorkspaceShell } from "./WorkspaceShell";
 
@@ -50,7 +63,6 @@ function formatError(caught: unknown, fallback: string): string {
 }
 
 const CONVERSATION_KEY = "insightflow.chat.conversation";
-const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 const ACTION_LABELS: Record<ChatAction, string> = {
   dashboard: "Create dashboard",
@@ -104,11 +116,27 @@ export function ChatWorkspace({
   );
 
   const workspaceReady = Boolean(projectId);
+  const projectIdRef = useRef<string | null>(null);
   const activeConversationRef = useRef<string | null>(null);
+  const conversationsRef = useRef<Conversation[]>([]);
   const loadRequestRef = useRef(0);
   const createConversationRef = useRef(0);
+  const isCreatingRef = useRef(false);
+  const deleteRequestRef = useRef(0);
+  const listVersionRef = useRef(0);
+  const discardedOptimisticIdsRef = useRef<Set<string>>(new Set());
   const draftRef = useRef<Map<string, ChatDraftSnapshot>>(new Map());
   const filesRef = useRef<Map<string, File[]>>(new Map());
+
+  const updateConversations = useCallback(
+    (updater: (current: Conversation[]) => Conversation[]) => {
+      const next = updater(conversationsRef.current);
+      conversationsRef.current = next;
+      setConversations(next);
+      return next;
+    },
+    [],
+  );
 
   const cacheOptions = useCallback(
     (conversationId: string) => ({ scope: cacheScope, conversationId }),
@@ -163,6 +191,8 @@ export function ChatWorkspace({
     clearAllChatWorkspaces();
     draftRef.current.clear();
     filesRef.current.clear();
+    conversationsRef.current = [];
+    projectIdRef.current = null;
     onSignOut();
   }, [onSignOut]);
 
@@ -275,14 +305,16 @@ export function ChatWorkspace({
       options?: { silent?: boolean },
     ) => {
       const requestId = ++loadRequestRef.current;
+      const isStale = () =>
+        isStaleConversationResponse({
+          conversationId,
+          activeConversationId: activeConversationRef.current,
+          requestId,
+          currentRequestId: loadRequestRef.current,
+        });
       try {
         const state = await getChatState(accessToken, activeProjectId, conversationId);
-        if (
-          requestId !== loadRequestRef.current ||
-          activeConversationRef.current !== conversationId
-        ) {
-          return null;
-        }
+        if (isStale()) return null;
         const cachedDraft =
           readCachedState(conversationId)?.draft ??
           draftRef.current.get(conversationId) ??
@@ -290,12 +322,7 @@ export function ChatWorkspace({
         applyState(state, cachedDraft);
         return state;
       } catch (caught) {
-        if (
-          requestId !== loadRequestRef.current ||
-          activeConversationRef.current !== conversationId
-        ) {
-          return null;
-        }
+        if (isStale()) return null;
         if (caught instanceof ApiError && caught.status === 401) {
           onSessionExpired();
           return null;
@@ -316,7 +343,12 @@ export function ChatWorkspace({
   const startStream = useCallback(
     (activeProjectId: string, conversationId: string) => {
       stopStream();
-      if (activeConversationRef.current !== conversationId) return;
+      const isStale = () =>
+        isStaleConversationResponse({
+          conversationId,
+          activeConversationId: activeConversationRef.current,
+        });
+      if (isStale()) return;
       const controller = new AbortController();
       streamRef.current = controller;
       dispatch(setStreaming(true));
@@ -327,7 +359,7 @@ export function ChatWorkspace({
         sessionId: conversationId,
         signal: controller.signal,
         onEvent: (event: StreamEvent) => {
-          if (activeConversationRef.current !== conversationId) return;
+          if (isStale()) return;
           if (event.type === "thought" && event.content) {
             dispatch(
               addThought({
@@ -387,8 +419,7 @@ export function ChatWorkspace({
         },
       })
         .catch((caught) => {
-          if (controller.signal.aborted) return;
-          if (activeConversationRef.current !== conversationId) return;
+          if (controller.signal.aborted || isStale()) return;
           if (caught instanceof ApiError && caught.status === 401) {
             onSessionExpired();
             return;
@@ -396,10 +427,7 @@ export function ChatWorkspace({
           setError("The live analysis stream disconnected. Reconnecting is safe.");
         })
         .finally(() => {
-          if (
-            !controller.signal.aborted &&
-            activeConversationRef.current === conversationId
-          ) {
+          if (!controller.signal.aborted && !isStale()) {
             dispatch(setStreaming(false));
           }
         });
@@ -422,6 +450,7 @@ export function ChatWorkspace({
           );
           return;
         }
+        projectIdRef.current = workspace.project_id;
         setProjectId(workspace.project_id);
         const available = workspace.conversations;
         if (available.length === 0) {
@@ -431,14 +460,14 @@ export function ChatWorkspace({
           return;
         }
         if (isCancelled?.()) return;
-        setConversations(available);
+        updateConversations(() => available);
 
         const stored =
           typeof window !== "undefined"
             ? window.localStorage.getItem(CONVERSATION_KEY)
             : null;
-        const selected =
-          available.find((conversation) => conversation.id === stored) ?? available[0];
+        const selected = pickRestoredConversation(available, stored);
+        if (!selected) return;
         activeConversationRef.current = selected.id;
         dispatch(setCurrentConversation(selected.id));
         if (typeof window !== "undefined") {
@@ -453,9 +482,11 @@ export function ChatWorkspace({
         const state = await loadState(workspace.project_id, selected.id);
         if (
           state &&
-          activeConversationRef.current === selected.id &&
-          state.active_task &&
-          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
+          !isStaleConversationResponse({
+            conversationId: selected.id,
+            activeConversationId: activeConversationRef.current,
+          }) &&
+          shouldStartStreamFor(state.active_task)
         ) {
           startStream(workspace.project_id, selected.id);
         }
@@ -479,6 +510,7 @@ export function ChatWorkspace({
       readCachedState,
       startStream,
       stopStream,
+      updateConversations,
     ],
   );
 
@@ -505,8 +537,16 @@ export function ChatWorkspace({
   }, [isHistoryOpen]);
 
   async function refreshConversations(activeProjectId: string) {
+    const version = listVersionRef.current;
     try {
-      setConversations(await listConversations(accessToken, activeProjectId));
+      const listed = await listConversations(accessToken, activeProjectId);
+      if (
+        version !== listVersionRef.current ||
+        activeProjectId !== projectIdRef.current
+      ) {
+        return;
+      }
+      updateConversations(() => listed);
     } catch {
       // The list is a convenience; the active conversation stays usable.
     }
@@ -551,10 +591,8 @@ export function ChatWorkspace({
         if (typeof window !== "undefined") {
           window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
         }
-        setConversations((current) => [
-          conversation,
-          ...current.filter((item) => item.id !== conversation.id),
-        ]);
+        listVersionRef.current += 1;
+        updateConversations((current) => upsertConversation(current, conversation));
       } else {
         activeConversationRef.current = conversationId;
       }
@@ -570,7 +608,13 @@ export function ChatWorkspace({
       );
       await loadState(projectId, conversationId);
       void refreshConversations(projectId);
-      if (response.task_id && activeConversationRef.current === conversationId) {
+      if (
+        response.task_id &&
+        !isStaleConversationResponse({
+          conversationId,
+          activeConversationId: activeConversationRef.current,
+        })
+      ) {
         startStream(projectId, conversationId);
       }
     } catch (caught) {
@@ -589,16 +633,25 @@ export function ChatWorkspace({
 
   async function handleAction(action: ChatAction) {
     if (!projectId || !currentConversationId || isSending) return;
+    const actionConversationId = currentConversationId;
     setIsSending(true);
     setError(null);
     dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
     try {
-      await sendChatAction(accessToken, projectId, currentConversationId, action);
-      await loadState(projectId, currentConversationId);
+      await sendChatAction(accessToken, projectId, actionConversationId, action);
+      await loadState(projectId, actionConversationId);
+      if (
+        isStaleConversationResponse({
+          conversationId: actionConversationId,
+          activeConversationId: activeConversationRef.current,
+        })
+      ) {
+        return;
+      }
       if (action === "follow_up") {
         composerRef.current?.focus();
       } else {
-        startStream(projectId, currentConversationId);
+        startStream(projectId, actionConversationId);
       }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
@@ -616,8 +669,10 @@ export function ChatWorkspace({
   }
 
   async function handleNewConversation() {
-    if (!projectId || isCreatingConversation) return;
+    if (!projectId || isCreatingRef.current) return;
     const createToken = ++createConversationRef.current;
+    isCreatingRef.current = true;
+    const optimistic = createOptimisticConversation(projectId, createToken);
     const previousConversationId = activeConversationRef.current;
     if (previousConversationId) {
       persistDraft(previousConversationId, input, files);
@@ -625,8 +680,10 @@ export function ChatWorkspace({
     setIsHistoryOpen(false);
     stopStream();
     loadRequestRef.current += 1;
-    activeConversationRef.current = null;
-    dispatch(setCurrentConversation(null));
+    listVersionRef.current += 1;
+    activeConversationRef.current = optimistic.id;
+    dispatch(setCurrentConversation(optimistic.id));
+    updateConversations((current) => withOptimisticConversation(current, optimistic));
     clearConversationView();
     setIsCreatingConversation(true);
     try {
@@ -635,36 +692,38 @@ export function ChatWorkspace({
         projectId,
         "New analysis",
       );
-      if (
-        createToken !== createConversationRef.current ||
-        activeConversationRef.current !== null
-      ) {
-        return;
+      if (createToken !== createConversationRef.current) return;
+      if (discardedOptimisticIdsRef.current.has(optimistic.id)) return;
+      updateConversations((current) =>
+        commitOptimisticConversation(current, optimistic.id, conversation),
+      );
+      if (activeConversationRef.current === optimistic.id) {
+        activeConversationRef.current = conversation.id;
+        dispatch(setCurrentConversation(conversation.id));
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
+        }
       }
-      activeConversationRef.current = conversation.id;
-      dispatch(setCurrentConversation(conversation.id));
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
-      }
-      setConversations((current) => [
-        conversation,
-        ...current.filter((item) => item.id !== conversation.id),
-      ]);
     } catch (caught) {
       if (createToken !== createConversationRef.current) return;
+      updateConversations((current) => removeConversation(current, optimistic.id));
+      if (activeConversationRef.current === optimistic.id) {
+        activeConversationRef.current = null;
+        dispatch(setCurrentConversation(null));
+        const previous = conversationsRef.current.find(
+          (item) => item.id === previousConversationId,
+        );
+        if (previous) selectConversation(previous);
+      }
       if (caught instanceof ApiError && caught.status === 401) {
         onSessionExpired();
         return;
       }
       setError(formatError(caught, "A new conversation could not be started."));
-      if (previousConversationId) {
-        const previous = conversations.find((item) => item.id === previousConversationId);
-        if (previous) {
-          selectConversation(previous);
-        }
-      }
     } finally {
+      discardedOptimisticIdsRef.current.delete(optimistic.id);
       if (createToken === createConversationRef.current) {
+        isCreatingRef.current = false;
         setIsCreatingConversation(false);
       }
     }
@@ -672,44 +731,41 @@ export function ChatWorkspace({
 
   function selectConversation(conversation: Conversation) {
     if (!projectId) return;
-    if (activeConversationRef.current === conversation.id && !isSwitchingConversation)
-      return;
+    const alreadyActive = activeConversationRef.current === conversation.id;
+    if (alreadyActive && !isSwitchingConversation) return;
     const previousConversationId = activeConversationRef.current;
-    if (previousConversationId) {
+    if (
+      previousConversationId &&
+      !isOptimisticConversation({ id: previousConversationId })
+    ) {
       persistDraft(previousConversationId, input, files);
     }
+    const isStale = () =>
+      isStaleConversationResponse({
+        conversationId: conversation.id,
+        activeConversationId: activeConversationRef.current,
+      });
     setIsHistoryOpen(false);
     stopStream();
     loadRequestRef.current += 1;
     activeConversationRef.current = conversation.id;
     dispatch(setCurrentConversation(conversation.id));
     setError(null);
+    setIsSwitchingConversation(false);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(CONVERSATION_KEY, conversation.id);
     }
     const cached = readCachedState(conversation.id);
     if (cached) {
       applyState(cached.state, cached.draft);
-      // Show immediately; reconnect stream optimistically if cache indicates work in progress.
-      if (
-        cached.state.active_task &&
-        !TERMINAL_TASK_STATUSES.has(cached.state.active_task.status)
-      ) {
+      if (shouldStartStreamFor(cached.state.active_task)) {
         startStream(projectId, conversation.id);
       }
       void loadState(projectId, conversation.id, { silent: true }).then((state) => {
-        if (
-          state &&
-          activeConversationRef.current === conversation.id &&
-          state.active_task &&
-          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
-        ) {
+        if (!state || isStale()) return;
+        if (shouldStartStreamFor(state.active_task)) {
           startStream(projectId, conversation.id);
-        } else if (
-          state &&
-          activeConversationRef.current === conversation.id &&
-          (!state.active_task || TERMINAL_TASK_STATUSES.has(state.active_task.status))
-        ) {
+        } else {
           // Fresh state says no active work; stop any optimistically started stream.
           stopStream();
         }
@@ -721,65 +777,84 @@ export function ChatWorkspace({
     setIsSwitchingConversation(true);
     void loadState(projectId, conversation.id)
       .then((state) => {
-        if (
-          state &&
-          activeConversationRef.current === conversation.id &&
-          state.active_task &&
-          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
-        ) {
+        if (!state || isStale()) return;
+        if (shouldStartStreamFor(state.active_task)) {
           startStream(projectId, conversation.id);
         }
       })
       .finally(() => {
-        if (activeConversationRef.current === conversation.id) {
-          setIsSwitchingConversation(false);
-        }
+        if (!isStale()) setIsSwitchingConversation(false);
       });
   }
 
   async function handleDeleteConversation(conversation: Conversation) {
     if (!projectId || deletingConversationId) return;
 
+    const deleteToken = ++deleteRequestRef.current;
+    const previousConversations = conversationsRef.current;
     const wasActive = activeConversationRef.current === conversation.id;
+    const isOptimistic = isOptimisticConversation(conversation);
+    const remaining = removeConversation(previousConversations, conversation.id);
+    const fallback = wasActive ? pickFallbackConversation(remaining) : null;
+
     setDeletingConversationId(conversation.id);
     setError(null);
+    if (wasActive) {
+      stopStream();
+      loadRequestRef.current += 1;
+    }
+    if (isOptimistic) {
+      discardedOptimisticIdsRef.current.add(conversation.id);
+    }
+    listVersionRef.current += 1;
+    updateConversations(() => remaining);
+    removeCachedState(conversation.id);
+
+    if (wasActive) {
+      activeConversationRef.current = null;
+      dispatch(setCurrentConversation(null));
+      clearConversationView();
+      if (fallback) {
+        selectConversation(fallback);
+      } else if (typeof window !== "undefined") {
+        window.localStorage.removeItem(CONVERSATION_KEY);
+      }
+    }
 
     try {
-      if (wasActive) {
-        stopStream();
-        loadRequestRef.current += 1;
+      if (!isOptimistic) {
+        await deleteConversation(accessToken, projectId, conversation.id);
       }
-      await deleteConversation(accessToken, projectId, conversation.id);
-      removeCachedState(conversation.id);
-      const remaining = conversations.filter((item) => item.id !== conversation.id);
-      setConversations(remaining);
-
-      if (remaining.length === 0) {
-        activeConversationRef.current = null;
-        dispatch(setCurrentConversation(null));
-        clearConversationView();
-        if (typeof window !== "undefined") {
-          window.localStorage.removeItem(CONVERSATION_KEY);
-        }
+      if (deleteToken !== deleteRequestRef.current) return;
+      const withoutDeleted = updateConversations((current) =>
+        removeConversation(current, conversation.id),
+      );
+      if (withoutDeleted.length === 0 && !isOptimistic) {
         await handleNewConversation();
-        return;
-      }
-
-      if (wasActive) {
-        activeConversationRef.current = null;
-        dispatch(setCurrentConversation(null));
-        clearConversationView();
-        selectConversation(remaining[0]);
       }
     } catch (caught) {
+      if (deleteToken !== deleteRequestRef.current) return;
+      if (!isOptimistic) {
+        updateConversations((current) =>
+          restoreConversation(current, previousConversations, conversation.id),
+        );
+        const restoreSelection =
+          wasActive &&
+          (fallback
+            ? activeConversationRef.current === fallback.id
+            : activeConversationRef.current === null);
+        if (restoreSelection) selectConversation(conversation);
+      }
       if (caught instanceof ApiError && caught.status === 401) {
         onSessionExpired();
         return;
       }
       setError(formatError(caught, "The conversation could not be deleted."));
     } finally {
-      setDeletingConversationId(null);
-      setConversationToDelete(null);
+      if (deleteToken === deleteRequestRef.current) {
+        setDeletingConversationId(null);
+        setConversationToDelete(null);
+      }
     }
   }
 
