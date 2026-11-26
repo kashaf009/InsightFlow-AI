@@ -197,6 +197,7 @@ const TASK_STATUS_LABELS: Record<string, string> = {
   completed: "Article ready",
   failed: "Generation failed",
   cancelled: "Generation stopped",
+  paused: "Paused by you",
 };
 
 export function blogTaskStatusLabel(status: string | null | undefined): string {

@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { ApiError } from "@/lib/api/client";
 import {
-  cancelBlogGeneration,
   createBlogSession,
   deleteBlogSession,
   downloadBlogPdf,
@@ -12,7 +11,9 @@ import {
   getBlogPreview,
   getBlogState,
   listBlogSessions,
+  pauseBlogGeneration,
   regenerateBlog,
+  resumeBlogGeneration,
   reviseBlog,
   sendBlogBrief,
   streamBlogEvents,
@@ -67,6 +68,7 @@ import {
   activeBlogDocument,
   blogTaskStatusLabel,
   buildSectionChecklist,
+  isBlogTaskActive,
   mapBlogState,
   planSectionsFromThoughts,
   thoughtFromStreamEvent,
@@ -85,9 +87,8 @@ import {
   pruneBlogStateCache,
   selectRestoredSession,
   serializeCachedBlogState,
+  shouldStartBlogStreamFor,
 } from "./blog-workspace-model";
-
-const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 function formatError(caught: unknown, fallback: string): string {
   if (caught instanceof ApiError) {
@@ -130,7 +131,8 @@ export function BlogWorkspace({
   const [projectId, setProjectId] = useState<BlogProjectId | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
-  const [isStopping, setIsStopping] = useState(false);
+  const [isPausing, setIsPausing] = useState(false);
+  const [isResuming, setIsResuming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -150,6 +152,7 @@ export function BlogWorkspace({
   const [copied, setCopied] = useState(false);
 
   const activeSessionRef = useRef<string | null>(null);
+  const isControllingRef = useRef(false);
   const hydratedRef = useRef(false);
   const loadRequestRef = useRef(0);
   const stopStreamRef = useRef<(() => void) | null>(null);
@@ -186,6 +189,8 @@ export function BlogWorkspace({
   const exportDocument = viewedDocument ?? activeDocument;
   const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
   const isBusy = isStreaming || isSending;
+  const canPause = Boolean(task && isBlogTaskActive(task.status));
+  const canResume = task?.status === "paused";
   const versionOptions = buildBlogVersionOptions(documents, documentId);
   const versionSummary = blogVersionSummary(versionOptions, previewDocumentId);
   const visiblePreview =
@@ -383,7 +388,7 @@ export function BlogWorkspace({
             stopStream();
             return;
           }
-          if (event.type === "cancelled") {
+          if (event.type === "paused" || event.type === "cancelled") {
             stopStream();
             void loadState(activeProjectId, sessionId, true);
             return;
@@ -449,8 +454,7 @@ export function BlogWorkspace({
         if (
           state &&
           activeSessionRef.current === selected.id &&
-          state.active_task &&
-          !TERMINAL_TASK_STATUSES.has(state.active_task.status)
+          shouldStartBlogStreamFor(state.active_task)
         ) {
           startStream(activeProjectId, selected.id);
         }
@@ -561,6 +565,10 @@ export function BlogWorkspace({
   const handleSend = useCallback(
     async (message: string, brief: BlogBriefInput) => {
       if (!projectId || !activeSessionRef.current || isSending) return;
+      if (task && (isBlogTaskActive(task.status) || task.status === "paused")) {
+        setError("Resume or finish the current article before starting another.");
+        return;
+      }
       const sessionId = activeSessionRef.current;
       const requestId = newRequestId();
       const topic = message.split(/\s+/).filter(Boolean).join(" ").slice(0, 500);
@@ -619,50 +627,116 @@ export function BlogWorkspace({
         setIsSending(false);
       }
     },
-    [accessToken, dispatch, isSending, projectId, reportAuthFailure, startStream],
+    [accessToken, dispatch, isSending, projectId, reportAuthFailure, startStream, task],
   );
 
-  const handleStop = useCallback(async () => {
+  const handlePause = useCallback(async () => {
     const sessionId = activeSessionRef.current;
-    if (!projectId || !sessionId || isStopping) return;
-    setIsStopping(true);
+    if (!projectId || !sessionId || isControllingRef.current) return;
+    const activeTask = task;
+    if (!activeTask) {
+      await loadState(projectId, sessionId, true);
+      return;
+    }
+
+    isControllingRef.current = true;
+    setIsPausing(true);
+    stopStream();
+    setError(null);
+    // Paint the paused state immediately; the thread, document, images, and
+    // preview are intentionally left untouched.
+    dispatch(
+      updateTaskSnapshot({
+        id: activeTask.id,
+        status: "paused",
+        progress_percent: activeTask.progress_percent,
+        current_step: "Paused by you",
+        completed_steps: activeTask.completed_steps,
+        step_index: activeTask.step_index,
+        error: null,
+        estimate_range_label: "Paused",
+        estimated_remaining_seconds: 0,
+        estimated_total_seconds: activeTask.estimated_total_seconds ?? null,
+      }),
+    );
+
     try {
-      const result = await cancelBlogGeneration(accessToken, projectId, sessionId);
+      const result = await pauseBlogGeneration(
+        accessToken,
+        projectId,
+        sessionId,
+        activeTask.id,
+      );
       if (activeSessionRef.current !== sessionId) return;
-      stopStream();
-      if (result.task_id) {
-        dispatch(
-          updateTaskSnapshot({
-            id: result.task_id,
-            status: "cancelled",
-            progress_percent: task?.progress_percent ?? 0,
-            current_step: "Stopped by you",
-            completed_steps: task?.completed_steps ?? [],
-            step_index: task?.step_index ?? 0,
-            error: null,
-            estimate_range_label: "Done",
-            estimated_remaining_seconds: 0,
-            estimated_total_seconds: 0,
-          }),
-        );
-      }
-      void loadState(projectId, sessionId, true);
+      await loadState(projectId, sessionId, true);
+      if (result.status === "idle") setError(result.message);
     } catch (caught) {
       if (isBlogUnauthorized(caught)) {
         await reportAuthFailure(caught);
         return;
       }
-      setError(formatError(caught, "The article could not be stopped. Try again."));
+      setError(formatError(caught, "The article could not be paused. Try again."));
+      await loadState(projectId, sessionId, true);
     } finally {
-      setIsStopping(false);
+      isControllingRef.current = false;
+      setIsPausing(false);
+    }
+  }, [accessToken, dispatch, loadState, projectId, reportAuthFailure, stopStream, task]);
+
+  const handleResume = useCallback(async () => {
+    const sessionId = activeSessionRef.current;
+    if (
+      !projectId ||
+      !sessionId ||
+      !task ||
+      task.status !== "paused" ||
+      isControllingRef.current
+    ) {
+      return;
+    }
+
+    isControllingRef.current = true;
+    setIsResuming(true);
+    stopStream();
+    setError(null);
+    dispatch(
+      updateTaskSnapshot({
+        id: task.id,
+        status: "pending",
+        progress_percent: task.progress_percent,
+        current_step: "Resuming from checkpoint",
+        completed_steps: task.completed_steps,
+        step_index: task.step_index,
+        error: null,
+        estimate_range_label: "Resuming…",
+        estimated_remaining_seconds: task.estimated_remaining_seconds ?? null,
+        estimated_total_seconds: task.estimated_total_seconds ?? null,
+      }),
+    );
+
+    try {
+      await resumeBlogGeneration(accessToken, projectId, sessionId, task.id);
+      if (activeSessionRef.current !== sessionId) return;
+      await loadState(projectId, sessionId, true);
+      if (activeSessionRef.current === sessionId) startStream(projectId, sessionId);
+    } catch (caught) {
+      if (isBlogUnauthorized(caught)) {
+        await reportAuthFailure(caught);
+        return;
+      }
+      setError(formatError(caught, "The article could not be resumed. Try again."));
+      await loadState(projectId, sessionId, true);
+    } finally {
+      isControllingRef.current = false;
+      setIsResuming(false);
     }
   }, [
     accessToken,
     dispatch,
-    isStopping,
     loadState,
     projectId,
     reportAuthFailure,
+    startStream,
     stopStream,
     task,
   ]);
@@ -725,8 +799,7 @@ export function BlogWorkspace({
       if (
         state &&
         activeSessionRef.current === sessionId &&
-        state.active_task &&
-        !TERMINAL_TASK_STATUSES.has(state.active_task.status)
+        shouldStartBlogStreamFor(state.active_task)
       ) {
         startStream(projectId, sessionId);
       }
@@ -955,10 +1028,12 @@ export function BlogWorkspace({
               <BlogThread
                 hasDocument={Boolean(activeDocument)}
                 isGenerating={isBusy && viewState === "generating"}
-                isStopping={isStopping}
+                isPausing={isPausing}
+                isResuming={isResuming}
                 messages={messages}
+                onPause={canPause ? () => void handlePause() : undefined}
                 onPreview={() => setShowMobilePreview(true)}
-                onStop={() => void handleStop()}
+                onResume={canResume ? () => void handleResume() : undefined}
                 task={task}
                 thoughts={thoughts}
               />
@@ -968,7 +1043,8 @@ export function BlogWorkspace({
           <div className="ws-blog-composer-wrap">
             <BlogComposer
               busy={isSending}
-              disabled={isBusy || !projectId}
+              disabled={!projectId}
+              onStop={canPause ? () => void handlePause() : undefined}
               onValueChange={setInput}
               onSubmit={(message, brief) => void handleSend(message, brief)}
               value={input}

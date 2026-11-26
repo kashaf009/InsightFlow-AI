@@ -87,6 +87,26 @@ export function isSubmitShortcut(
   return key === "Enter" && (metaKey || ctrlKey);
 }
 
+/** A typed stop is a control command, never a brief or a chat message. */
+export function isBlogStopCommand(value: string): boolean {
+  return value.trim().toLowerCase() === "stop";
+}
+
+const BLOG_NON_STREAMING_TASK_STATUSES = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "paused",
+  "stopped",
+]);
+
+/** Paused tasks stay visible and resumable, but do not reopen the event stream. */
+export function shouldStartBlogStreamFor(
+  task: Pick<BlogTaskSnapshot, "status"> | null,
+): boolean {
+  return Boolean(task && !BLOG_NON_STREAMING_TASK_STATUSES.has(task.status));
+}
+
 export function resolveTargetWordCount(
   selection: BlogLengthSelection,
   customValue: string,
@@ -167,6 +187,8 @@ export function deriveBlogViewState({
   if (isBusy || (task && ["pending", "running", "waiting_human"].includes(task.status))) {
     return "generating";
   }
+  // A paused run still has a task card, thread, and document to show.
+  if (task?.status === "paused") return "ready";
   if (messages.length > 0) return "ready";
   return "empty";
 }

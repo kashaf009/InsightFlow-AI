@@ -10,6 +10,7 @@ import {
   BLOG_RESEARCH_OPTIONS,
   BLOG_TONE_OPTIONS,
   buildBlogBriefInput,
+  isBlogStopCommand,
   isSubmitShortcut,
   normalizeKeywords,
   resolveTargetWordCount,
@@ -21,12 +22,14 @@ export function BlogComposer({
   value,
   onValueChange,
   onSubmit,
+  onStop,
   disabled = false,
   busy = false,
 }: {
   value: string;
   onValueChange: (value: string) => void;
   onSubmit: (message: string, brief: BlogBriefInput) => void;
+  onStop?: () => void;
   disabled?: boolean;
   busy?: boolean;
 }) {
@@ -44,6 +47,12 @@ export function BlogComposer({
 
   function handleSubmit() {
     if (locked) return;
+    if (onStop && isBlogStopCommand(value)) {
+      setValidationError(null);
+      onValueChange("");
+      onStop();
+      return;
+    }
     const error = validateBlogBrief(value);
     if (error) {
       setValidationError(error);
@@ -85,6 +94,16 @@ export function BlogComposer({
           if (validationError) setValidationError(null);
         }}
         onKeyDown={(event) => {
+          if (
+            onStop &&
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            isBlogStopCommand(value)
+          ) {
+            event.preventDefault();
+            handleSubmit();
+            return;
+          }
           if (isSubmitShortcut(event.key, event.metaKey, event.ctrlKey)) {
             event.preventDefault();
             handleSubmit();
@@ -98,6 +117,13 @@ export function BlogComposer({
       {validationError ? (
         <p className="mt-2 text-[13px] text-red-300" id="blog-brief-error" role="alert">
           {validationError}
+        </p>
+      ) : null}
+
+      {onStop ? (
+        <p className="mt-2 text-[11px] text-blog-mist/80">
+          Type <span className="font-mono text-blog-glow">stop</span> + Enter to pause
+          this article.
         </p>
       ) : null}
 

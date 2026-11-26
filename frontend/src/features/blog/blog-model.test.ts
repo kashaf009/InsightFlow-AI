@@ -193,6 +193,7 @@ describe("blog state model", () => {
     expect(isBlogTaskActive("completed")).toBe(false);
     expect(isBlogTaskActive(null)).toBe(false);
     expect(blogTaskStatusLabel("running")).toBe("Writing your article");
+    expect(blogTaskStatusLabel("paused")).toBe("Paused by you");
     expect(blogTaskStatusLabel(null)).toBe("Not started");
     expect(blogTaskStatusLabel("custom_state")).toBe("custom state");
   });
