@@ -10,16 +10,22 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.blog import orchestration
-from app.blog.cancellation import BlogCancelled, is_cancel_requested, request_cancel
+from app.blog.cancellation import (
+    BlogCancelled,
+    is_cancel_requested,
+    request_cancel,
+    request_pause,
+)
 from app.blog.graph import build_blog_graph
 from app.blog.nodes import Thought
 from app.core.errors import BlogResearchError
-from app.db.models import AgentTask
+from app.db.models import AgentTask, BlogDocument, Message
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.db.repositories.agent_thoughts import AgentThoughtRepository
 from app.db.repositories.blog import BlogDocumentRepository
 from app.db.repositories.messages import MessageRepository
 from app.services.events import event_bus
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from blog_fixtures import (
@@ -295,6 +301,132 @@ def test_cancel_marks_task_stopped_and_publishes_done(blog_task: Any) -> None:
     event_types = [event.get("type") for event in _events(queue)]
     assert "cancelled" in event_types
     assert "done" in event_types
+
+
+@pytest.mark.parametrize(
+    ("stage", "updates", "expected_steps", "state_key"),
+    [
+        ("router", [{"router": {"mode": "direct"}}], ["router"], "mode"),
+        (
+            "research",
+            [
+                {"router": {"mode": "research"}},
+                {"research": {"sources": [{"url": "https://example.com"}]}},
+            ],
+            ["router", "research"],
+            "mode",
+        ),
+        (
+            "writing",
+            _updates()[:4],
+            ["router", "orchestrator", "dispatch", "write_section"],
+            "plan",
+        ),
+        (
+            "image_generate",
+            _updates()[:9] + [{"image_generate": {"images": [], "warnings": []}}],
+            [
+                "router",
+                "orchestrator",
+                "dispatch",
+                "write_section",
+                "write_section",
+                "write_section",
+                "reduce",
+                "merge",
+                "seo",
+                "image_generate",
+            ],
+            "seo",
+        ),
+    ],
+)
+def test_pause_keeps_checkpoint_at_every_stage(
+    blog_task: Any,
+    stage: str,
+    updates: list[dict[str, Any]],
+    expected_steps: list[str],
+    state_key: str,
+) -> None:
+    session, _project_id, _conversation, document, task = blog_task
+    session.expire_all()
+    document_before = session.get(BlogDocument, document.id)
+    assert document_before is not None
+    document_status = document_before.status
+    document_markdown = document_before.content_markdown
+    message_count = len(
+        session.scalars(
+            select(Message).where(Message.conversation_id == task.conversation_id)
+        ).all()
+    )
+    queue = event_bus.subscribe(task.conversation_id)
+
+    class PausingGraph:
+        def stream(self, state: dict[str, Any], *, stream_mode: str | None = None) -> Any:
+            assert stream_mode == "updates"
+            yield from updates
+            request_pause(task.id)
+            raise BlogCancelled(f"Paused from {stage}.")
+
+    try:
+        _run(task, session, PausingGraph())  # type: ignore[arg-type]
+    finally:
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    refreshed = _refresh(session, task)
+    assert refreshed.status == "paused"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.completed_steps == expected_steps
+    assert refreshed.step_index == len(expected_steps)
+    assert refreshed.state_json["graph_state"][state_key]
+    assert not is_cancel_requested(task.id)
+
+    session.expire_all()
+    document_after = session.get(BlogDocument, document.id)
+    assert document_after is not None
+    assert document_after.status == document_status
+    assert document_after.content_markdown == document_markdown
+    assert len(
+        session.scalars(
+            select(Message).where(Message.conversation_id == task.conversation_id)
+        ).all()
+    ) == message_count
+
+    event_types = [event.get("type") for event in _events(queue)]
+    assert "task" in event_types
+    assert "paused" in event_types
+    assert "done" not in event_types
+    assert "cancelled" not in event_types
+
+
+def test_pause_before_worker_starts_preserves_existing_checkpoint(blog_task: Any) -> None:
+    session, _project_id, _conversation, _document, task = blog_task
+    checkpoint = {"graph_state": {"mode": "direct", "plan": {"sections": []}}}
+    AgentTaskRepository.checkpoint(
+        session,
+        task,
+        step_index=1,
+        completed_steps=["router"],
+        progress_percent=5,
+        current_step="Choosing a research strategy",
+        state_json=checkpoint,
+    )
+    task.lease_expires_at = None
+    session.commit()
+    request_pause(task.id)
+    queue = event_bus.subscribe(task.conversation_id)
+    try:
+        _run(task, session, FakeGraph(_updates()))
+    finally:
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    refreshed = _refresh(session, task)
+    assert refreshed.status == "paused"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.completed_steps == ["router"]
+    assert refreshed.state_json["graph_state"] == checkpoint["graph_state"]
+    assert not is_cancel_requested(task.id)
+    assert "done" not in [event.get("type") for event in _events(queue)]
 
 
 def test_trace_sink_persists_and_publishes(blog_task: Any) -> None:

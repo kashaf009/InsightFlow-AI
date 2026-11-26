@@ -11,6 +11,7 @@ import threading
 from uuid import UUID
 
 _events: dict[str, threading.Event] = {}
+_pause_requests: set[str] = set()
 _guard = threading.Lock()
 
 
@@ -49,7 +50,18 @@ def request_cancel(task_id: UUID | str) -> bool:
 def request_pause(task_id: UUID | str) -> None:
     """Register and set the pause signal, even before a worker registers it."""
 
+    key = _key(task_id)
+    with _guard:
+        _pause_requests.add(key)
     event_for(task_id).set()
+
+
+def is_pause_requested(task_id: UUID | str) -> bool:
+    """Whether the in-process signal came from a pause rather than a stop."""
+
+    key = _key(task_id)
+    with _guard:
+        return key in _pause_requests
 
 
 def is_cancel_requested(task_id: UUID | str) -> bool:
@@ -63,6 +75,7 @@ def clear_cancel(task_id: UUID | str) -> None:
     key = _key(task_id)
     with _guard:
         event = _events.pop(key, None)
+        _pause_requests.discard(key)
     if event is not None:
         event.clear()
 
@@ -72,6 +85,7 @@ __all__ = [
     "clear_cancel",
     "event_for",
     "is_cancel_requested",
+    "is_pause_requested",
     "request_cancel",
     "request_pause",
 ]

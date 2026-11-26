@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from app.blog.cancellation import BlogCancelled
 from app.blog.graph import REPAIR_NODE, build_blog_graph, fanout_after_quality
+from app.blog.nodes import Thought
 from app.blog.nodes.dispatch import WORKER_NODE
 from app.blog.nodes.finalize import FINALIZE_NOT_PERSISTED
 from app.blog.nodes.images import IMAGE_GENERATION_FAILED
@@ -367,6 +368,93 @@ def test_cancel_event_stops_graph_before_first_node() -> None:
         build_blog_graph(runtime).invoke(initial_state())
 
     assert sink.thoughts == []
+
+
+class PausingSink(RecordingSink):
+    """Set a pause event as soon as a chosen node starts narrating."""
+
+    def __init__(self, trigger: str, event: threading.Event) -> None:
+        super().__init__()
+        self.trigger = trigger
+        self.event = event
+
+    def emit(self, thought: Thought) -> None:
+        super().emit(thought)
+        if thought.node == self.trigger:
+            self.event.set()
+
+
+def test_pause_from_router_stops_before_planning() -> None:
+    pause = threading.Event()
+    sink = PausingSink("router", pause)
+    runtime = make_runtime(
+        make_model(make_plan(), mode="direct"),
+        sink,
+        cancel_event=pause,
+    )
+
+    with pytest.raises(BlogCancelled):
+        build_blog_graph(runtime).invoke(initial_state())
+
+    assert "router" in sink.nodes
+    assert "orchestrator" not in sink.nodes
+
+
+def test_pause_from_research_stops_before_planning() -> None:
+    pause = threading.Event()
+    sink = PausingSink("research", pause)
+    state = initial_state(brief=make_brief(research_mode="always"))
+    with in_memory_session() as (session, project_id):
+        seed_blog_document(session, project_id, state)
+        runtime = make_runtime(
+            make_model(make_plan(), mode="research", cite=True),
+            sink,
+            session=session,
+            tavily=FakeTavily(),
+            image_provider=FakeImageProvider(),
+            storage=FakeStorage(),
+            cancel_event=pause,
+        )
+
+        with pytest.raises(BlogCancelled):
+            build_blog_graph(runtime).invoke(state)
+
+    assert "research" in sink.nodes
+    assert "orchestrator" not in sink.nodes
+
+
+def test_pause_from_writing_stops_before_reduce() -> None:
+    pause = threading.Event()
+    sink = PausingSink(WORKER_NODE, pause)
+    runtime = make_runtime(
+        make_model(make_plan(), mode="direct"),
+        sink,
+        cancel_event=pause,
+    )
+
+    with pytest.raises(BlogCancelled):
+        build_blog_graph(runtime).invoke(initial_state())
+
+    assert WORKER_NODE in sink.nodes
+    assert "reduce" not in sink.nodes
+
+
+def test_pause_from_image_generation_stops_before_finalize() -> None:
+    pause = threading.Event()
+    sink = PausingSink("image_generate", pause)
+    runtime = make_runtime(
+        make_model(make_plan(), mode="direct"),
+        sink,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+        cancel_event=pause,
+    )
+
+    with pytest.raises(BlogCancelled):
+        build_blog_graph(runtime).invoke(initial_state())
+
+    assert "image_generate" in sink.nodes
+    assert "finalize" not in sink.nodes
 
 
 def _uuid(value: Any) -> Any:

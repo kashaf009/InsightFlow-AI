@@ -7,10 +7,13 @@ Euri, Tavily, or the network.
 from __future__ import annotations
 
 import json
+import threading
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import pytest
+from app.blog.cancellation import BlogCancelled
 from app.blog.nodes import BlogRuntime, Thought
 from app.blog.nodes.images import (
     DECIDER_UNAVAILABLE,
@@ -417,6 +420,28 @@ def test_generate_stores_ready_images_with_deterministic_order() -> None:
     assert all(image.storage_path and image.storage_path in storage.objects for image in images)
     assert provider.calls == ["img-cover", "img-1"]
     assert sum(1 for thought in sink.thoughts if thought.node == "image_generate") >= 3
+
+
+def test_pause_during_image_pool_stops_before_narrating_results() -> None:
+    pause = threading.Event()
+
+    class PausingProvider(FakeImageProvider):
+        def generate(self, spec: ImageSpec, *, size: str | None = None) -> ImageRender:
+            render = super().generate(spec, size=size)
+            pause.set()
+            return render
+
+    provider = PausingProvider()
+    runtime, sink = _runtime(provider=provider, storage=FakeStorage(), cancel_event=pause)
+
+    with pytest.raises(BlogCancelled):
+        build_image_generate_node(runtime)(_state(image_plan=_image_plan([_spec("img-1")])))
+
+    assert provider.calls == ["img-1"]
+    assert not any(
+        thought.node == "image_generate" and thought.status == "completed"
+        for thought in sink.thoughts
+    )
 
 
 def test_generate_records_provider_and_storage_failures() -> None:
