@@ -29,6 +29,14 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { openWorkspace } from "@/lib/api/workspace";
 
+import {
+  clearAllChatWorkspaces,
+  clearChatWorkspace,
+  readChatWorkspace,
+  updateChatDraft,
+  writeChatWorkspace,
+  type ChatDraftSnapshot,
+} from "./chat-workspace-cache";
 import { WorkspaceEmblem3D } from "./WorkspaceEmblem3D";
 import { WorkspaceShell } from "./WorkspaceShell";
 
@@ -42,8 +50,6 @@ function formatError(caught: unknown, fallback: string): string {
 }
 
 const CONVERSATION_KEY = "insightflow.chat.conversation";
-const STATE_CACHE_PREFIX = "insightflow.chat.state.v1:";
-const STATE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min: instant back/forth; silent revalidation keeps data fresh
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 const ACTION_LABELS: Record<ChatAction, string> = {
@@ -64,10 +70,12 @@ const ACCEPTED_FILES = ".csv,.xlsx,.json,.ndjson,.jsonl,.pdf,.txt,.md,.markdown"
 
 export function ChatWorkspace({
   accessToken,
+  cacheScope,
   onSessionExpired,
   onSignOut,
 }: {
   accessToken: string;
+  cacheScope: string;
   onSessionExpired: () => void;
   onSignOut: () => void;
 }) {
@@ -99,50 +107,64 @@ export function ChatWorkspace({
   const activeConversationRef = useRef<string | null>(null);
   const loadRequestRef = useRef(0);
   const createConversationRef = useRef(0);
-  const stateCacheRef = useRef<Map<string, ChatState>>(new Map());
+  const draftRef = useRef<Map<string, ChatDraftSnapshot>>(new Map());
+  const filesRef = useRef<Map<string, File[]>>(new Map());
 
-  const readCachedState = useCallback((conversationId: string): ChatState | null => {
-    const mem = stateCacheRef.current.get(conversationId);
-    if (mem) return mem;
-    if (typeof window === "undefined") return null;
-    try {
-      const raw = window.localStorage.getItem(STATE_CACHE_PREFIX + conversationId);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { cachedAt?: number; state?: ChatState };
-      if (!parsed?.state || typeof parsed.cachedAt !== "number") return null;
-      if (Date.now() - parsed.cachedAt > STATE_CACHE_TTL_MS) {
-        window.localStorage.removeItem(STATE_CACHE_PREFIX + conversationId);
-        return null;
-      }
-      stateCacheRef.current.set(conversationId, parsed.state);
-      return parsed.state;
-    } catch {
-      return null;
-    }
-  }, []);
+  const cacheOptions = useCallback(
+    (conversationId: string) => ({ scope: cacheScope, conversationId }),
+    [cacheScope],
+  );
 
-  const writeCachedState = useCallback((state: ChatState) => {
-    stateCacheRef.current.set(state.conversation.id, state);
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(
-        STATE_CACHE_PREFIX + state.conversation.id,
-        JSON.stringify({ cachedAt: Date.now(), state }),
-      );
-    } catch {
-      // Ignore quota/serialization errors; in-memory cache still works.
-    }
-  }, []);
+  const readCachedState = useCallback(
+    (conversationId: string) => readChatWorkspace(cacheOptions(conversationId)),
+    [cacheOptions],
+  );
 
-  const removeCachedState = useCallback((conversationId: string) => {
-    stateCacheRef.current.delete(conversationId);
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.removeItem(STATE_CACHE_PREFIX + conversationId);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const writeCachedState = useCallback(
+    (state: ChatState, draft?: ChatDraftSnapshot | null) =>
+      writeChatWorkspace(cacheOptions(state.conversation.id), state, draft),
+    [cacheOptions],
+  );
+
+  const removeCachedState = useCallback(
+    (conversationId: string) => {
+      clearChatWorkspace(cacheOptions(conversationId));
+      draftRef.current.delete(conversationId);
+      filesRef.current.delete(conversationId);
+    },
+    [cacheOptions],
+  );
+
+  const persistDraft = useCallback(
+    (conversationId: string | null, text: string, attachedFiles: File[]) => {
+      if (!conversationId) return;
+      const draft: ChatDraftSnapshot = {
+        text,
+        attachmentNames: attachedFiles.map((file) => file.name),
+        updatedAt: Date.now(),
+      };
+      draftRef.current.set(conversationId, draft);
+      filesRef.current.set(conversationId, attachedFiles);
+      updateChatDraft(cacheOptions(conversationId), draft);
+    },
+    [cacheOptions],
+  );
+
+  const restoreDraft = useCallback(
+    (conversationId: string, cachedDraft?: ChatDraftSnapshot | null) => {
+      const draft = cachedDraft ?? draftRef.current.get(conversationId) ?? null;
+      setInput(draft?.text ?? "");
+      setFiles(filesRef.current.get(conversationId) ?? []);
+    },
+    [],
+  );
+
+  const handleSignOut = useCallback(() => {
+    clearAllChatWorkspaces();
+    draftRef.current.clear();
+    filesRef.current.clear();
+    onSignOut();
+  }, [onSignOut]);
 
   const streamRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -156,8 +178,11 @@ export function ChatWorkspace({
   }, [dispatch]);
 
   const applyState = useCallback(
-    (state: ChatState) => {
-      writeCachedState(state);
+    (state: ChatState, draft?: ChatDraftSnapshot | null) => {
+      writeCachedState(state, draft);
+      if (draft !== undefined) {
+        restoreDraft(state.conversation.id, draft);
+      }
       dispatch(
         setMessages(
           state.messages.map((message) => ({
@@ -228,7 +253,7 @@ export function ChatWorkspace({
         }),
       );
     },
-    [dispatch, writeCachedState],
+    [dispatch, restoreDraft, writeCachedState],
   );
 
   const clearConversationView = useCallback(() => {
@@ -238,6 +263,8 @@ export function ChatWorkspace({
     dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
     setUploads([]);
     setActions([]);
+    setInput("");
+    setFiles([]);
     setError(null);
   }, [dispatch]);
 
@@ -256,7 +283,11 @@ export function ChatWorkspace({
         ) {
           return null;
         }
-        applyState(state);
+        const cachedDraft =
+          readCachedState(conversationId)?.draft ??
+          draftRef.current.get(conversationId) ??
+          undefined;
+        applyState(state, cachedDraft);
         return state;
       } catch (caught) {
         if (
@@ -279,7 +310,7 @@ export function ChatWorkspace({
         return null;
       }
     },
-    [accessToken, applyState, onSessionExpired],
+    [accessToken, applyState, onSessionExpired, readCachedState],
   );
 
   const startStream = useCallback(
@@ -415,6 +446,12 @@ export function ChatWorkspace({
         if (typeof window !== "undefined") {
           window.localStorage.setItem(CONVERSATION_KEY, selected.id);
         }
+        const cached = readCachedState(selected.id);
+        if (cached) {
+          applyState(cached.state, cached.draft);
+        } else {
+          clearConversationView();
+        }
         const state = await loadState(workspace.project_id, selected.id);
         if (
           state &&
@@ -434,7 +471,17 @@ export function ChatWorkspace({
         if (!isCancelled?.()) setIsLoading(false);
       }
     },
-    [accessToken, dispatch, loadState, onSessionExpired, startStream, stopStream],
+    [
+      accessToken,
+      applyState,
+      clearConversationView,
+      dispatch,
+      loadState,
+      onSessionExpired,
+      readCachedState,
+      startStream,
+      stopStream,
+    ],
   );
 
   useEffect(() => {
@@ -490,8 +537,10 @@ export function ChatWorkspace({
     setIsSending(true);
     setError(null);
 
+    let targetConversationId: string | null =
+      activeConversationRef.current ?? currentConversationId;
     try {
-      let conversationId = activeConversationRef.current ?? currentConversationId;
+      let conversationId = targetConversationId;
       if (!conversationId) {
         const conversation = await createConversation(
           accessToken,
@@ -511,6 +560,8 @@ export function ChatWorkspace({
       } else {
         activeConversationRef.current = conversationId;
       }
+      targetConversationId = conversationId;
+      persistDraft(conversationId, "", []);
 
       const response = await sendMessage(
         accessToken,
@@ -532,6 +583,7 @@ export function ChatWorkspace({
       setError(formatError(caught, "Your message could not be sent. Try again."));
       setInput(content);
       setFiles(attached);
+      persistDraft(targetConversationId, content, attached);
     } finally {
       setIsSending(false);
     }
@@ -569,6 +621,9 @@ export function ChatWorkspace({
     if (!projectId || isCreatingConversation) return;
     const createToken = ++createConversationRef.current;
     const previousConversationId = activeConversationRef.current;
+    if (previousConversationId) {
+      persistDraft(previousConversationId, input, files);
+    }
     setIsHistoryOpen(false);
     stopStream();
     loadRequestRef.current += 1;
@@ -621,6 +676,10 @@ export function ChatWorkspace({
     if (!projectId) return;
     if (activeConversationRef.current === conversation.id && !isSwitchingConversation)
       return;
+    const previousConversationId = activeConversationRef.current;
+    if (previousConversationId) {
+      persistDraft(previousConversationId, input, files);
+    }
     setIsHistoryOpen(false);
     stopStream();
     loadRequestRef.current += 1;
@@ -632,9 +691,12 @@ export function ChatWorkspace({
     }
     const cached = readCachedState(conversation.id);
     if (cached) {
-      applyState(cached);
+      applyState(cached.state, cached.draft);
       // Show immediately; reconnect stream optimistically if cache indicates work in progress.
-      if (cached.active_task && !TERMINAL_TASK_STATUSES.has(cached.active_task.status)) {
+      if (
+        cached.state.active_task &&
+        !TERMINAL_TASK_STATUSES.has(cached.state.active_task.status)
+      ) {
         startStream(projectId, conversation.id);
       }
       void loadState(projectId, conversation.id, { silent: true }).then((state) => {
@@ -657,6 +719,7 @@ export function ChatWorkspace({
       return;
     }
     clearConversationView();
+    restoreDraft(conversation.id);
     setIsSwitchingConversation(true);
     void loadState(projectId, conversation.id)
       .then((state) => {
@@ -760,7 +823,7 @@ export function ChatWorkspace({
     thoughts.length === 0;
 
   return (
-    <WorkspaceShell activeSection="chat" onSignOut={onSignOut}>
+    <WorkspaceShell activeSection="chat" onSignOut={handleSignOut}>
       <div className="flex h-[calc(100dvh-70px)] min-h-0">
         <aside className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex">
           <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
@@ -1072,9 +1135,11 @@ export function ChatWorkspace({
                       <button
                         aria-label={`Remove ${file.name}`}
                         className="ml-1 rounded p-0.5 hover:bg-[#1d4d78] focus:outline-none focus:ring-1 focus:ring-[#38bdf8]"
-                        onClick={() =>
-                          setFiles((current) => current.filter((item) => item !== file))
-                        }
+                        onClick={() => {
+                          const nextFiles = files.filter((item) => item !== file);
+                          setFiles(nextFiles);
+                          persistDraft(activeConversationRef.current, input, nextFiles);
+                        }}
                         type="button"
                       >
                         <span aria-hidden="true" className="ws-icon text-[13px]">
@@ -1091,12 +1156,11 @@ export function ChatWorkspace({
                   accept={ACCEPTED_FILES}
                   className="hidden"
                   multiple
-                  onChange={(event) =>
-                    setFiles((current) => [
-                      ...current,
-                      ...Array.from(event.target.files ?? []),
-                    ])
-                  }
+                  onChange={(event) => {
+                    const nextFiles = [...files, ...Array.from(event.target.files ?? [])];
+                    setFiles(nextFiles);
+                    persistDraft(activeConversationRef.current, input, nextFiles);
+                  }}
                   ref={fileInputRef}
                   type="file"
                 />
@@ -1115,7 +1179,14 @@ export function ChatWorkspace({
                   aria-label="Message the data analyst"
                   className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-6 text-[#eef7ff] placeholder:text-[#7f9ab9] focus:outline-none disabled:cursor-not-allowed"
                   disabled={!workspaceReady || isSending || isConversationBusy}
-                  onChange={(event) => setInput(event.target.value)}
+                  onChange={(event) => {
+                    setInput(event.target.value);
+                    persistDraft(
+                      activeConversationRef.current,
+                      event.target.value,
+                      files,
+                    );
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
