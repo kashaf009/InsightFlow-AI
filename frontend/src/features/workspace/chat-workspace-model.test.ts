@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChatState, Conversation } from "@/lib/api/chat";
+import { ApiError, networkError } from "@/lib/api/client";
 
 import {
   activityFromThought,
@@ -24,6 +25,7 @@ import {
   shouldStartStreamFor,
   upsertConversation,
   withOptimisticConversation,
+  workspaceConnectionMessage,
 } from "./chat-workspace-model";
 
 function conversation(id: string, updatedAt = "2026-01-01T00:00:00Z"): Conversation {
@@ -401,5 +403,25 @@ describe("chat workspace conversation model", () => {
     expect(reportPreviewLayout({ reportId: null, composerEnabled: false })).toMatchObject(
       { surface: "none", chatVisible: true, composerEnabled: false },
     );
+  });
+
+  it("uses recoverable wording for workspace connection errors", () => {
+    const serverError = workspaceConnectionMessage(
+      new ApiError(500, "INTERNAL_ERROR", "Boom", "Retry the request."),
+    );
+    const networkFailure = workspaceConnectionMessage(
+      networkError(new TypeError("Failed to fetch")),
+    );
+    const fallback = workspaceConnectionMessage(null);
+
+    for (const message of [serverError, networkFailure, fallback]) {
+      expect(message).not.toContain("Workspace unavailable");
+      expect(message).not.toContain("INTERNAL_ERROR");
+      expect(message).not.toContain("NETWORK_ERROR");
+      expect(message.length).toBeGreaterThan(0);
+    }
+    expect(serverError).toContain("temporary problem");
+    expect(networkFailure).toContain("backend is running");
+    expect(fallback.toLowerCase()).toContain("try again");
   });
 });

@@ -15,6 +15,7 @@ import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from urllib.parse import urlparse
 from dataclasses import dataclass
 from typing import Any
 
@@ -110,6 +111,31 @@ def check_cors(api_base_url: str, origin: str, opener: Opener) -> CheckResult:
     return CheckResult("cors", True, f"{url} allows POST from {origin}")
 
 
+def check_browser_origin(api_base_url: str, origin: str) -> CheckResult:
+    """Flag HTTPS pages pointed at a plain HTTP API (mixed content is blocked)."""
+
+    api = urlparse(api_base_url)
+    page = urlparse(origin)
+    if page.scheme == "https" and api.scheme == "http":
+        return CheckResult(
+            "browser-origin",
+            False,
+            f"{origin} is HTTPS but {api_base_url} is HTTP; browsers block mixed content. "
+            "Use an HTTPS API URL or a same-origin proxy.",
+        )
+    if page.scheme == "https" and api.scheme == "":
+        return CheckResult(
+            "browser-origin",
+            True,
+            f"{origin} uses a same-origin API path; no mixed content.",
+        )
+    return CheckResult(
+        "browser-origin",
+        True,
+        f"{origin} can call {api_base_url} without mixed-content blocking.",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -125,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     results = [
+        check_browser_origin(args.api_base_url, args.origin),
         check_health(args.api_base_url, urllib.request.urlopen),
         check_cors(args.api_base_url, args.origin, urllib.request.urlopen),
     ]

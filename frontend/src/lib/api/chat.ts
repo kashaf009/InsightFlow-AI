@@ -1,4 +1,10 @@
-import { apiBaseUrl, apiRequest } from "./client";
+import {
+  apiBaseUrl,
+  apiErrorFromResponse,
+  ApiError,
+  apiRequest,
+  networkError,
+} from "./client";
 
 export type ChatAction = "dashboard" | "report" | "both" | "follow_up";
 
@@ -266,20 +272,31 @@ export async function streamChatEvents({
   sessionId: string;
   signal: AbortSignal;
 }): Promise<void> {
-  const response = await fetch(
-    `${apiBaseUrl}/projects/${encodeURIComponent(projectId)}/chat/sessions/${encodeURIComponent(
-      sessionId,
-    )}/stream`,
-    {
+  const url = `${apiBaseUrl}/projects/${encodeURIComponent(
+    projectId,
+  )}/chat/sessions/${encodeURIComponent(sessionId)}/stream`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
       headers: {
         Accept: "text/event-stream",
         Authorization: `Bearer ${accessToken}`,
       },
       signal,
-    },
-  );
-  if (!response.ok || !response.body) {
-    throw new Error("The live analysis stream could not be opened.");
+    });
+  } catch (cause) {
+    throw networkError(cause, url);
+  }
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response);
+  }
+  if (!response.body) {
+    throw new ApiError(
+      response.status,
+      "STREAM_UNAVAILABLE",
+      "The live stream could not be opened.",
+      "Retry the stream from the conversation.",
+    );
   }
 
   const reader = response.body.getReader();

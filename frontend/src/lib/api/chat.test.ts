@@ -208,4 +208,74 @@ describe("chat API client", () => {
       artifact: { id: "report-1", pdf_url: "/api/v1/reports/report-1/pdf" },
     });
   });
+
+  it("throws a typed ApiError when the stream is unauthorized", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: { code: "AUTH_REQUIRED", message: "Invalid token" },
+          }),
+          { status: 401, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const err = await streamChatEvents({
+      accessToken: "access-token",
+      onEvent: () => undefined,
+      projectId: "project-1",
+      sessionId: "conv-1",
+      signal: new AbortController().signal,
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 401, code: "AUTH_REQUIRED" });
+    expect((err as ApiError).message).toBe("Your session needs attention.");
+  });
+
+  it("normalizes a 5xx stream response without browser hints", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "Boom" } }),
+            { status: 500, headers: { "Content-Type": "application/json" } },
+          ),
+        ),
+    );
+
+    const err = await streamChatEvents({
+      accessToken: "access-token",
+      onEvent: () => undefined,
+      projectId: "project-1",
+      sessionId: "conv-1",
+      signal: new AbortController().signal,
+    }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 500, code: "INTERNAL_ERROR" });
+    expect((err as ApiError).message).toContain("temporary problem");
+    expect((err as ApiError).nextStep).not.toContain("Page origin");
+  });
+
+  it("reports a network stream failure with a mixed-content hint when relevant", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://app.example", protocol: "https:" },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    const err = await streamChatEvents({
+      accessToken: "access-token",
+      onEvent: () => undefined,
+      projectId: "project-1",
+      sessionId: "conv-1",
+      signal: new AbortController().signal,
+    }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    expect((err as ApiError).nextStep).toContain("HTTPS page cannot call this HTTP API");
+  });
 });
