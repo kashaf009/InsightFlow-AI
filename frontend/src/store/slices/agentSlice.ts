@@ -1,5 +1,7 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
+import type { ChatArtifact } from "@/lib/api/chat";
+
 export interface AgentThought {
   id: string;
   taskId: string;
@@ -39,6 +41,7 @@ export interface AgentTask {
 interface AgentState {
   currentTask: AgentTask | null;
   thoughts: AgentThought[];
+  artifacts: ChatArtifact[];
   isStreaming: boolean;
   needsHumanInput: boolean;
   humanPrompt: string | null;
@@ -47,6 +50,7 @@ interface AgentState {
 const initialState: AgentState = {
   currentTask: null,
   thoughts: [],
+  artifacts: [],
   isStreaming: false,
   needsHumanInput: false,
   humanPrompt: null,
@@ -107,6 +111,19 @@ const agentSlice = createSlice({
       if (state.thoughts.some((thought) => thought.id === action.payload.id)) return;
       state.thoughts.push(action.payload);
     },
+    setChatArtifacts: (state, action: PayloadAction<ChatArtifact[]>) => {
+      state.artifacts = action.payload;
+    },
+    addChatArtifact: (state, action: PayloadAction<ChatArtifact>) => {
+      const index = state.artifacts.findIndex(
+        (artifact) => artifact.id === action.payload.id,
+      );
+      if (index >= 0) {
+        state.artifacts[index] = action.payload;
+        return;
+      }
+      state.artifacts.push(action.payload);
+    },
     setStreaming: (state, action: PayloadAction<boolean>) => {
       state.isStreaming = action.payload;
     },
@@ -120,6 +137,7 @@ const agentSlice = createSlice({
     clearAgent: (state) => {
       state.currentTask = null;
       state.thoughts = [];
+      state.artifacts = [];
       state.isStreaming = false;
       state.needsHumanInput = false;
       state.humanPrompt = null;
@@ -134,6 +152,8 @@ export const {
   updateTaskProgress,
   setThoughts,
   addThought,
+  setChatArtifacts,
+  addChatArtifact,
   setStreaming,
   setNeedsHumanInput,
   clearAgent,

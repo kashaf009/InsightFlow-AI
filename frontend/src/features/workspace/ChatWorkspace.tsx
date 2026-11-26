@@ -6,7 +6,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { setCurrentConversation, setMessages } from "@/store/slices/chatSlice";
 import {
+  addChatArtifact,
   addThought,
+  setChatArtifacts,
   setCurrentTask,
   setNeedsHumanInput,
   setStreaming,
@@ -24,12 +26,14 @@ import {
   sendMessage,
   streamChatEvents,
   type ChatAction,
+  type ChatArtifact,
   type ChatState,
   type Conversation,
   type StreamEvent,
   type Upload,
 } from "@/lib/api/chat";
 import { ApiError } from "@/lib/api/client";
+import { downloadReportPdf } from "@/lib/api/reports";
 import { openWorkspace } from "@/lib/api/workspace";
 
 import {
@@ -43,6 +47,7 @@ import {
 import {
   buildChatActivities,
   canComposerEdit,
+  collectChatArtifacts,
   canComposerSend,
   canControlTask,
   commitOptimisticConversation,
@@ -54,6 +59,7 @@ import {
   removeConversation,
   restoreConversation,
   CHAT_ACTIVITY_ICONS,
+  parseChatArtifact,
   shouldIgnoreStreamEvent,
   shouldStartStreamFor,
   upsertConversation,
@@ -106,6 +112,7 @@ const TASK_SCOPED_EVENT_TYPES = new Set([
   "done",
   "human_input",
   "error",
+  "artifact",
 ]);
 
 export function ChatWorkspace({
@@ -121,7 +128,7 @@ export function ChatWorkspace({
 }) {
   const dispatch = useAppDispatch();
   const { currentConversationId, messages } = useAppSelector((state) => state.chat);
-  const { currentTask, thoughts, needsHumanInput, humanPrompt, isStreaming } =
+  const { currentTask, thoughts, artifacts, needsHumanInput, humanPrompt, isStreaming } =
     useAppSelector((state) => state.agent);
 
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -268,6 +275,7 @@ export function ChatWorkspace({
           })),
         ),
       );
+      dispatch(setChatArtifacts(collectChatArtifacts(state)));
       dispatch(
         setThoughts(
           state.thoughts.map((thought) => ({
@@ -333,6 +341,7 @@ export function ChatWorkspace({
   const clearConversationView = useCallback(() => {
     dispatch(setMessages([]));
     dispatch(setThoughts([]));
+    dispatch(setChatArtifacts([]));
     dispatch(setCurrentTask(null));
     dispatch(setNeedsHumanInput({ needs: false, prompt: null }));
     setUploads([]);
@@ -415,6 +424,30 @@ export function ChatWorkspace({
               activeTaskId: activeTaskIdRef.current,
             })
           ) {
+            return;
+          }
+          if (event.type === "artifact") {
+            const artifact = parseChatArtifact(event.artifact ?? event.metadata);
+            if (artifact) {
+              dispatch(addChatArtifact(artifact));
+            }
+            if (event.content) {
+              dispatch(
+                addThought({
+                  id: event.id ?? `${Date.now()}`,
+                  taskId: event.task_id ?? "",
+                  thoughtType: (event.thought_type ?? "thought") as
+                    | "thought"
+                    | "action"
+                    | "tool_call"
+                    | "observation"
+                    | "summary",
+                  content: event.content,
+                  metadata: event.metadata ?? {},
+                  createdAt: event.created_at ?? new Date().toISOString(),
+                }),
+              );
+            }
             return;
           }
           if (ACTIVITY_EVENT_TYPES.has(event.type) && event.content) {
@@ -1301,6 +1334,14 @@ export function ChatWorkspace({
                 <MessageBubble key={message.id} message={message} />
               ))}
 
+              {artifacts.length > 0 ? (
+                <ChatArtifactList
+                  accessToken={accessToken}
+                  artifacts={artifacts.slice(-3)}
+                  onError={setError}
+                />
+              ) : null}
+
               {activityItems.length > 0 ? (
                 <AgentActivity activities={activityItems} isStreaming={isStreaming} />
               ) : null}
@@ -1666,6 +1707,106 @@ export function ChatWorkspace({
   );
 }
 
+function ChatArtifactList({
+  artifacts,
+  accessToken,
+  onError,
+}: {
+  artifacts: ChatArtifact[];
+  accessToken: string;
+  onError: (message: string) => void;
+}) {
+  return (
+    <section
+      aria-label="Generated artifacts"
+      className="flex flex-col gap-2"
+      data-ws-reveal
+    >
+      {artifacts.map((artifact) => (
+        <ChatReportArtifactCard
+          accessToken={accessToken}
+          artifact={artifact}
+          key={artifact.id}
+          onError={onError}
+        />
+      ))}
+    </section>
+  );
+}
+
+function ChatReportArtifactCard({
+  artifact,
+  accessToken,
+  onError,
+}: {
+  artifact: ChatArtifact;
+  accessToken: string;
+  onError: (message: string) => void;
+}) {
+  const [isDownloading, setIsDownloading] = useState(false);
+  const details = [
+    artifact.version ? `v${artifact.version}` : null,
+    artifact.generated_at ?? null,
+    artifact.etag ? `ETag ${artifact.etag}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  async function handleDownload() {
+    setIsDownloading(true);
+    try {
+      await downloadReportPdf(
+        accessToken,
+        artifact.id,
+        artifact.title ?? "Analysis report",
+      );
+    } catch {
+      onError("The report PDF could not be downloaded. Try again.");
+    } finally {
+      setIsDownloading(false);
+    }
+  }
+
+  return (
+    <article className="ws-artifact !items-stretch">
+      <span aria-hidden="true" className="ws-artifact__stage">
+        <span className="ws-icon text-[22px]">description</span>
+      </span>
+      <div className="ws-artifact__body min-w-0">
+        <span className="ws-artifact__eyebrow">Report ready</span>
+        <p className="ws-artifact__title">{artifact.title ?? "Analysis report"}</p>
+        {details ? (
+          <p className="mt-0.5 break-words text-[11px] leading-4 text-[#7f9ab9]">
+            {details}
+          </p>
+        ) : null}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Link
+            className="ws-btn3d ws-btn3d--primary inline-flex items-center gap-1.5 rounded-lg bg-[#38bdf8] px-3 py-1.5 text-[12px] font-semibold text-[#03202a] transition-colors hover:bg-[#7dd3fc] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2"
+            href={artifact.preview_url ?? `/reports/${encodeURIComponent(artifact.id)}`}
+          >
+            <span aria-hidden="true" className="ws-icon text-[15px]">
+              open_in_new
+            </span>
+            Open preview
+          </Link>
+          <button
+            className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] px-3 py-1.5 text-[12px] font-semibold text-[#bae6fd] transition-colors hover:bg-[#10294f] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:opacity-60"
+            disabled={isDownloading}
+            onClick={() => void handleDownload()}
+            type="button"
+          >
+            <span aria-hidden="true" className="ws-icon text-[15px]">
+              download
+            </span>
+            {isDownloading ? "Preparing…" : "Download PDF"}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 function MessageBubble({
   message,
 }: {
@@ -1686,10 +1827,6 @@ function MessageBubble({
   const dashboardId =
     message.metadata && typeof message.metadata.dashboard_id === "string"
       ? message.metadata.dashboard_id
-      : null;
-  const reportId =
-    message.metadata && typeof message.metadata.report_id === "string"
-      ? message.metadata.report_id
       : null;
   const attachments = Array.isArray(message.metadata?.attachments)
     ? (message.metadata?.attachments as unknown[]).filter(
@@ -1738,12 +1875,7 @@ function MessageBubble({
           </div>
         ) : null}
         <p className="whitespace-pre-line">{message.content}</p>
-        {dashboardId || reportId ? (
-          <div className="flex flex-col">
-            {dashboardId ? <ChatArtifactCard id={dashboardId} kind="dashboard" /> : null}
-            {reportId ? <ChatArtifactCard id={reportId} kind="report" /> : null}
-          </div>
-        ) : null}
+        {dashboardId ? <ChatArtifactCard id={dashboardId} kind="dashboard" /> : null}
         <p
           className={`mt-1 text-[10px] ${isUser ? "text-[#03202a]/70" : "text-[#7f9ab9]"}`}
         >

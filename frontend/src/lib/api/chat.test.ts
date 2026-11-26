@@ -141,7 +141,7 @@ describe("chat API client", () => {
     );
   });
 
-  it("streams typed activity and eta frames with their metadata", async () => {
+  it("streams typed activity, artifact, and eta frames with their metadata", async () => {
     const stream = [
       "event: search_query",
       `data: ${JSON.stringify({
@@ -157,6 +157,20 @@ describe("chat API client", () => {
         task_id: "task-1",
         estimate_range_label: "About 24–38s left",
         estimated_remaining_seconds: 30,
+      })}`,
+      "",
+      "event: artifact",
+      `data: ${JSON.stringify({
+        type: "artifact",
+        task_id: "task-1",
+        content: "Report ready: Sales report.",
+        metadata: { phase: "artifact", version: "2.0" },
+        artifact: {
+          type: "report",
+          id: "report-1",
+          preview_url: "/reports/report-1",
+          pdf_url: "/api/v1/reports/report-1/pdf",
+        },
       })}`,
       "",
       "",
@@ -180,7 +194,7 @@ describe("chat API client", () => {
       signal: new AbortController().signal,
     });
 
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(3);
     expect(events[0]).toMatchObject({
       type: "search_query",
       metadata: { query: "LangGraph" },
@@ -188,6 +202,10 @@ describe("chat API client", () => {
     expect(events[1]).toMatchObject({
       type: "eta",
       estimate_range_label: "About 24–38s left",
+    });
+    expect(events[2]).toMatchObject({
+      type: "artifact",
+      artifact: { id: "report-1", pdf_url: "/api/v1/reports/report-1/pdf" },
     });
   });
 });

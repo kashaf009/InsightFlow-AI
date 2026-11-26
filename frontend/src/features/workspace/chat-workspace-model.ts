@@ -1,4 +1,4 @@
-import type { AgentTask, Conversation } from "@/lib/api/chat";
+import type { AgentTask, ChatArtifact, ChatState, Conversation } from "@/lib/api/chat";
 
 const TERMINAL_TASK_STATUSES = new Set([
   "completed",
@@ -337,4 +337,75 @@ export function activityFromThought(thought: ChatThoughtLike): ChatActivityItem 
 /** Build the typed chat timeline from persisted thoughts in replay order. */
 export function buildChatActivities(thoughts: ChatThoughtLike[]): ChatActivityItem[] {
   return thoughts.map(activityFromThought);
+}
+
+function readableText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** Parse an artifact defensively; incomplete or unknown artifacts are ignored. */
+export function parseChatArtifact(value: unknown): ChatArtifact | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if ((readableText(raw.type) ?? readableText(raw.kind)) !== "report") return null;
+  const id = readableText(raw.report_id) ?? readableText(raw.id);
+  if (!id) return null;
+  const previewUrl =
+    readableText(raw.preview_url) ??
+    readableText(raw.url) ??
+    `/reports/${encodeURIComponent(id)}`;
+  const pdfUrl =
+    readableText(raw.pdf_url) ?? `/api/v1/reports/${encodeURIComponent(id)}/pdf`;
+
+  return {
+    type: "report",
+    id,
+    report_id: readableText(raw.report_id) ?? id,
+    version: readableText(raw.version) ?? null,
+    title: readableText(raw.title) ?? "Analysis report",
+    preview_url: previewUrl,
+    url: previewUrl,
+    pdf_url: pdfUrl,
+    generated_at: readableText(raw.generated_at) ?? null,
+    etag: readableText(raw.etag) ?? null,
+  };
+}
+
+function rememberArtifact(
+  artifacts: ChatArtifact[],
+  candidate: ChatArtifact | null,
+): void {
+  if (!candidate) return;
+  const index = artifacts.findIndex((artifact) => artifact.id === candidate.id);
+  if (index >= 0) {
+    artifacts[index] = candidate;
+    return;
+  }
+  artifacts.push(candidate);
+}
+
+/** Collect artifacts from messages and task state so reload keeps the cards. */
+export function collectChatArtifacts(state: ChatState): ChatArtifact[] {
+  const artifacts: ChatArtifact[] = [];
+  for (const message of state.messages) {
+    const metadata = message.metadata_json ?? {};
+    rememberArtifact(artifacts, parseChatArtifact(metadata.artifact ?? metadata));
+    const reportId = readableText(metadata.report_id);
+    if (reportId) {
+      rememberArtifact(artifacts, parseChatArtifact({ type: "report", id: reportId }));
+    }
+  }
+
+  const result = state.active_task?.result_json;
+  if (result && typeof result === "object") {
+    const nested = result.artifacts;
+    if (nested && typeof nested === "object") {
+      const values = nested as Record<string, unknown>;
+      for (const key of Object.keys(values)) {
+        rememberArtifact(artifacts, parseChatArtifact(values[key]));
+      }
+    }
+    rememberArtifact(artifacts, parseChatArtifact(result.artifact));
+  }
+  return artifacts;
 }
