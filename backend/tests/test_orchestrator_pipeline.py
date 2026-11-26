@@ -13,7 +13,7 @@ from app.db.base import Base
 from app.db.models import AgentTask, Conversation, Message, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.schemas.profiles import DatasetProfile, ProfileColumn
-from app.services import orchestrator
+from app.services import chat_control, orchestrator
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -423,3 +423,84 @@ def test_default_cleaning_plan_is_valid_and_targets_missing_columns() -> None:
         "flag_duplicates",
     ]
     assert dumped["operations"][1]["columns"] == ["revenue"]
+
+
+def test_pre_requested_pause_stops_before_any_stage_and_preserves_state(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session, state_json={"keep": "checkpoint"})
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+    chat_control.request_pause(task.id)
+
+    try:
+        orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+    finally:
+        chat_control.clear(task.id)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == []
+    assert refreshed is not None
+    assert refreshed.status == "paused"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.completed_steps == []
+    assert refreshed.state_json == {"keep": "checkpoint"}
+    assert refreshed.current_step == "Paused by you"
+    assert not chat_control.is_pause_requested(task.id)
+    assert list(session.scalars(select(Message))) == []
+
+
+def test_stop_after_checkpoint_ends_at_next_safe_boundary(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    calls: list[str] = []
+
+    def stopping_stage(*args: Any, **_kwargs: Any) -> dict[str, Any]:
+        stage = args[3]
+        calls.append(stage)
+        state: dict[str, Any] = args[4]
+        state[stage] = "done"
+        if stage == "ingest":
+            chat_control.request_stop(task.id)
+        return state
+
+    monkeypatch.setattr(orchestrator, "_execute_stage", stopping_stage)
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert calls == ["ingest"]
+    assert refreshed is not None
+    assert refreshed.status == "stopped"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.completed_steps == ["ingest"]
+    assert refreshed.step_index == 1
+    assert refreshed.state_json["ingest"] == "done"
+    assert refreshed.current_step == "Stopped by you"
+    assert not chat_control.is_stop_requested(task.id)
+    assert list(session.scalars(select(Message))) == []
+
+
+def test_durable_stopped_task_is_not_reclaimable(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    task.status = "stopped"
+    task.lease_expires_at = None
+    session.add(task)
+    session.commit()
+    calls: list[str] = []
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage(calls))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    assert calls == []

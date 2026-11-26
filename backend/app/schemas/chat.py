@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 ChatAction = Literal["dashboard", "report", "both", "follow_up"]
+ChatControlStatus = Literal["paused", "stopped", "idle"]
 
 
 class ConversationCreate(BaseModel):
@@ -109,3 +110,17 @@ class ChatActionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: ChatAction
+
+
+class ChatControlRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: UUID | None = None
+
+
+class ChatControlAccepted(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: UUID | None
+    status: ChatControlStatus
+    message: str

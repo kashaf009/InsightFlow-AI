@@ -44,6 +44,7 @@ from ..schemas.cleaning import (
 )
 from ..schemas.dashboards import DashboardSpec
 from ..schemas.profiles import DatasetProfile
+from ..services import chat_control
 from ..services.auto_analysis import (
     run_document_analysis,
     run_tabular_analysis,
@@ -141,7 +142,13 @@ def run_task(
     active_engine = engine or get_engine(database_url or "")
     with Session(active_engine) as session:
         task = session.get(AgentTask, task_id)
-        if task is None or task.status in {"completed", "failed", "cancelled"}:
+        if task is None or task.status in {
+            "completed",
+            "failed",
+            "cancelled",
+            "stopped",
+            "paused",
+        }:
             return
         if task.task_type not in ANALYSIS_TASK_TYPES:
             logger.debug(
@@ -177,12 +184,14 @@ def run_task(
             action or "-",
         )
 
+        chat_control.register(task.id)
         try:
             for stage in stages:
                 if stage in completed:
                     continue
                 if stage == "summarize" and action:
                     continue
+                _check_chat_control(session, task)
                 _publish_task(task)
                 logger.info("agent stage start task_id=%s stage=%s", task.id, stage)
                 stage_started = time.perf_counter()
@@ -217,6 +226,7 @@ def run_task(
                             )
                             completed.append(stage)
                             _checkpoint(session, task, completed, stage, state)
+                            _check_chat_control(session, task)
                             continue
                         raise
                 else:
@@ -232,6 +242,7 @@ def run_task(
                     )
                 completed.append(stage)
                 _checkpoint(session, task, completed, stage, state)
+                _check_chat_control(session, task)
                 logger.info(
                     "agent stage complete task_id=%s stage=%s duration_ms=%s",
                     task.id,
@@ -245,6 +256,20 @@ def run_task(
             if action:
                 _complete_action(session, task, conversation, state, action)
                 return
+        except chat_control.ChatPaused:
+            AgentTaskRepository.pause(session, task)
+            logger.info(
+                "agent task paused task_id=%s conversation_id=%s",
+                task.id,
+                task.conversation_id,
+            )
+        except chat_control.ChatStopped:
+            AgentTaskRepository.stop(session, task)
+            logger.info(
+                "agent task stopped task_id=%s conversation_id=%s",
+                task.id,
+                task.conversation_id,
+            )
         except UploadValidationError as exc:
             _fail_task(
                 session,
@@ -286,6 +311,19 @@ def run_task(
                 next_step="Retry the request or upload the file again.",
                 detail=_safe_message(exc),
             )
+        finally:
+            chat_control.clear(task.id)
+
+
+def _check_chat_control(session: Session, task: AgentTask) -> None:
+    """Observe durable status first, then the in-process fast signal."""
+
+    session.refresh(task)
+    if task.status == "stopped":
+        raise chat_control.ChatStopped()
+    if task.status == "paused":
+        raise chat_control.ChatPaused()
+    chat_control.raise_if_requested(task.id)
 
 
 def _execute_stage(

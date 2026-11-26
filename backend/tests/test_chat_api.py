@@ -20,6 +20,8 @@ from app.db.repositories.agent_thoughts import AgentThoughtRepository
 from app.db.repositories.uploads import UploadRepository
 from app.db.session import get_db_session
 from app.main import create_app
+from app.services.chat_control import clear as clear_chat_control
+from app.services.chat_control import is_pause_requested, is_stop_requested
 from app.services.memory import remember
 from app.services.storage import get_cleaned_storage, get_storage
 from fastapi.testclient import TestClient
@@ -70,6 +72,32 @@ def auth_header(user_id: UUID = USER_A) -> dict[str, str]:
         algorithm="HS256",
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+def make_task(
+    session: Session,
+    *,
+    status: str = "running",
+    state_json: dict[str, Any] | None = None,
+) -> AgentTask:
+    task = AgentTaskRepository.create(
+        session,
+        conversation_id=CONVERSATION_A,
+        project_id=PROJECT_A,
+        owner_id=USER_A,
+        task_type="analysis",
+        state_json=state_json or {"keep": "checkpoint"},
+    )
+    task.status = status
+    task.completed_steps = ["ingest"]
+    task.step_index = 1
+    task.progress_percent = 20
+    task.current_step = "Analyzing"
+    task.lease_expires_at = datetime.now(UTC) + timedelta(minutes=5)
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return task
 
 
 @pytest.fixture
@@ -560,3 +588,169 @@ def test_delete_session_removes_owned_conversation(
         headers=auth_header(USER_B),
     )
     assert other_owner.status_code == 404
+
+
+def test_pause_preserves_checkpoint_and_replays_typed_events(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, _started, _storage = chat_client
+    task = make_task(session)
+
+    try:
+        response = client.post(
+            f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/pause",
+            json={"task_id": str(task.id)},
+            headers=auth_header(),
+        )
+    finally:
+        clear_chat_control(task.id)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "task_id": str(task.id),
+        "status": "paused",
+        "message": "Paused by you.",
+    }
+    assert is_pause_requested(task.id) is False
+
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert refreshed is not None
+    assert refreshed.status == "paused"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.current_step == "Paused by you"
+    assert refreshed.completed_steps == ["ingest"]
+    assert refreshed.state_json == {"keep": "checkpoint"}
+
+    stream = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/stream",
+        headers=auth_header(),
+    )
+    assert stream.status_code == 200
+    assert "event: task\n" in stream.text
+    assert "event: paused\n" in stream.text
+    assert '"status": "paused"' in stream.text
+    assert "event: done\n" in stream.text
+
+
+def test_stop_ends_run_without_deleting_chat_history(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, _started, _storage = chat_client
+    task = make_task(session)
+
+    try:
+        response = client.post(
+            f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/stop",
+            headers=auth_header(),
+        )
+    finally:
+        clear_chat_control(task.id)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "stopped"
+    session.expire_all()
+    refreshed = session.get(AgentTask, task.id)
+    assert refreshed is not None
+    assert refreshed.status == "stopped"
+    assert refreshed.lease_expires_at is None
+    assert refreshed.current_step == "Stopped by you"
+    assert refreshed.completed_steps == ["ingest"]
+    assert refreshed.state_json == {"keep": "checkpoint"}
+
+    state = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/state",
+        headers=auth_header(),
+    ).json()
+    assert state["conversation"]["id"] == str(CONVERSATION_A)
+    assert state["uploads"] == []
+
+    stream = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/stream",
+        headers=auth_header(),
+    )
+    assert "event: stopped\n" in stream.text
+    assert "event: done\n" in stream.text
+
+
+def test_pause_rejects_wrong_conversation_and_stale_task(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, _started, _storage = chat_client
+    task = make_task(session)
+    other_id = uuid4()
+    session.add(
+        Conversation(
+            id=other_id,
+            project_id=PROJECT_A,
+            owner_id=USER_A,
+            title="Another conversation",
+        )
+    )
+    session.commit()
+
+    wrong_conversation = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{other_id}/pause",
+        headers=auth_header(),
+    )
+    assert wrong_conversation.status_code == 200
+    assert wrong_conversation.json()["status"] == "idle"
+    assert not is_pause_requested(task.id)
+
+    missing_conversation = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{uuid4()}/pause",
+        headers=auth_header(),
+    )
+    assert missing_conversation.status_code == 404
+    assert missing_conversation.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
+
+    wrong_owner = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/pause",
+        headers=auth_header(USER_B),
+    )
+    assert wrong_owner.status_code == 404
+
+    stale = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/pause",
+        json={"task_id": str(uuid4())},
+        headers=auth_header(),
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "STALE_TASK"
+
+    session.expire_all()
+    assert session.get(AgentTask, task.id) is not None
+    assert session.get(AgentTask, task.id).status == "running"  # type: ignore[union-attr]
+
+
+def test_control_is_safe_for_terminal_and_waiting_tasks(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, _started, _storage = chat_client
+    terminal = make_task(session)
+    AgentTaskRepository.complete(session, terminal, {})
+    waiting = make_task(session, status="waiting_human")
+
+    terminal_response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/stop",
+        headers=auth_header(),
+    )
+    assert terminal_response.status_code == 200
+    assert terminal_response.json() == {
+        "task_id": None,
+        "status": "idle",
+        "message": "No active task.",
+    }
+    assert is_stop_requested(terminal.id) is False
+
+    waiting_response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/pause",
+        headers=auth_header(),
+    )
+    assert waiting_response.status_code == 200
+    assert waiting_response.json()["status"] == "idle"
+    assert is_pause_requested(waiting.id) is False
+
+    session.expire_all()
+    assert session.get(AgentTask, terminal.id).status == "completed"  # type: ignore[union-attr]
+    assert session.get(AgentTask, waiting.id).status == "waiting_human"  # type: ignore[union-attr]
