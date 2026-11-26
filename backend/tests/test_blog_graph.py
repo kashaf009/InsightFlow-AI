@@ -183,9 +183,18 @@ def test_worker_output_order_is_deterministic_regardless_of_completion_order() -
     second = _final(build_blog_graph(runtime).invoke(initial_state()))
 
     headings = [section["heading"] for section in plan["sections"]]
-    positions = [first.markdown.index(f"## {heading}") for heading in headings]
+    # Introduction and Conclusion keep their plain headings; middle subtopics
+    # are numbered by the renderer.
+    assert f"## {headings[0]}" in first.markdown
+    assert f"## {headings[-1]}" in first.markdown
+    positions = [
+        first.markdown.index(f"## {index}. {heading}")
+        for index, heading in enumerate(headings[1:-1], start=1)
+    ]
     assert positions == sorted(positions)
-    assert first.markdown.index("## Table of Contents") < positions[0]
+    intro_index = first.markdown.index(f"## {headings[0]}")
+    toc_index = first.markdown.index("## Table of Contents")
+    assert intro_index < toc_index < positions[0]
     # Image ids are random UUIDs, so compare the structure with those normalized.
     assert _normalize_media(first.markdown) == _normalize_media(second.markdown)
 

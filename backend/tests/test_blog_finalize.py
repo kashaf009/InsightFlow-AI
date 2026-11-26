@@ -22,7 +22,7 @@ from app.blog.nodes.finalize import (
     planned_body_headings,
     render_references,
 )
-from app.blog.schemas import FinalBlog, SourceRecord
+from app.blog.schemas import BlogBrief, FinalBlog, SourceRecord
 from app.config.settings import Settings
 from app.db.base import Base
 from app.db.models import AgentMemory, Conversation, Project
@@ -37,6 +37,17 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 OWNER = UUID("11111111-1111-4111-8111-111111111111")
+
+_FULL_TOC_HEADINGS = [
+    "Introduction",
+    "1. Why It Matters",
+    "Practical Tips and Recommendations",
+    "Conclusion",
+    "Frequently Asked Questions (FAQs)",
+    "Final Thoughts",
+    "Article Information",
+    "SEO Information",
+]
 
 
 @pytest.fixture()
@@ -313,15 +324,47 @@ def test_assemble_markdown_adds_one_toc_and_one_references_section() -> None:
     )
     assert markdown.count("## Table of Contents") == 1
     assert markdown.count("## References") == 1
-    assert "- [Introduction](#introduction)" in markdown
+    assert "1. [Introduction](#introduction)" in markdown
     assert "- **[S1]** Example report — https://example.com/report" in markdown
-    assert len(toc) == 3
+    assert [entry.heading for entry in toc] == _FULL_TOC_HEADINGS
 
     again, toc_again = assemble_markdown(
         markdown, BlogPlan.model_validate(_plan()), ResearchBundle.model_validate(_research())
     )
     assert again == markdown
     assert toc_again == toc
+
+
+def test_article_template_matches_the_required_format() -> None:
+    from app.blog.schemas import BlogPlan, ResearchBundle, SeoMetadata
+
+    plan = BlogPlan.model_validate(_plan())
+    markdown, toc = assemble_markdown(
+        _MARKDOWN,
+        plan,
+        ResearchBundle.model_validate(_research()),
+        brief=BlogBrief.model_validate(_brief()),
+        seo=SeoMetadata(slug="data-quality-for-revenue-teams"),
+    )
+    headings = [line for line in markdown.splitlines() if line.startswith("#")]
+
+    assert headings[0] == "# Data Quality for Revenue Teams"
+    assert headings[1] == "## Introduction"
+    assert headings[2] == "## Table of Contents"
+    assert headings[3] == "## 1. Why It Matters"
+    assert headings[-1] == "## References"
+    # Metadata block follows the H1 before the introduction.
+    body_before_intro = markdown.split("## Introduction", 1)[0]
+    assert "Category:" in body_before_intro
+    assert "Published:" in body_before_intro
+    assert "Author: InsightFlow AI" in body_before_intro
+    # The requested extra sections are present in the required order.
+    for heading in _FULL_TOC_HEADINGS[2:]:
+        assert f"## {heading}" in markdown
+    assert "## Article Information" in markdown
+    assert "## SEO Information" in markdown
+    assert "URL Slug: data-quality-for-revenue-teams" in markdown
+    assert article_sequence_issues(markdown, planned_body_headings(plan, _MARKDOWN)) == []
 
 
 def test_assemble_markdown_enforces_the_required_article_sequence() -> None:
@@ -332,14 +375,11 @@ def test_assemble_markdown_enforces_the_required_article_sequence() -> None:
     headings = [line for line in markdown.splitlines() if line.startswith("#")]
 
     assert headings[0] == "# Data Quality for Revenue Teams"
-    assert headings[1] == "## Table of Contents"
-    assert headings[2:5] == ["## Introduction", "## Why It Matters", "## Conclusion"]
+    assert headings[1] == "## Introduction"
+    assert headings[2] == "## Table of Contents"
+    assert headings[3] == "## 1. Why It Matters"
     assert headings[-1] == "## References"
-    assert [entry.heading for entry in toc] == [
-        "Introduction",
-        "Why It Matters",
-        "Conclusion",
-    ]
+    assert [entry.heading for entry in toc] == _FULL_TOC_HEADINGS
     assert article_sequence_issues(markdown, planned_body_headings(plan, _MARKDOWN)) == []
 
 
@@ -357,12 +397,8 @@ def test_partial_draft_reports_missing_body_sections() -> None:
     assert article_sequence_issues(markdown, planned_body_headings(plan, partial)) == [
         "missing section: conclusion"
     ]
-    # The TOC still comes from the plan, not from whatever survived the draft.
-    assert [entry.heading for entry in toc] == [
-        "Introduction",
-        "Why It Matters",
-        "Conclusion",
-    ]
+    # The TOC still covers the full required template, not just what survived.
+    assert [entry.heading for entry in toc] == _FULL_TOC_HEADINGS
 
 
 def test_empty_draft_reports_missing_body_sections() -> None:
@@ -378,7 +414,7 @@ def test_empty_draft_reports_missing_body_sections() -> None:
         "missing section: conclusion",
     ]
     assert markdown.startswith("# Data Quality for Revenue Teams")
-    assert len(toc) == 3
+    assert len(toc) == len(_FULL_TOC_HEADINGS)
 
 
 def test_assemble_markdown_rebuilds_misplaced_toc_and_references() -> None:
@@ -449,7 +485,7 @@ def test_final_blog_derives_counts_ready_images_and_metadata() -> None:
     assert len(final.images) == 2
     assert all(image.status == "ready" for image in final.images)
     assert len(final.sources) == 1
-    assert len(final.toc) == 3
+    assert len(final.toc) == len(_FULL_TOC_HEADINGS)
     assert "One source was low credibility." in final.warnings
     assert FINALIZE_NOT_PERSISTED in final.warnings
 
