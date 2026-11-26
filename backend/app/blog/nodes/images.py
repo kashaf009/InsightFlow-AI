@@ -526,6 +526,9 @@ def build_image_generate_node(runtime: BlogRuntime) -> BlogNode:
         with ThreadPoolExecutor(max_workers=min(limit, len(specs))) as pool:
             results = list(pool.map(lambda spec: _generate_one(runtime, state, spec), specs))
 
+        # A pause requested while the pool was busy must stop before any image
+        # is persisted or narrated as a completed step.
+        raise_if_cancelled(runtime)
         images = [image for image, _ in results]
         warnings = [code for _, code in results if code]
         for image in images:

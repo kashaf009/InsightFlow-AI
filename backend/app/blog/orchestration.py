@@ -31,7 +31,7 @@ from ..db.session import get_engine
 from ..services.events import event_bus
 from ..services.storage import get_storage_for_bucket
 from .cache import get_blog_cache
-from .cancellation import BlogCancelled, clear_cancel, event_for
+from .cancellation import BlogCancelled, clear_cancel, event_for, is_pause_requested
 from .graph import build_blog_graph
 from .llm import build_chat_model
 from .nodes import BlogRuntime, Thought, TraceSink
@@ -141,6 +141,22 @@ NODE_LABELS: dict[str, str] = {
 
 GENERATION_FAILED_MESSAGE = "I couldn't generate this article. Please try again."
 STOPPED_MESSAGE = "Stopped by you."
+
+# Only these graph keys are durable across a pause; identity, brief, and user
+# input always come from the task row so a checkpoint cannot spoof ownership.
+CHECKPOINT_STATE_KEYS = (
+    "mode",
+    "route_reason",
+    "plan",
+    "merged",
+    "quality",
+    "seo",
+    "image_plan",
+    "final",
+    "repair_count",
+    "warnings",
+    "progress",
+)
 
 
 def start_blog_task(task_id: UUID | str, settings: Any, *, engine: Any = None) -> None:
@@ -253,7 +269,7 @@ def _build_runtime(
 def _initial_state(task: AgentTask, state_json: dict[str, Any]) -> dict[str, Any]:
     """Turn a task's durable JSON payload into the graph's initial state."""
 
-    return {
+    state: dict[str, Any] = {
         "task_id": str(task.id),
         "conversation_id": str(task.conversation_id),
         "project_id": str(task.project_id),
@@ -266,6 +282,12 @@ def _initial_state(task: AgentTask, state_json: dict[str, Any]) -> dict[str, Any
         "relevant_memories": state_json.get("relevant_memories") or [],
         "force_refresh": bool(state_json.get("force_refresh", False)),
     }
+    checkpoint = state_json.get("graph_state")
+    if isinstance(checkpoint, dict):
+        for key in CHECKPOINT_STATE_KEYS:
+            if key in checkpoint:
+                state[key] = checkpoint[key]
+    return state
 
 
 def _progress_for(node: str, completed: list[str], state: dict[str, Any]) -> int:
@@ -382,6 +404,47 @@ def _cancel_task(
     )
 
 
+def _pause_task(
+    session: Session,
+    task: AgentTask,
+    state_json: dict[str, Any],
+    *,
+    node: str = "start",
+    completed: list[str] | None = None,
+    state: dict[str, Any] | None = None,
+) -> None:
+    """Persist a resumable checkpoint without touching the document or thread.
+
+    The control endpoint writes its durable status in a different session, so
+    refresh before deciding: a hard stop must not be rewritten as a pause.
+    """
+
+    session.refresh(task)
+    if task.status in {"cancelled", "stopped"} or not is_pause_requested(task.id):
+        # A legacy stop signal (or a durable stop) keeps its cancel semantics.
+        _cancel_task(session, task, state_json)
+        return
+
+    completed_steps = list(completed) if completed is not None else None
+    graph_state = state or {}
+    checkpoint = dict(state_json)
+    if graph_state:
+        checkpoint["graph_state"] = _snapshot(graph_state)
+    AgentTaskRepository.pause(
+        session,
+        task,
+        state_json=checkpoint,
+        completed_steps=completed_steps,
+        step_index=len(completed_steps) if completed_steps is not None else None,
+        progress_percent=task.progress_percent,
+    )
+    _publish_task(task)
+    event_bus.publish(
+        task.conversation_id,
+        {"type": "paused", "task_id": str(task.id), "status": "paused"},
+    )
+
+
 def run_blog_task(
     task_id: UUID | str,
     settings: Any,
@@ -404,13 +467,13 @@ def run_blog_task(
         task = session.get(AgentTask, UUID(str(task_id)))
         if task is None or task.task_type not in BLOG_TASK_TYPES:
             return
-        if task.status in {"completed", "failed", "cancelled"}:
+        if task.status in {"completed", "failed", "cancelled", "stopped", "paused"}:
             return
         if not AgentTaskRepository.claim(session, task.id):
             return
         cancel_event = event_for(task.id)
         if cancel_event.is_set():
-            _cancel_task(session, task, dict(task.state_json or {}))
+            _pause_task(session, task, dict(task.state_json or {}))
             clear_cancel(task.id)
             return
         cancel_event.clear()
@@ -433,6 +496,8 @@ def run_blog_task(
             return
 
         state_json = dict(task.state_json or {})
+        checkpoint_json = state_json
+        last_node = "start"
         completed: list[str] = []
         state = _initial_state(task, state_json)
         _checkpoint(
@@ -453,6 +518,8 @@ def run_blog_task(
                     completed.append(node)
                     persistent = dict(state_json)
                     persistent["graph_state"] = _snapshot(state)
+                    checkpoint_json = persistent
+                    last_node = node
                     _checkpoint(
                         session,
                         task,
@@ -485,7 +552,14 @@ def run_blog_task(
                 {"type": "done", "task_id": str(task.id), "status": "completed"},
             )
         except BlogCancelled:
-            _cancel_task(session, task, state_json)
+            _pause_task(
+                session,
+                task,
+                checkpoint_json,
+                node=last_node,
+                completed=completed,
+                state=state,
+            )
         except AppError as exc:
             _fail_task(
                 session,
@@ -515,20 +589,7 @@ def run_blog_task(
 def _snapshot(state: dict[str, Any]) -> dict[str, Any]:
     """Keep the durable checkpoint small and JSON-safe."""
 
-    keys = (
-        "mode",
-        "route_reason",
-        "plan",
-        "merged",
-        "quality",
-        "seo",
-        "image_plan",
-        "final",
-        "repair_count",
-        "warnings",
-        "progress",
-    )
-    return {key: state[key] for key in keys if key in state}
+    return {key: state[key] for key in CHECKPOINT_STATE_KEYS if key in state}
 
 
 def find_client_request_task(
@@ -551,6 +612,7 @@ def find_client_request_task(
 
 __all__ = [
     "BLOG_TASK_TYPES",
+    "CHECKPOINT_STATE_KEYS",
     "NODE_PROGRESS",
     "find_client_request_task",
     "recover_stale_blog_tasks",

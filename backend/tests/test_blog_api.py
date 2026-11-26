@@ -11,7 +11,7 @@ import jwt
 import pytest
 from app.api.endpoints import blog as blog_module
 from app.blog import orchestration
-from app.blog.cancellation import clear_cancel, is_cancel_requested
+from app.blog.cancellation import clear_cancel, is_cancel_requested, request_pause
 from app.blog.media import _signature, signed_media_url
 from app.config.settings import Settings, get_settings
 from app.core.errors import StorageConfigurationError, StorageWriteError
@@ -591,6 +591,141 @@ def test_pause_is_safe_when_nothing_is_running(
         "status": "idle",
         "message": "Nothing is running in this blog session.",
     }
+
+
+def test_resume_requeues_paused_task_and_clears_stale_event(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, started = blog_api
+    session_id = _create_session(client)
+    sent = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    ).json()
+    task_id = UUID(sent["task_id"])
+    document_id = UUID(sent["document_id"])
+    assert (
+        client.post(
+            f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/pause",
+            headers=auth_header(),
+        ).json()["status"]
+        == "paused"
+    )
+    session.expire_all()
+    task_before = session.get(AgentTask, task_id)
+    document_before = session.get(BlogDocument, document_id)
+    assert task_before is not None and document_before is not None
+    checkpoint = dict(task_before.state_json)
+    document_status = document_before.status
+    document_markdown = document_before.content_markdown
+
+    request_pause(task_id)
+    assert is_cancel_requested(task_id)
+    queue = event_bus.subscribe(UUID(session_id))
+    try:
+        response = client.post(
+            f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/resume",
+            json={"task_id": str(task_id)},
+            headers=auth_header(),
+        )
+    finally:
+        event_bus.unsubscribe(UUID(session_id), queue)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == str(task_id)
+    assert body["status"] == "pending"
+    assert body["current_step"] == "Resuming from checkpoint"
+    assert len(started) == 2 and all(item == task_id for item in started)
+    assert not is_cancel_requested(task_id)
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
+    assert any(event["type"] == "task" for event in events)
+    assert not any(event["type"] in {"done", "cancelled"} for event in events)
+
+    session.expire_all()
+    task_after = session.get(AgentTask, task_id)
+    document_after = session.get(BlogDocument, document_id)
+    assert task_after is not None and document_after is not None
+    assert task_after.status == "pending"
+    assert task_after.lease_expires_at is None
+    assert task_after.state_json == checkpoint
+    assert document_after.status == document_status
+    assert document_after.content_markdown == document_markdown
+    clear_cancel(task_id)
+
+
+def test_resume_is_owner_session_project_and_task_scoped(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, session, _started = blog_api
+    session_id = _create_session(client)
+    sent = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    ).json()
+    task_id = UUID(sent["task_id"])
+    assert (
+        client.post(
+            f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/pause",
+            headers=auth_header(),
+        ).status_code
+        == 200
+    )
+    other_session = _create_session(client)
+
+    wrong_session = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{other_session}/resume",
+        headers=auth_header(),
+    )
+    wrong_owner = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/resume",
+        headers=auth_header(USER_B),
+    )
+    wrong_project = client.post(
+        f"/api/v1/projects/{uuid4()}/blog/sessions/{session_id}/resume",
+        headers=auth_header(),
+    )
+    stale = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/resume",
+        json={"task_id": str(uuid4())},
+        headers=auth_header(),
+    )
+
+    assert wrong_session.status_code == 409
+    assert wrong_session.json()["error"]["code"] == "NO_PAUSED_TASK"
+    assert wrong_owner.status_code in {403, 404}
+    assert wrong_project.status_code in {403, 404}
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "STALE_TASK"
+    session.expire_all()
+    task = session.get(AgentTask, task_id)
+    assert task is not None
+    assert task.status == "paused"
+    clear_cancel(task_id)
+
+
+def test_resume_rejects_a_task_that_is_not_paused(
+    blog_api: tuple[TestClient, Session, list[UUID]],
+) -> None:
+    client, _session, _started = blog_api
+    session_id = _create_session(client)
+    client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/messages",
+        json={"message": "Write a guide to data quality"},
+        headers=auth_header(),
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_A}/blog/sessions/{session_id}/resume",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "NO_PAUSED_TASK"
 
 
 def test_state_reports_resource_counts_for_every_version(

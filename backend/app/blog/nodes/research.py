@@ -295,6 +295,7 @@ def _stream_search(
                 )
             )
             for result in event.results:
+                raise_if_cancelled(runtime)
                 canonical = canonical_url(result.url)
                 if canonical is None:
                     continue

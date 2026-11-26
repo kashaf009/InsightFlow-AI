@@ -242,12 +242,39 @@ class AgentTaskRepository:
         *,
         current_step: str = "Paused by you",
         state_json: dict[str, Any] | None = None,
+        completed_steps: list[str] | None = None,
+        step_index: int | None = None,
+        progress_percent: int | None = None,
     ) -> AgentTask:
         """Pause a task while preserving its checkpoint, files, and artifacts."""
 
         if state_json is not None:
             task.state_json = state_json
+        if completed_steps is not None:
+            task.completed_steps = list(completed_steps)
+        if step_index is not None:
+            task.step_index = step_index
+        if progress_percent is not None:
+            task.progress_percent = max(0, min(100, progress_percent))
         task.status = "paused"
+        task.current_step = current_step
+        task.lease_expires_at = None
+        task.updated_at = datetime.now(UTC)
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task
+
+    @staticmethod
+    def resume(
+        session: Session,
+        task: AgentTask,
+        *,
+        current_step: str = "Resuming from checkpoint",
+    ) -> AgentTask:
+        """Requeue a paused task with its checkpoint intact and no lease held."""
+
+        task.status = "pending"
         task.current_step = current_step
         task.lease_expires_at = None
         task.updated_at = datetime.now(UTC)
