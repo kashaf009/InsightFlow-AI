@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from langgraph.types import Overwrite
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -144,19 +145,48 @@ STOPPED_MESSAGE = "Stopped by you."
 
 # Only these graph keys are durable across a pause; identity, brief, and user
 # input always come from the task row so a checkpoint cannot spoof ownership.
+# Generated content is included: a fallback merge must be able to rebuild the
+# article body from the checkpointed worker drafts, not from an empty title.
 CHECKPOINT_STATE_KEYS = (
+    "router",
     "mode",
     "route_reason",
+    "research",
+    "source_urls",
     "plan",
+    "section_tasks",
+    "worker_outputs",
+    "worker_errors",
     "merged",
     "quality",
+    "repair_sections",
     "seo",
     "image_plan",
+    "images",
     "final",
     "repair_count",
     "warnings",
     "progress",
 )
+
+# Mirrors the operator.add reducers in BlogGraphState. A plain dict.update on
+# streamed patches would keep only the last worker/image/warning update.
+REDUCED_STATE_KEYS = ("worker_outputs", "worker_errors", "warnings", "images")
+
+
+def _apply_state_patch(state: dict[str, Any], patch: dict[str, Any]) -> None:
+    """Apply one graph update while preserving append-only state lists."""
+
+    for key, value in patch.items():
+        if key not in REDUCED_STATE_KEYS:
+            state[key] = value
+            continue
+        if isinstance(value, Overwrite):
+            state[key] = list(value.value)
+            continue
+        incoming = list(value) if isinstance(value, list) else []
+        existing = state.get(key)
+        state[key] = [*existing, *incoming] if isinstance(existing, list) else incoming
 
 
 def start_blog_task(task_id: UUID | str, settings: Any, *, engine: Any = None) -> None:
@@ -514,7 +544,7 @@ def run_blog_task(
             for update in graph.stream(state, stream_mode="updates"):
                 for node, patch in update.items():
                     if isinstance(patch, dict):
-                        state.update(patch)
+                        _apply_state_patch(state, patch)
                     completed.append(node)
                     persistent = dict(state_json)
                     persistent["graph_state"] = _snapshot(state)

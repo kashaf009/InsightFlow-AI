@@ -13,10 +13,13 @@ from uuid import UUID, uuid4
 import pytest
 from app.blog.nodes import BlogRuntime, Thought
 from app.blog.nodes.finalize import (
+    ARTICLE_SEQUENCE_INCOMPLETE,
     FINALIZE_NOT_PERSISTED,
+    article_sequence_issues,
     assemble_markdown,
     build_finalize_node,
     build_toc,
+    planned_body_headings,
     render_references,
 )
 from app.blog.schemas import FinalBlog, SourceRecord
@@ -321,6 +324,82 @@ def test_assemble_markdown_adds_one_toc_and_one_references_section() -> None:
     assert toc_again == toc
 
 
+def test_assemble_markdown_enforces_the_required_article_sequence() -> None:
+    from app.blog.schemas import BlogPlan, ResearchBundle
+
+    plan = BlogPlan.model_validate(_plan())
+    markdown, toc = assemble_markdown(_MARKDOWN, plan, ResearchBundle.model_validate(_research()))
+    headings = [line for line in markdown.splitlines() if line.startswith("#")]
+
+    assert headings[0] == "# Data Quality for Revenue Teams"
+    assert headings[1] == "## Table of Contents"
+    assert headings[2:5] == ["## Introduction", "## Why It Matters", "## Conclusion"]
+    assert headings[-1] == "## References"
+    assert [entry.heading for entry in toc] == [
+        "Introduction",
+        "Why It Matters",
+        "Conclusion",
+    ]
+    assert article_sequence_issues(markdown, planned_body_headings(plan, _MARKDOWN)) == []
+
+
+def test_partial_draft_reports_missing_body_sections() -> None:
+    from app.blog.schemas import BlogPlan
+
+    plan = BlogPlan.model_validate(_plan())
+    partial = (
+        "# Data Quality for Revenue Teams\n\n"
+        "## Introduction\n\nOnly the introduction survived.\n\n"
+        "## Why It Matters\n\nOnly part of the article survived.\n"
+    )
+    markdown, toc = assemble_markdown(partial, plan, None)
+
+    assert article_sequence_issues(markdown, planned_body_headings(plan, partial)) == [
+        "missing section: conclusion"
+    ]
+    # The TOC still comes from the plan, not from whatever survived the draft.
+    assert [entry.heading for entry in toc] == [
+        "Introduction",
+        "Why It Matters",
+        "Conclusion",
+    ]
+
+
+def test_empty_draft_reports_missing_body_sections() -> None:
+    from app.blog.schemas import BlogPlan
+
+    plan = BlogPlan.model_validate(_plan())
+    markdown, toc = assemble_markdown("", plan, None)
+
+    assert article_sequence_issues(markdown, planned_body_headings(plan, "")) == [
+        "missing body sections",
+        "missing section: introduction",
+        "missing section: why it matters",
+        "missing section: conclusion",
+    ]
+    assert markdown.startswith("# Data Quality for Revenue Teams")
+    assert len(toc) == 3
+
+
+def test_assemble_markdown_rebuilds_misplaced_toc_and_references() -> None:
+    from app.blog.schemas import BlogPlan, ResearchBundle
+
+    plan = BlogPlan.model_validate(_plan())
+    messy = (
+        "## References\n\n- stale source\n\n"
+        "# Wrong Title\n\n"
+        "## Table of Contents\n\n- stale entry\n\n"
+        "## Introduction\n\nBody text about data quality.\n\n"
+        "## Why It Matters\n\nMore text about revenue teams.\n\n"
+        "## Conclusion\n\nClosing thoughts on ownership.\n"
+    )
+    markdown, _ = assemble_markdown(messy, plan, ResearchBundle.model_validate(_research()))
+
+    assert markdown.count("## Table of Contents") == 1
+    assert markdown.count("## References") == 1
+    assert article_sequence_issues(markdown, planned_body_headings(plan, messy)) == []
+
+
 def test_render_references_skips_when_no_sources_or_existing_heading() -> None:
     from app.blog.schemas import ResearchBundle
 
@@ -437,6 +516,30 @@ def test_finalize_persists_document_sources_images_cover_and_memory(session: Ses
         thought.node == "finalize" and thought.status == "completed" for thought in sink.thoughts
     )
     assert FINALIZE_NOT_PERSISTED not in final.warnings
+
+
+def test_finalize_does_not_mark_partial_draft_ready(session: Session) -> None:
+    state = _state(
+        merged=_merged(
+            "# Data Quality for Revenue Teams\n\n"
+            "## Introduction\n\nOnly the introduction survived this draft.\n"
+        )
+    )
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, sink = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+    document = _document_for(session, state)
+
+    assert ARTICLE_SEQUENCE_INCOMPLETE in final.warnings
+    assert document is not None
+    assert document.status != "ready"
+    assert document.content_markdown == final.markdown
+    assert any(
+        thought.node == "finalize" and thought.status == "warning" for thought in sink.thoughts
+    )
 
 
 def test_finalize_failed_images_are_persisted_but_excluded_from_final(session: Session) -> None:

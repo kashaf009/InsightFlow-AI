@@ -267,7 +267,34 @@ Files: `backend/app/blog/nodes/finalize.py`, tests.
 - Do not mark document ready if body sections are missing.
 - Tests for valid, partial, and empty drafts.
 
-### Commit 17 — Source-to-info citation mapping
+### Commit 17 — Checkpoint content durability
+
+Files: `orchestration.py`, tests.
+
+- Persist content-bearing graph keys in the blog checkpoint: router decision,
+  research bundle, source urls, plan, section tasks, worker drafts, worker
+  errors, repair sections, and generated image metadata.
+- Keep identity, brief, message, owner, project, and document ownership sourced
+  from the task row; a checkpoint must never spoof them.
+- Verify a pause after writing restores the section drafts and that a
+  deterministic merge can rebuild the body from that restored checkpoint.
+
+### Commit 18 — Strict article template
+
+Files: `article_template.py`, `finalize.py`, prompts, tests.
+
+- Render the finished article deterministically in the required order:
+  H1 topic, metadata, Introduction, Table of Contents, numbered main sections
+  with the generated article body and key points, Practical Tips and
+  Recommendations, Conclusion, FAQ, Final Thoughts, Article Information, SEO
+  Information, and References.
+- TOC entries come from the rendered body headings only; images and citations
+  stay with the section that uses them.
+- Align planner, worker, and merge prompts with the template, but enforce the
+  layout in code so model drift cannot drop subtopics.
+- Keep incomplete drafts non-ready with `ARTICLE_SEQUENCE_INCOMPLETE`.
+
+### Commit 19 — Source-to-info citation mapping
 
 Files: `finalize.py`, `pdf.py`, tests.
 
@@ -278,7 +305,7 @@ Files: `finalize.py`, `pdf.py`, tests.
 - PDF preserves the same citation/reference structure.
 - Tests with fake research and section drafts.
 
-### Commit 18 — Image size normalization and inline planning
+### Commit 20 — Image size normalization and inline planning
 
 Files: `schemas.py`, `orchestrator.py`, `nodes/images.py`, tests.
 
@@ -292,7 +319,7 @@ Files: `schemas.py`, `orchestrator.py`, `nodes/images.py`, tests.
 - Never place images in TOC or References.
 - Tests with fake image clients.
 
-### Commit 19 — Image provider hardening
+### Commit 21 — Image provider hardening
 
 Files: `tools/images.py`, tests.
 
@@ -302,7 +329,7 @@ Files: `tools/images.py`, tests.
 - Never print provider text or secrets.
 - Tests: success, invalid size, retry success, persistent failure.
 
-### Commit 20 — PDF export reliability
+### Commit 22 — PDF export reliability
 
 Files: `frontend/src/lib/api/blog.ts`, backend PDF endpoint, tests.
 
@@ -311,7 +338,7 @@ Files: `frontend/src/lib/api/blog.ts`, backend PDF endpoint, tests.
 - Keep `Content-Disposition` filename.
 - Tests: object URL lifetime, stale cache fallback, valid PDF bytes.
 
-### Commit 21 — Preview TOC cleanup
+### Commit 23 — Preview TOC cleanup
 
 Files: `blog-preview-model.ts`, tests.
 

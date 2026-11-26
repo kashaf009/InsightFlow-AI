@@ -43,8 +43,10 @@ from .images import select_cover_image
 logger = logging.getLogger(__name__)
 
 FINALIZE_NOT_PERSISTED = "finalize_not_persisted"
+ARTICLE_SEQUENCE_INCOMPLETE = "article_sequence_incomplete"
 _TOC_HEADING = "Table of Contents"
 _REFERENCES_HEADING = "References"
+_H1 = re.compile(r"^\s{0,3}#\s+(.+?)\s*$", re.MULTILINE)
 _H2 = re.compile(r"^\s{0,3}##\s+(.+?)\s*$", re.MULTILINE)
 
 
@@ -65,7 +67,11 @@ def build_finalize_node(runtime: BlogRuntime) -> BlogNode:
         mode = str(state.get("mode") or "direct")
         warnings = list(state.get("warnings") or [])
 
+        expected = planned_body_headings(plan, merged.markdown)
         markdown, toc = assemble_markdown(merged.markdown, plan, research)
+        sequence_issues = article_sequence_issues(markdown, expected)
+        if sequence_issues:
+            warnings.append(ARTICLE_SEQUENCE_INCOMPLETE)
         final = FinalBlog(
             title=(plan.title if plan else merged.title),
             slug=(seo.slug if seo else (plan.slug if plan else "untitled")),
@@ -80,7 +86,16 @@ def build_finalize_node(runtime: BlogRuntime) -> BlogNode:
         )
         cover = select_cover_image(images)
         persistence_warnings = _persist(
-            runtime, state, final, plan, research, image_plan, images, cover, quality
+            runtime,
+            state,
+            final,
+            plan,
+            research,
+            image_plan,
+            images,
+            cover,
+            quality,
+            sequence_ok=not sequence_issues,
         )
         warnings.extend(persistence_warnings)
         if persistence_warnings:
@@ -94,16 +109,21 @@ def build_finalize_node(runtime: BlogRuntime) -> BlogNode:
             "references": len(research.sources) if research else 0,
             "images": len(final.images),
             "document_id": str(state.get("document_id") or ""),
-            "warnings": persistence_warnings,
+            "warnings": warnings,
         }
+        incomplete = bool(sequence_issues)
         runtime.trace.emit(
             Thought(
                 node="finalize",
-                status="warning" if persistence_warnings else "completed",
+                status="warning" if persistence_warnings or incomplete else "completed",
                 message=(
-                    "Article finalized and ready for preview."
-                    if not persistence_warnings
-                    else "Article finalized but could not be saved."
+                    "Article is incomplete; some planned sections are missing."
+                    if incomplete
+                    else (
+                        "Article finalized and ready for preview."
+                        if not persistence_warnings
+                        else "Article finalized but could not be saved."
+                    )
                 ),
                 metadata=metadata,
             )
@@ -118,20 +138,82 @@ def assemble_markdown(
     plan: BlogPlan | None,
     research: ResearchBundle | None,
 ) -> tuple[str, list[TocEntry]]:
-    """Add a single TOC and a single references section to the article."""
+    """Return one article ordered as title, TOC, body sections, references."""
 
-    toc = build_toc(markdown, plan)
-    with_toc = _insert_toc(markdown, toc)
-    return render_references(with_toc, research), toc
+    body = _article_body(markdown)
+    toc = build_toc(body, plan)
+    with_toc = _insert_toc(body, toc)
+    with_references = render_references(with_toc, research).strip()
+    title = _article_title(markdown, plan)
+    result = f"# {title}\n\n{with_references}\n" if with_references else f"# {title}\n"
+    return result, toc
+
+
+def planned_body_headings(plan: BlogPlan | None, source_markdown: str) -> list[str]:
+    """Normalized body headings the finished article must contain, in order."""
+
+    headings = (
+        [section.heading for section in plan.sections]
+        if plan is not None and plan.sections
+        else _body_headings(source_markdown)
+    )
+    return [_normalize_heading(heading) for heading in headings]
+
+
+def article_sequence_issues(markdown: str, expected_headings: list[str]) -> list[str]:
+    """Report why an assembled article must not be marked ready."""
+
+    lines = markdown.splitlines()
+    actual = _body_headings(markdown)
+    issues: list[str] = []
+    if not _H1.search(markdown):
+        issues.append("missing title")
+    if not actual:
+        issues.append("missing body sections")
+    for heading in expected_headings:
+        if heading not in actual:
+            issues.append(f"missing section: {heading}")
+    present_expected = [heading for heading in expected_headings if heading in actual]
+    present_actual = [heading for heading in actual if heading in expected_headings]
+    if present_expected and present_expected != present_actual:
+        issues.append("sections out of order")
+
+    toc_index = next(
+        (index for index, line in enumerate(lines) if _is_special_heading(line, _TOC_HEADING)),
+        None,
+    )
+    references_index = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if _is_special_heading(line, _REFERENCES_HEADING)
+        ),
+        None,
+    )
+    body_indices = [
+        index for index, line in enumerate(lines) if _H2.match(line) and not _is_special(line)
+    ]
+    if body_indices:
+        if toc_index is None or toc_index > body_indices[0]:
+            issues.append("table of contents must precede body sections")
+        if references_index is not None and references_index < body_indices[-1]:
+            issues.append("references must follow body sections")
+    elif toc_index is not None and references_index is not None and toc_index > references_index:
+        issues.append("table of contents must precede references")
+    return issues
 
 
 def build_toc(markdown: str, plan: BlogPlan | None) -> list[TocEntry]:
-    """Build stable, uniquely-anchored entries for the article headings."""
+    """Build stable, uniquely-anchored entries for planned body headings only."""
 
     if plan is not None and plan.sections:
         headings = [(2, section.heading) for section in plan.sections]
     else:
-        headings = [(2, match.group(1)) for match in _H2.finditer(markdown)]
+        headings = [
+            (2, match.group(1))
+            for match in _H2.finditer(markdown)
+            if not _is_special(match.group(1))
+        ]
 
     entries: list[TocEntry] = []
     used: set[str] = set()
@@ -190,6 +272,55 @@ def _has_heading(markdown: str, heading: str) -> bool:
     return any(match.group(1).strip().lower() == wanted for match in _H2.finditer(markdown))
 
 
+def _article_body(markdown: str) -> str:
+    """Keep only body sections, dropping any title, TOC, or references block."""
+
+    lines: list[str] = []
+    skipping = False
+    for line in markdown.splitlines():
+        match = _H2.match(line)
+        if match:
+            skipping = _is_special(match.group(1))
+            if skipping:
+                continue
+        if _H1.match(line):
+            continue
+        if not skipping:
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _article_title(markdown: str, plan: BlogPlan | None) -> str:
+    if plan is not None and plan.title.strip():
+        return " ".join(plan.title.split())
+    match = _H1.search(markdown)
+    return " ".join(match.group(1).split()) if match else "Untitled"
+
+
+def _body_headings(markdown: str) -> list[str]:
+    return [
+        _normalize_heading(match.group(1))
+        for match in _H2.finditer(markdown)
+        if not _is_special(match.group(1))
+    ]
+
+
+def _normalize_heading(heading: str) -> str:
+    return re.sub(r"\s+", " ", heading.strip().lower())
+
+
+def _is_special(heading: str) -> bool:
+    return _normalize_heading(heading) in {
+        _normalize_heading(_TOC_HEADING),
+        _normalize_heading(_REFERENCES_HEADING),
+    }
+
+
+def _is_special_heading(line: str, heading: str) -> bool:
+    match = _H2.match(line)
+    return bool(match and _normalize_heading(match.group(1)) == _normalize_heading(heading))
+
+
 def _slugify(value: str) -> str:
     cleaned = "".join(char.lower() if char.isalnum() else "-" for char in value.strip())
     cleaned = re.sub(r"-+", "-", cleaned).strip("-")
@@ -206,6 +337,8 @@ def _persist(
     images: list[GeneratedImage],
     cover: GeneratedImage | None,
     quality: dict[str, Any] | None,
+    *,
+    sequence_ok: bool = True,
 ) -> list[str]:
     session = runtime.session
     if session is None:
@@ -236,6 +369,9 @@ def _persist(
             quality=quality,
             warnings=final.warnings,
         )
+        if not sequence_ok:
+            # Store the partial draft for debugging, but never expose it as ready.
+            BlogDocumentRepository.update_status(session, document, "generating")
         if research is not None and research.sources:
             BlogSourceRepository.replace_for_blog(
                 session,

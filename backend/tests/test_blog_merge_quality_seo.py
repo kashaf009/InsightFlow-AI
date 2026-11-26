@@ -406,6 +406,25 @@ def test_merge_falls_back_to_deterministic_join_on_llm_failure() -> None:
     assert any(thought.status == "warning" for thought in sink.thoughts)
 
 
+def test_deterministic_merge_recovers_body_from_checkpointed_worker_outputs() -> None:
+    plan = BlogPlan.model_validate(_plan())
+    empty = MergedDraft(
+        title=plan.title,
+        markdown=f"# {plan.title}\n\n<!-- checkpoint body unavailable -->\n",
+        section_ids=[section.id for section in plan.sections],
+    )
+    checkpointed_state = {"plan": _plan(), "worker_outputs": _worker_outputs()}
+
+    result = deterministic_merge(checkpointed_state, empty, plan)
+
+    assert result.markdown.startswith(f"# {plan.title}")
+    for section in plan.sections:
+        assert f"## {section.heading}" in result.markdown
+    assert "Revenue teams rely on trustworthy information" in result.markdown
+    assert "Poor records slow handoffs [s1]" in result.markdown
+    assert "_Section unavailable._" not in result.markdown
+
+
 def test_deterministic_merge_dedupes_repeated_paragraphs() -> None:
     repeated = (
         "Revenue teams need a shared definition of quality to avoid confusion. "
