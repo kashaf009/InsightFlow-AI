@@ -216,3 +216,125 @@ export function isStaleConversationResponse({
   }
   return false;
 }
+
+export type ChatActivityKind =
+  | "step"
+  | "search_query"
+  | "search_result"
+  | "source"
+  | "artifact"
+  | "eta";
+
+export type ChatActivityItem = {
+  id: string;
+  kind: ChatActivityKind;
+  label: string;
+  content: string;
+  detail?: string;
+  href?: string;
+  metadata: Record<string, unknown>;
+};
+
+export type ChatThoughtLike = {
+  id: string;
+  content: string;
+  createdAt: string;
+  metadata: Record<string, unknown>;
+};
+
+const CHAT_ACTIVITY_BY_PHASE: Record<string, ChatActivityKind> = {
+  step: "step",
+  search_query: "search_query",
+  search_result: "search_result",
+  source_found: "source",
+  source: "source",
+  artifact: "artifact",
+  eta: "eta",
+};
+
+const CHAT_ACTIVITY_LABELS: Record<ChatActivityKind, string> = {
+  step: "Step",
+  search_query: "Search query",
+  search_result: "Search result",
+  source: "Web page",
+  artifact: "Artifact",
+  eta: "Estimate",
+};
+
+export const CHAT_ACTIVITY_ICONS: Record<ChatActivityKind, string> = {
+  step: "play_arrow",
+  search_query: "search",
+  search_result: "fact_check",
+  source: "link",
+  artifact: "description",
+  eta: "schedule",
+};
+
+function metadataText(
+  metadata: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = metadata[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function activityKind(metadata: Record<string, unknown>): ChatActivityKind {
+  const phase = metadataText(metadata, "phase") ?? "step";
+  return CHAT_ACTIVITY_BY_PHASE[phase] ?? "step";
+}
+
+/** Project one persisted thought into a timeline item with exact metadata. */
+export function activityFromThought(thought: ChatThoughtLike): ChatActivityItem {
+  const kind = activityKind(thought.metadata);
+  const query = metadataText(thought.metadata, "query");
+  const url = metadataText(thought.metadata, "url");
+  const title = metadataText(thought.metadata, "title");
+  const label = CHAT_ACTIVITY_LABELS[kind];
+  const node = metadataText(thought.metadata, "node");
+  const activity = metadataText(thought.metadata, "activity");
+
+  if (kind === "search_query") {
+    return {
+      id: thought.id,
+      kind,
+      label,
+      content: query ?? thought.content,
+      detail: node ?? activity,
+      metadata: thought.metadata,
+    };
+  }
+  if (kind === "search_result") {
+    return {
+      id: thought.id,
+      kind,
+      label,
+      content: thought.content,
+      detail: query ? `Query: ${query}` : undefined,
+      metadata: thought.metadata,
+    };
+  }
+  if (kind === "source" || kind === "artifact") {
+    return {
+      id: thought.id,
+      kind,
+      label,
+      content: title ?? thought.content,
+      detail: url,
+      href: url,
+      metadata: thought.metadata,
+    };
+  }
+  return {
+    id: thought.id,
+    kind,
+    label,
+    content: thought.content,
+    detail: activity ?? node,
+    metadata: thought.metadata,
+  };
+}
+
+/** Build the typed chat timeline from persisted thoughts in replay order. */
+export function buildChatActivities(thoughts: ChatThoughtLike[]): ChatActivityItem[] {
+  return thoughts.map(activityFromThought);
+}

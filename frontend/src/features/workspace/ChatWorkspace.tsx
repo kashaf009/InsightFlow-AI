@@ -11,6 +11,7 @@ import {
   setNeedsHumanInput,
   setStreaming,
   setTaskControlStatus,
+  setTaskEstimate,
   setThoughts,
 } from "@/store/slices/agentSlice";
 import {
@@ -40,6 +41,7 @@ import {
   type ChatDraftSnapshot,
 } from "./chat-workspace-cache";
 import {
+  buildChatActivities,
   canComposerEdit,
   canComposerSend,
   canControlTask,
@@ -51,9 +53,11 @@ import {
   pickRestoredConversation,
   removeConversation,
   restoreConversation,
+  CHAT_ACTIVITY_ICONS,
   shouldIgnoreStreamEvent,
   shouldStartStreamFor,
   upsertConversation,
+  type ChatActivityItem,
   withOptimisticConversation,
 } from "./chat-workspace-model";
 import { WorkspaceEmblem3D } from "./WorkspaceEmblem3D";
@@ -85,6 +89,24 @@ const ACTION_ICONS: Record<ChatAction, string> = {
 };
 
 const ACCEPTED_FILES = ".csv,.xlsx,.json,.ndjson,.jsonl,.pdf,.txt,.md,.markdown";
+
+const ACTIVITY_EVENT_TYPES = new Set([
+  "thought",
+  "step",
+  "search_query",
+  "search_result",
+  "source",
+  "artifact",
+]);
+const TASK_SCOPED_EVENT_TYPES = new Set([
+  "task",
+  "eta",
+  "paused",
+  "stopped",
+  "done",
+  "human_input",
+  "error",
+]);
 
 export function ChatWorkspace({
   accessToken,
@@ -258,6 +280,7 @@ export function ChatWorkspace({
               | "observation"
               | "summary",
             content: thought.content,
+            metadata: thought.metadata_json ?? {},
             createdAt: thought.created_at,
           })),
         ),
@@ -286,6 +309,10 @@ export function ChatWorkspace({
               | "cancelled",
             progressPercent: state.active_task.progress_percent,
             currentStep: state.active_task.current_step,
+            estimateRangeLabel: state.active_task.estimate_range_label ?? null,
+            estimatedRemainingSeconds:
+              state.active_task.estimated_remaining_seconds ?? null,
+            estimatedTotalSeconds: state.active_task.estimated_total_seconds ?? null,
             result: state.active_task.result_json,
             error: state.active_task.error_json,
           }),
@@ -378,25 +405,19 @@ export function ChatWorkspace({
         signal: controller.signal,
         onEvent: (event: StreamEvent) => {
           if (isStale()) return;
-          const taskScoped = [
-            "task",
-            "paused",
-            "stopped",
-            "done",
-            "human_input",
-            "error",
-          ].includes(event.type);
           if (
             shouldIgnoreStreamEvent({
               runId,
               currentRunId: streamRunRef.current,
-              eventTaskId: taskScoped ? (event.task?.id ?? event.task_id) : undefined,
+              eventTaskId: TASK_SCOPED_EVENT_TYPES.has(event.type)
+                ? (event.task?.id ?? event.task_id)
+                : undefined,
               activeTaskId: activeTaskIdRef.current,
             })
           ) {
             return;
           }
-          if (event.type === "thought" && event.content) {
+          if (ACTIVITY_EVENT_TYPES.has(event.type) && event.content) {
             dispatch(
               addThought({
                 id: event.id ?? `${Date.now()}`,
@@ -408,6 +429,7 @@ export function ChatWorkspace({
                   | "observation"
                   | "summary",
                 content: event.content,
+                metadata: event.metadata ?? {},
                 createdAt: event.created_at ?? new Date().toISOString(),
               }),
             );
@@ -430,7 +452,20 @@ export function ChatWorkspace({
                   | "cancelled",
                 progressPercent: event.task.progress_percent,
                 currentStep: event.task.current_step,
+                estimateRangeLabel: event.task.estimate_range_label ?? null,
+                estimatedRemainingSeconds: event.task.estimated_remaining_seconds ?? null,
+                estimatedTotalSeconds: event.task.estimated_total_seconds ?? null,
                 error: event.task.error,
+              }),
+            );
+            return;
+          }
+          if (event.type === "eta") {
+            dispatch(
+              setTaskEstimate({
+                estimateRangeLabel: event.estimate_range_label ?? null,
+                estimatedRemainingSeconds: event.estimated_remaining_seconds ?? null,
+                estimatedTotalSeconds: event.estimated_total_seconds ?? null,
               }),
             );
             return;
@@ -1007,6 +1042,7 @@ export function ChatWorkspace({
     status: currentTask?.status ?? null,
     isControlling,
   });
+  const activityItems = buildChatActivities(thoughts.slice(-8));
   const showEmptyPrompt =
     workspaceReady &&
     !isLoading &&
@@ -1133,7 +1169,12 @@ export function ChatWorkspace({
                       <span className="truncate">
                         {currentTask.currentStep || "Working…"}
                       </span>
-                      <span>{currentTask.progressPercent}%</span>
+                      <span className="shrink-0">
+                        {currentTask.estimateRangeLabel
+                          ? `${currentTask.estimateRangeLabel} · `
+                          : ""}
+                        {currentTask.progressPercent}%
+                      </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b3d6b]">
                       <div
@@ -1260,8 +1301,8 @@ export function ChatWorkspace({
                 <MessageBubble key={message.id} message={message} />
               ))}
 
-              {thoughts.length > 0 ? (
-                <AgentActivity isStreaming={isStreaming} thoughts={thoughts.slice(-6)} />
+              {activityItems.length > 0 ? (
+                <AgentActivity activities={activityItems} isStreaming={isStreaming} />
               ) : null}
 
               {needsHumanInput ? (
@@ -1750,18 +1791,16 @@ function ChatArtifactCard({ id, kind }: { id: string; kind: "dashboard" | "repor
 }
 
 function AgentActivity({
+  activities,
   isStreaming,
-  thoughts,
 }: {
+  activities: ChatActivityItem[];
   isStreaming: boolean;
-  thoughts: Array<{
-    id: string;
-    thoughtType: string;
-    content: string;
-  }>;
 }) {
   return (
     <section
+      aria-label="Agent activity"
+      aria-live="polite"
       className="rounded-xl border border-[#1b3d6b] bg-[#0a1e3e]/80 p-4"
       data-ws-reveal
     >
@@ -1777,24 +1816,39 @@ function AgentActivity({
         Agent activity
       </div>
       <ul className="mt-3 flex flex-col gap-2">
-        {thoughts.map((thought) => (
+        {activities.map((activity) => (
           <li
             className="flex items-start gap-2 text-[13px] leading-5 text-[#b6c9e2]"
-            key={thought.id}
+            key={activity.id}
           >
             <span
               aria-hidden="true"
               className="ws-icon mt-0.5 shrink-0 text-[16px] text-[#93aac8]"
             >
-              {thought.thoughtType === "action"
-                ? "play_arrow"
-                : thought.thoughtType === "observation"
-                  ? "visibility"
-                  : thought.thoughtType === "summary"
-                    ? "check_circle"
-                    : "psychology"}
+              {CHAT_ACTIVITY_ICONS[activity.kind]}
             </span>
-            <span>{thought.content}</span>
+            <div className="min-w-0">
+              <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7f9ab9]">
+                {activity.label}
+              </span>
+              {activity.href ? (
+                <a
+                  className="break-words text-[#7dd3fc] underline decoration-[#2a5486] underline-offset-2 hover:text-[#bae6fd]"
+                  href={activity.href}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  {activity.content}
+                </a>
+              ) : (
+                <span className="break-words">{activity.content}</span>
+              )}
+              {activity.detail ? (
+                <span className="mt-0.5 block break-all text-[11px] leading-4 text-[#7f9ab9]">
+                  {activity.detail}
+                </span>
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Conversation } from "@/lib/api/chat";
 
 import {
+  activityFromThought,
+  buildChatActivities,
   canComposerEdit,
   canComposerSend,
   canControlTask,
@@ -238,5 +240,82 @@ describe("chat workspace conversation model", () => {
         activeConversationId: "c1",
       }),
     ).toBe(false);
+  });
+
+  it("keeps exact queries and web pages in typed activity items", () => {
+    const activities = buildChatActivities([
+      {
+        id: "query-1",
+        content: "Searching: “LangGraph checkpointing”",
+        createdAt: "2026-01-01T00:00:00Z",
+        metadata: {
+          phase: "search_query",
+          query: "LangGraph checkpointing",
+          node: "research",
+        },
+      },
+      {
+        id: "result-1",
+        content: "Found 2 pages for “LangGraph checkpointing”.",
+        createdAt: "2026-01-01T00:00:01Z",
+        metadata: {
+          phase: "search_result",
+          query: "LangGraph checkpointing",
+          count: 2,
+        },
+      },
+      {
+        id: "source-1",
+        content: "Found: LangGraph docs — langchain.ai",
+        createdAt: "2026-01-01T00:00:02Z",
+        metadata: {
+          phase: "source_found",
+          title: "LangGraph docs",
+          url: "https://langchain.ai/langgraph/",
+          domain: "langchain.ai",
+        },
+      },
+    ]);
+
+    expect(activities.map((activity) => activity.kind)).toEqual([
+      "search_query",
+      "search_result",
+      "source",
+    ]);
+    expect(activities[0].content).toBe("LangGraph checkpointing");
+    expect(activities[1].detail).toBe("Query: LangGraph checkpointing");
+    expect(activities[2]).toMatchObject({
+      content: "LangGraph docs",
+      detail: "https://langchain.ai/langgraph/",
+      href: "https://langchain.ai/langgraph/",
+    });
+  });
+
+  it("maps narrated steps and falls back for legacy thoughts", () => {
+    const step = activityFromThought({
+      id: "step-1",
+      content: "Researching: exploring patterns in the persisted data.",
+      createdAt: "2026-01-01T00:00:00Z",
+      metadata: {
+        phase: "step",
+        node: "analyze",
+        status: "running",
+        activity: "researching",
+      },
+    });
+    const legacy = activityFromThought({
+      id: "legacy-1",
+      content: "Analysis complete.",
+      createdAt: "2026-01-01T00:00:01Z",
+      metadata: {},
+    });
+
+    expect(step).toMatchObject({
+      kind: "step",
+      label: "Step",
+      content: "Researching: exploring patterns in the persisted data.",
+      detail: "researching",
+    });
+    expect(legacy.kind).toBe("step");
   });
 });

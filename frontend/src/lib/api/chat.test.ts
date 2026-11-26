@@ -6,6 +6,7 @@ import {
   createConversation,
   deleteConversation,
   listConversations,
+  streamChatEvents,
 } from "./chat";
 
 describe("chat API client", () => {
@@ -138,5 +139,55 @@ describe("chat API client", () => {
     expect(vi.mocked(fetch).mock.calls[1][1]).toEqual(
       expect.objectContaining({ body: JSON.stringify({}) }),
     );
+  });
+
+  it("streams typed activity and eta frames with their metadata", async () => {
+    const stream = [
+      "event: search_query",
+      `data: ${JSON.stringify({
+        type: "search_query",
+        task_id: "task-1",
+        content: "Searching: “LangGraph”",
+        metadata: { phase: "search_query", query: "LangGraph" },
+      })}`,
+      "",
+      "event: eta",
+      `data: ${JSON.stringify({
+        type: "eta",
+        task_id: "task-1",
+        estimate_range_label: "About 24–38s left",
+        estimated_remaining_seconds: 30,
+      })}`,
+      "",
+      "",
+    ].join("\n");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+    const events: Array<Record<string, unknown>> = [];
+
+    await streamChatEvents({
+      accessToken: "access-token",
+      onEvent: (event) => events.push(event as Record<string, unknown>),
+      projectId: "project-1",
+      sessionId: "conv-1",
+      signal: new AbortController().signal,
+    });
+
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      type: "search_query",
+      metadata: { query: "LangGraph" },
+    });
+    expect(events[1]).toMatchObject({
+      type: "eta",
+      estimate_range_label: "About 24–38s left",
+    });
   });
 });

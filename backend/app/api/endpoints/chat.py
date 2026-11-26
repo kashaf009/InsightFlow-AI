@@ -54,6 +54,7 @@ from ...schemas.chat import (
     MessageResponse,
     UploadResponse,
 )
+from ...services.agent_events import eta_payload, thought_event_name, thought_event_payload
 from ...services.chat_control import request_pause, request_stop
 from ...services.document_ingest import extension_for
 from ...services.events import event_bus
@@ -61,6 +62,7 @@ from ...services.filename import sanitize_filename
 from ...services.memory import retrieve, short_term_context
 from ...services.orchestrator import start_task
 from ...services.storage import StorageAdapter, get_cleaned_storage, get_storage
+from ...services.task_estimates import task_estimate, task_snapshot, task_started_at
 
 router = APIRouter(tags=["chat"])
 
@@ -100,6 +102,8 @@ def _task_response(task: AgentTask) -> AgentTaskResponse:
         completed_steps=list(task.completed_steps or []),
         result_json=task.result_json,
         error_json=task.error_json,
+        started_at=task_started_at(task),
+        **task_estimate(task),
         created_at=task.created_at,
         updated_at=task.updated_at,
     )
@@ -589,18 +593,7 @@ async def stream_chat(
                 limit=_THOUGHT_REPLAY_LIMIT,
             )
             for thought in thoughts:
-                yield _sse(
-                    "thought",
-                    {
-                        "type": "thought",
-                        "id": str(thought.id),
-                        "task_id": str(thought.task_id),
-                        "thought_type": thought.thought_type,
-                        "content": thought.content,
-                        "metadata": thought.metadata_json,
-                        "created_at": thought.created_at.isoformat(),
-                    },
-                )
+                yield _thought_sse(thought)
                 last_seen = thought.created_at
             task = AgentTaskRepository.get_latest_for_conversation(db_session, conversation.id)
             if task is not None and task.task_type in ANALYSIS_TASK_TYPES:
@@ -616,7 +609,11 @@ async def stream_chat(
                     return
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=1.0)
-                    yield _sse(event.get("type", "message"), event)
+                    event_name = event.get("type", "message")
+                    if event_name == "thought":
+                        event_name = thought_event_name(event.get("metadata"))
+                        event = {**event, "type": event_name}
+                    yield _sse(event_name, event)
                     if event.get("type") in {
                         "done",
                         "error",
@@ -639,18 +636,7 @@ async def stream_chat(
                     )
                 )
                 for thought in fresh:
-                    yield _sse(
-                        "thought",
-                        {
-                            "type": "thought",
-                            "id": str(thought.id),
-                            "task_id": str(thought.task_id),
-                            "thought_type": thought.thought_type,
-                            "content": thought.content,
-                            "metadata": thought.metadata_json,
-                            "created_at": thought.created_at.isoformat(),
-                        },
-                    )
+                    yield _thought_sse(thought)
                     last_seen = thought.created_at
                 task = AgentTaskRepository.get_latest_for_conversation(
                     db_session, conversation.id
@@ -676,7 +662,10 @@ async def stream_chat(
 def _task_replay_events(task: AgentTask) -> tuple[list[str], bool]:
     """Build durable stream frames for a task found on reconnect."""
 
-    events = [_sse("task", {"type": "task", "task": _task_payload(task)})]
+    events = [
+        _sse("task", {"type": "task", "task": _task_payload(task)}),
+        _sse("eta", eta_payload(task)),
+    ]
     if task.status in _STREAM_TERMINAL_STATUSES:
         if task.status in {"paused", "stopped"}:
             events.append(
@@ -710,15 +699,13 @@ def _task_replay_events(task: AgentTask) -> tuple[list[str], bool]:
 
 
 def _task_payload(task: AgentTask) -> dict[str, Any]:
-    return {
-        "id": str(task.id),
-        "status": task.status,
-        "progress_percent": task.progress_percent,
-        "current_step": task.current_step,
-        "completed_steps": list(task.completed_steps or []),
-        "step_index": task.step_index,
-        "error": task.error_json,
-    }
+    return task_snapshot(task)
+
+
+def _thought_sse(thought: AgentThought) -> str:
+    payload = thought_event_payload(thought)
+    event_name = payload.pop("type")
+    return _sse(str(event_name), payload)
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:

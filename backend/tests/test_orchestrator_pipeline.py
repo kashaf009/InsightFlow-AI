@@ -10,7 +10,7 @@ import pytest
 from app.config.settings import Settings
 from app.core.errors import UploadValidationError
 from app.db.base import Base
-from app.db.models import AgentTask, Conversation, Message, Project
+from app.db.models import AgentTask, AgentThought, Conversation, Message, Project
 from app.db.repositories.agent_tasks import AgentTaskRepository
 from app.schemas.profiles import DatasetProfile, ProfileColumn
 from app.services import chat_control, orchestrator
@@ -66,6 +66,16 @@ def settings_for_tests() -> Settings:
     return Settings(_env_file=None, database_url="sqlite+pysqlite://")
 
 
+class RecordingEventBus:
+    """Capture published events without touching the global in-process bus."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def publish(self, _conversation_id: Any, event: dict[str, Any]) -> None:
+        self.events.append(dict(event))
+
+
 def recording_stage(calls: list[str], state_updates: dict[str, Any] | None = None):
     def fake_execute(
         session: Session,
@@ -108,6 +118,40 @@ def test_pipeline_runs_every_stage_and_waits_for_human(
     assert refreshed.current_step == "Waiting for your decision"
     assert refreshed.state_json["ingest"] == "done"
     assert refreshed.state_json["summarize"] == "done"
+
+
+def test_pipeline_emits_typed_narration_and_eta(
+    orchestrator_session: tuple[Session, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = orchestrator_session
+    task = make_task(session)
+    bus = RecordingEventBus()
+    monkeypatch.setattr(orchestrator, "event_bus", bus)
+    monkeypatch.setattr(orchestrator, "_execute_stage", recording_stage([]))
+
+    orchestrator.run_task(task.id, settings_for_tests(), None, None, engine=engine)
+
+    event_types = {event["type"] for event in bus.events}
+    assert {"task", "eta", "step"}.issubset(event_types)
+    assert any(
+        event["type"] == "step" and event["metadata"].get("activity") == "researching"
+        for event in bus.events
+    )
+    task_events = [event["task"] for event in bus.events if event["type"] == "task"]
+    assert task_events[0]["estimate_range_label"]
+
+    thoughts = list(
+        session.scalars(
+            select(AgentThought)
+            .where(AgentThought.task_id == task.id)
+            .order_by(AgentThought.created_at, AgentThought.id)
+        )
+    )
+    assert thoughts
+    assert all(thought.thought_type == "thought" for thought in thoughts)
+    assert all(thought.metadata_json.get("phase") == "step" for thought in thoughts)
+    assert any(thought.metadata_json.get("status") == "running" for thought in thoughts)
 
 
 def test_resume_skips_completed_stages(

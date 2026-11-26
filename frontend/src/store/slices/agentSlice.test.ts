@@ -5,6 +5,7 @@ import reducer, {
   setNeedsHumanInput,
   setStreaming,
   setTaskControlStatus,
+  setTaskEstimate,
   type AgentTask,
 } from "./agentSlice";
 
@@ -50,5 +51,30 @@ describe("agent slice task controls", () => {
     const state = reducer(undefined, setTaskControlStatus("stopped"));
     expect(state.currentTask).toBeNull();
     expect(state.isStreaming).toBe(false);
+  });
+
+  it("applies deterministic ETA frames to the active task", () => {
+    let state = reducer(undefined, setCurrentTask(runningTask()));
+    state = reducer(
+      state,
+      setTaskEstimate({
+        estimateRangeLabel: "About 24–38s left",
+        estimatedRemainingSeconds: 30,
+        estimatedTotalSeconds: 72,
+      }),
+    );
+
+    expect(state.currentTask).toMatchObject({
+      progressPercent: 42,
+      estimateRangeLabel: "About 24–38s left",
+      estimatedRemainingSeconds: 30,
+      estimatedTotalSeconds: 72,
+    });
+
+    const withoutTask = reducer(
+      undefined,
+      setTaskEstimate({ estimateRangeLabel: "Done" }),
+    );
+    expect(withoutTask.currentTask).toBeNull();
   });
 });

@@ -45,6 +45,10 @@ export type AgentTask = {
   completed_steps: string[];
   result_json: Record<string, unknown> | null;
   error_json: Record<string, unknown> | null;
+  started_at?: string | null;
+  estimated_remaining_seconds?: number | null;
+  estimated_total_seconds?: number | null;
+  estimate_range_label?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -83,8 +87,23 @@ export type SendMessageResponse = {
   status: string;
 };
 
+export type ChatStreamEventType =
+  | "thought"
+  | "step"
+  | "search_query"
+  | "search_result"
+  | "source"
+  | "artifact"
+  | "eta"
+  | "task"
+  | "human_input"
+  | "error"
+  | "paused"
+  | "stopped"
+  | "done";
+
 export type StreamEvent = {
-  type: string;
+  type: ChatStreamEventType | string;
   task?: {
     id: string;
     status: string;
@@ -93,6 +112,10 @@ export type StreamEvent = {
     completed_steps: string[];
     step_index: number;
     error: Record<string, unknown> | null;
+    started_at?: string | null;
+    estimated_remaining_seconds?: number | null;
+    estimated_total_seconds?: number | null;
+    estimate_range_label?: string | null;
   };
   id?: string;
   task_id?: string;
@@ -102,6 +125,9 @@ export type StreamEvent = {
   created_at?: string;
   prompt?: string | null;
   actions?: ChatAction[];
+  estimate_range_label?: string | null;
+  estimated_remaining_seconds?: number | null;
+  estimated_total_seconds?: number | null;
   error?: Record<string, unknown>;
   result?: Record<string, unknown>;
 };

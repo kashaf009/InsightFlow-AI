@@ -438,8 +438,51 @@ def test_stream_replays_persisted_thoughts_then_returns_at_hitl(
     assert "Inspecting the uploaded file." in response.text
     assert "event: task" in response.text
     assert "waiting_human" in response.text
+    assert "event: eta" in response.text
     assert "event: human_input" in response.text
     assert "What next?" in response.text
+
+
+def test_stream_replays_typed_query_page_and_eta_events(
+    chat_client: tuple[TestClient, Session, list[UUID], FakeStorage],
+) -> None:
+    client, session, _started, _storage = chat_client
+    task = make_task(session, status="paused")
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        CONVERSATION_A,
+        "thought",
+        "Searching: “LangGraph checkpointing”",
+        {"phase": "search_query", "node": "research", "query": "LangGraph checkpointing"},
+    )
+    AgentThoughtRepository.create(
+        session,
+        task.id,
+        CONVERSATION_A,
+        "thought",
+        "Found: LangGraph docs — langchain.ai",
+        {
+            "phase": "source_found",
+            "node": "research",
+            "title": "LangGraph docs",
+            "url": "https://langchain.ai/langgraph/",
+        },
+    )
+
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_A}/chat/sessions/{CONVERSATION_A}/stream",
+        headers=auth_header(),
+    )
+
+    assert response.status_code == 200
+    assert "event: search_query" in response.text
+    assert '"query": "LangGraph checkpointing"' in response.text
+    assert "event: source" in response.text
+    assert '"url": "https://langchain.ai/langgraph/"' in response.text
+    assert "event: eta" in response.text
+    assert '"estimate_range_label": "Paused"' in response.text
+    assert "event: paused" in response.text
 
 
 def test_conversation_is_required_for_streaming(
