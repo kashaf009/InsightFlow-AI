@@ -459,6 +459,59 @@ def test_finalizer_is_the_single_reference_writer() -> None:
     assert once.count("## References") == 1
 
 
+def test_only_cited_sources_render_and_record_their_sections() -> None:
+    from app.blog.article_template import resolve_cited_sources
+    from app.blog.schemas import BlogPlan, ResearchBundle, SourceRecord
+
+    plan = BlogPlan.model_validate(_plan())
+    research = ResearchBundle(
+        queries=["data quality"],
+        sources=[
+            SourceRecord(id="s1", url="https://example.com/a", title="Source A"),
+            SourceRecord(id="s2", url="https://example.org/b", title="Source B"),
+            SourceRecord(id="s3", url="https://example.net/c", title="Source C"),
+        ],
+    )
+    markdown = (
+        "# Data Quality for Revenue Teams\n\n"
+        "## Introduction\n\nIntro cites the first source [s1].\n\n"
+        "## Why It Matters\n\nBody cites the second source [s2].\n\n"
+        "## Conclusion\n\nClosing returns to the first source [s1].\n"
+    )
+
+    resolved = resolve_cited_sources(markdown, research)
+
+    assert [source.id for source in resolved] == ["s1", "s2"]
+    assert resolved[0].used_in_sections == ["Introduction", "Conclusion"]
+    assert resolved[1].used_in_sections == ["Why It Matters"]
+
+    rendered, _toc = assemble_markdown(markdown, plan, research)
+    assert "[s1](#references)" in rendered
+    assert "[s2](#references)" in rendered
+    assert "- **[s1]** Source A — https://example.com/a" in rendered
+    assert "- **[s2]** Source B — https://example.org/b" in rendered
+    # The uncited third source is omitted from the reference list.
+    assert "https://example.net/c" not in rendered
+
+
+def test_uncited_research_keeps_every_source_without_usage() -> None:
+    from app.blog.article_template import resolve_cited_sources
+    from app.blog.schemas import ResearchBundle, SourceRecord
+
+    research = ResearchBundle(
+        sources=[
+            SourceRecord(id="s1", url="https://example.com/a", title="Source A"),
+            SourceRecord(id="s2", url="https://example.org/b", title="Source B"),
+            SourceRecord(id="s3", url="https://example.net/c", title="Source C"),
+        ]
+    )
+
+    resolved = resolve_cited_sources(_MARKDOWN, research)
+
+    assert [source.id for source in resolved] == ["s1", "s2", "s3"]
+    assert all(source.used_in_sections == [] for source in resolved)
+
+
 # ---------------------------------------------------------------------------
 # FinalBlog derivation
 # ---------------------------------------------------------------------------

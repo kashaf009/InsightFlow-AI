@@ -134,7 +134,7 @@ def test_every_node_emits_at_least_one_thought() -> None:
     assert sink.nodes <= ALL_GRAPH_NODES
 
 
-def test_research_route_carries_three_sources_into_document() -> None:
+def test_research_route_keeps_only_cited_sources_in_document() -> None:
     plan = make_plan()
     model = make_model(plan, mode="research", cite=True)
     sink = RecordingSink()
@@ -155,15 +155,21 @@ def test_research_route_carries_three_sources_into_document() -> None:
 
         assert result["mode"] == "research"
         assert len(result["research"]["sources"]) == 3  # type: ignore[index]
-        assert len(final.sources) == 3
+        # Only the source the draft actually cites reaches the article.
+        assert [source.id for source in final.sources] == ["s1"]
+        assert final.sources[0].used_in_sections
         assert "## References" in final.markdown
+        assert "[s1](#references)" in final.markdown
+        assert "[s2]" not in final.markdown
         assert all(source.url in final.markdown for source in final.sources)
         assert tavily.calls  # web search actually ran
         document = BlogDocumentRepository.get_for_owner(
             session, _uuid(state["document_id"]), _uuid(state["owner_id"])
         )
         assert document is not None
-        assert len(BlogSourceRepository.list_for_blog(session, document.id)) == 3
+        stored = BlogSourceRepository.list_for_blog(session, document.id)
+        assert [source.source_key for source in stored] == ["s1"]
+        assert stored[0].used_in_sections
         assert EXPECTED_NODES <= sink.nodes
         assert "research" in sink.nodes
 
@@ -353,7 +359,9 @@ def test_finalize_persists_one_document_with_sources_and_images() -> None:
         assert document.status == "ready"
         assert document.content_markdown == final.markdown
         assert document.cover_image_id is not None
-        assert len(BlogSourceRepository.list_for_blog(session, document.id)) == 3
+        stored_sources = BlogSourceRepository.list_for_blog(session, document.id)
+        assert [source.source_key for source in stored_sources] == ["s1"]
+        assert stored_sources[0].used_in_sections
         # The planner resolves auto image mode to a cover-only policy, so the
         # full run persists one image (the cover). Inline placement is covered
         # by the isolated image tests in test_blog_images_nodes.py.
