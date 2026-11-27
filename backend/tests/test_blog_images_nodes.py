@@ -483,6 +483,27 @@ def test_generate_records_provider_and_storage_failures() -> None:
     assert IMAGE_GENERATION_FAILED in result["warnings"]
 
 
+def test_generate_surfaces_a_stable_invalid_size_warning() -> None:
+    class InvalidSizeProvider(FakeImageProvider):
+        def generate(self, spec: ImageSpec, *, size: str | None = None) -> ImageRender:
+            self.calls.append(spec.id)
+            return ImageRender(
+                image=GeneratedImage(
+                    spec_id=spec.id,
+                    role=spec.role,
+                    status="failed",
+                    error="IMAGE_INVALID_SIZE",
+                ),
+                content=None,
+            )
+
+    runtime, _ = _runtime(provider=InvalidSizeProvider(), storage=FakeStorage())
+
+    result = build_image_generate_node(runtime)(_state(image_plan=_image_plan([_spec("img-1")])))
+
+    assert result["warnings"] == ["IMAGE_INVALID_SIZE"]
+
+
 def test_generate_warns_when_storage_is_unavailable() -> None:
     runtime, _ = _runtime(provider=FakeImageProvider(), storage=None)
 

@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
+from app.blog.llm import BlogLLMConfigurationError
 from app.blog.schemas import ImageSpec
 from app.blog.tools.images import (
     IMAGE_PROMPT_PREFIX,
@@ -67,6 +68,14 @@ class FakeStatusError(Exception):
     def __init__(self, status_code: int) -> None:
         super().__init__(f"status {status_code}")
         self.status_code = status_code
+
+
+class FakeInvalidSizeError(Exception):
+    """Provider size rejection carrying text that must never be surfaced."""
+
+    def __init__(self, message: str = "invalid size: 1344x768") -> None:
+        super().__init__(message)
+        self.status_code = 400
 
 
 def _image_bytes(
@@ -214,6 +223,19 @@ def test_generate_accepts_b64_response_and_records_metadata() -> None:
     assert call["prompt"].startswith(IMAGE_PROMPT_PREFIX)
 
 
+def test_build_image_provider_locks_the_model_to_the_euri_provider() -> None:
+    settings = _settings(
+        euri_api_key="test-key",
+        euri_base_url="https://api.euron.one/api/v1/euri",
+        text_model="euri-fast",
+        image_model="gpt-image-1",
+        blog_image_max_per_blog=3,
+    )
+
+    with pytest.raises(BlogLLMConfigurationError):
+        build_image_provider(settings)
+
+
 def test_generate_normalizes_aspect_ratio_sizes_before_the_provider_call() -> None:
     provider, fake = _provider([_response(b64_json=_b64(_image_bytes()))])
 
@@ -299,6 +321,48 @@ def test_retry_exhaustion_returns_a_failed_render_without_leaking_details() -> N
     assert render.image.error == "IMAGE_TIMEOUT"
     assert "secret" not in (render.image.error or "")
     assert len(fake.images.calls) == 2
+
+
+def test_invalid_size_retries_once_with_the_safe_default() -> None:
+    provider, fake = _provider(
+        [FakeInvalidSizeError("invalid size: 1344x768"), _response(b64_json=_b64(_image_bytes()))]
+    )
+
+    render = provider.generate(_spec(), size="16:9")
+
+    assert render.ok is True
+    assert render.image.size == "1024x1024"
+    assert [call["size"] for call in fake.images.calls] == ["1344x768", "1024x1024"]
+
+
+def test_persistent_invalid_size_returns_a_stable_code_without_provider_text() -> None:
+    provider, fake = _provider(
+        [
+            FakeInvalidSizeError("invalid size: token=secret"),
+            FakeInvalidSizeError("invalid size: token=secret"),
+        ]
+    )
+
+    render = provider.generate(_spec(), size="16:9")
+
+    assert render.ok is False
+    assert render.image.status == "failed"
+    assert render.image.error == "IMAGE_INVALID_SIZE"
+    assert "secret" not in (render.image.error or "")
+    assert [call["size"] for call in fake.images.calls] == ["1344x768", "1024x1024"]
+
+
+def test_invalid_size_does_not_trigger_the_response_format_fallback() -> None:
+    provider, fake = _provider(
+        [FakeInvalidSizeError("unsupported size"), _response(b64_json=_b64(_image_bytes()))]
+    )
+
+    render = provider.generate(_spec(), size="9:16")
+
+    assert render.ok is True
+    # One call per attempt: no second call without response_format.
+    assert len(fake.images.calls) == 2
+    assert all(call["response_format"] == "b64_json" for call in fake.images.calls)
 
 
 def test_server_status_is_transient_but_client_status_is_not() -> None:

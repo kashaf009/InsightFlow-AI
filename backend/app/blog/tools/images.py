@@ -15,7 +15,7 @@ from PIL import Image
 
 from ...config.settings import Settings
 from ..llm import build_image_client, validate_blog_provider_settings
-from ..schemas import GeneratedImage, ImageSpec, normalize_image_size
+from ..schemas import DEFAULT_IMAGE_SIZE, GeneratedImage, ImageSpec, normalize_image_size
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +105,7 @@ class OpenAICompatibleImageProvider:
         requested_size = normalize_image_size(size or spec.size)
         prompt = build_image_prompt(spec)
         last_error: Exception | None = None
+        used_default_size = False
         for attempt in range(self.retries + 1):
             try:
                 content = self._request(prompt, requested_size)
@@ -129,6 +130,13 @@ class OpenAICompatibleImageProvider:
                 )
             except Exception as exc:  # provider and validation failures
                 last_error = exc
+                # A rejected size is the only failure worth retrying with a
+                # different value: fall back once to the provider-safe default.
+                if _is_invalid_size(exc) and not used_default_size:
+                    used_default_size = True
+                    if requested_size != DEFAULT_IMAGE_SIZE:
+                        requested_size = DEFAULT_IMAGE_SIZE
+                        continue
                 if attempt < self.retries and _is_transient(exc):
                     continue
                 break
@@ -166,7 +174,7 @@ class OpenAICompatibleImageProvider:
                 response_format="b64_json",
             )
         except Exception as exc:
-            if _is_transient(exc):
+            if _is_transient(exc) or _is_invalid_size(exc):
                 raise
             # Some OpenAI-compatible endpoints reject response_format; retry
             # once without it and accept either a URL or base64 data.
@@ -278,6 +286,30 @@ def _decode_b64(encoded: str) -> bytes:
         raise ValueError("The image endpoint returned invalid base64 data.") from None
 
 
+_INVALID_SIZE_TOKENS = (
+    "invalid size",
+    "unsupported size",
+    "size not supported",
+    "invalid image size",
+    "invalid dimensions",
+    "unsupported dimensions",
+    "size must be",
+)
+
+
+def _is_invalid_size(error: Exception) -> bool:
+    """Classify a provider size rejection without exposing its message."""
+
+    name = type(error).__name__.lower()
+    if "size" in name:
+        return True
+    message = str(error).lower()
+    if any(token in message for token in _INVALID_SIZE_TOKENS):
+        return True
+    status = getattr(error, "status_code", None)
+    return status == 400 and ("size" in message or "dimension" in message)
+
+
 def _is_transient(error: Exception) -> bool:
     """Only timeouts, rate limits and server-side failures deserve a retry."""
 
@@ -299,6 +331,8 @@ def _error_code(error: Exception | None) -> str:
         return "IMAGE_TIMEOUT"
     if "RateLimit" in name:
         return "IMAGE_RATE_LIMITED"
+    if _is_invalid_size(error):
+        return "IMAGE_INVALID_SIZE"
     if isinstance(error, ValueError):
         return "IMAGE_INVALID"
     return "IMAGE_FAILED"

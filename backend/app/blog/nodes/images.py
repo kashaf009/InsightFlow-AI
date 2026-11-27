@@ -47,6 +47,8 @@ IMAGE_PROVIDER_UNAVAILABLE = "image_provider_unavailable"
 IMAGE_GENERATION_FAILED = "image_generation_failed"
 IMAGE_STORAGE_UNAVAILABLE = "image_storage_unavailable"
 IMAGE_COVER_FALLBACK = "image_cover_fallback"
+# Provider failures with a specific, user-safe cause keep their own code.
+_STABLE_PROVIDER_CODES = {"IMAGE_INVALID_SIZE", "IMAGE_TIMEOUT", "IMAGE_RATE_LIMITED"}
 
 _TEXTUAL_SECTION_WORDS = (
     "reference",
@@ -599,7 +601,9 @@ def _generate_one(
         logger.warning("blog image provider raised for spec_id=%s", spec.id, exc_info=False)
         return _failed_image(spec, IMAGE_GENERATION_FAILED), IMAGE_GENERATION_FAILED
     if not render.ok or render.content is None:
-        return render.image, IMAGE_GENERATION_FAILED
+        code = render.image.error or IMAGE_GENERATION_FAILED
+        warning = code if code in _STABLE_PROVIDER_CODES else IMAGE_GENERATION_FAILED
+        return render.image, warning
 
     storage = runtime.storage
     if storage is None:
