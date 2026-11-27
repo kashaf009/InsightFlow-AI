@@ -15,7 +15,7 @@ from PIL import Image
 
 from ...config.settings import Settings
 from ..llm import build_image_client, validate_blog_provider_settings
-from ..schemas import GeneratedImage, ImageSpec
+from ..schemas import GeneratedImage, ImageSpec, normalize_image_size
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +102,7 @@ class OpenAICompatibleImageProvider:
         return True
 
     def generate(self, spec: ImageSpec, *, size: str | None = None) -> ImageRender:
-        requested_size = size or spec.size or "1024x1024"
+        requested_size = normalize_image_size(size or spec.size)
         prompt = build_image_prompt(spec)
         last_error: Exception | None = None
         for attempt in range(self.retries + 1):

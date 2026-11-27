@@ -114,6 +114,7 @@ def render_article(
     source_sections = extract_sections(markdown)
     layout = _layout(plan, source_sections)
     image_list = list(images or [])
+    existing_uris = {media_uri(image.image_id) for image in image_list if image.image_id}
     cited_sources = resolve_cited_sources(markdown, research)
 
     def link(body: str) -> str:
@@ -130,7 +131,7 @@ def render_article(
     for index, section in enumerate(layout.main, start=1):
         body = _section_body(section, source_sections)
         body = _strip_generated_key_points(body)
-        body = _with_inline_images(body, section, image_list)
+        body = _with_inline_images(body, section, image_list, existing_uris)
         body = link(body)
         display = _NUMBER_PREFIX.sub("", section.heading).strip() or section.heading
         main_blocks.append(
@@ -731,7 +732,12 @@ def _cover_block(images: Sequence[GeneratedImage]) -> str:
     return ""
 
 
-def _with_inline_images(body: str, section: SectionPlan, images: Sequence[GeneratedImage]) -> str:
+def _with_inline_images(
+    body: str,
+    section: SectionPlan,
+    images: Sequence[GeneratedImage],
+    existing_uris: set[str],
+) -> str:
     text = body.strip()
     for image in images:
         if image.role != "inline" or image.status != "ready" or not image.image_id:
@@ -739,7 +745,7 @@ def _with_inline_images(body: str, section: SectionPlan, images: Sequence[Genera
         if not _image_matches_section(image, section):
             continue
         uri = media_uri(image.image_id)
-        if uri in text:
+        if uri in text or uri in existing_uris:
             continue
         block = _image_block(image)
         text = f"{text}\n\n{block}" if text else block

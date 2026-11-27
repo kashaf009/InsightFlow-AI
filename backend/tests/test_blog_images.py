@@ -214,6 +214,16 @@ def test_generate_accepts_b64_response_and_records_metadata() -> None:
     assert call["prompt"].startswith(IMAGE_PROMPT_PREFIX)
 
 
+def test_generate_normalizes_aspect_ratio_sizes_before_the_provider_call() -> None:
+    provider, fake = _provider([_response(b64_json=_b64(_image_bytes()))])
+
+    render = provider.generate(_spec(), size="16:9")
+
+    assert render.ok is True
+    assert render.image.size == "1344x768"
+    assert fake.images.calls[0]["size"] == "1344x768"
+
+
 def test_generate_accepts_url_response_after_response_format_fallback() -> None:
     content = _image_bytes()
     requested: list[str] = []

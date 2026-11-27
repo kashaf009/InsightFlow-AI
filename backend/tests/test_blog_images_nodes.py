@@ -336,6 +336,31 @@ def test_decider_enforces_cap_policy_and_one_inline_per_section() -> None:
     )
 
 
+def test_decider_drops_inline_images_without_a_real_planned_section() -> None:
+    outcomes = {
+        "ImagePlan": {
+            "required": True,
+            "rationale": "Images help explain the topic.",
+            "images": [
+                _spec("cover-1", "cover", None),
+                _spec("inline-missing", "inline", "not-in-plan"),
+                _spec("inline-no-section", "inline", None),
+            ],
+        }
+    }
+    runtime, _ = _runtime(
+        FakeModel(outcomes),
+        provider=FakeImageProvider(),
+        settings=_settings(blog_image_max_per_blog=3),
+    )
+
+    result = build_image_decider_node(runtime)(_state())
+
+    plan = ImagePlan.model_validate(result["image_plan"])
+    assert [spec.id for spec in plan.images] == ["cover-1"]
+    assert all(spec.role == "cover" for spec in plan.images)
+
+
 def test_decider_falls_back_deterministically_on_model_failure() -> None:
     runtime, _ = _runtime(
         FakeModel(fail_names={"ImagePlan"}),
@@ -525,6 +550,34 @@ def test_place_images_inserts_blocks_once_at_anchors() -> None:
     again, placed_again = place_images(markdown, images)
     assert again == markdown
     assert placed_again == []
+
+
+def test_place_images_skips_generated_navigation_and_source_sections() -> None:
+    toc_id, ref_id = str(uuid4()), str(uuid4())
+    images = [
+        GeneratedImage(
+            spec_id="inline-toc",
+            role="inline",
+            section_id="toc",
+            anchor="## Table of Contents",
+            status="ready",
+            image_id=toc_id,
+        ),
+        GeneratedImage(
+            spec_id="inline-refs",
+            role="inline",
+            section_id="references",
+            anchor="## References",
+            status="ready",
+            image_id=ref_id,
+        ),
+    ]
+
+    markdown, placed = place_images(_MARKDOWN, images)
+
+    assert placed == []
+    assert f"blog-media://{toc_id}" not in markdown
+    assert f"blog-media://{ref_id}" not in markdown
 
 
 def test_place_node_updates_merged_and_flags_cover_fallback() -> None:

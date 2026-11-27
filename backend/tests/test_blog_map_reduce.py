@@ -281,6 +281,28 @@ def test_orchestrator_resolves_image_policy_never() -> None:
     assert all(section["requires_image"] is False for section in result["plan"]["sections"])
 
 
+def test_orchestrator_defaults_to_cover_and_inline_for_body_sections() -> None:
+    plan = _plan(image_policy="cover", image_required=True)
+    for section in plan.sections:
+        section.requires_image = False
+        section.image_intent = None
+    model = FakeModel({"BlogPlan": plan.model_dump(mode="json")})
+    runtime, _ = _runtime(model)
+
+    result = build_orchestrator_node(runtime)(
+        {"brief": _brief(image_mode="auto"), "mode": "direct"}
+    )
+
+    resolved = BlogPlan.model_validate(result["plan"])
+    assert resolved.image_policy == "cover_and_inline"
+    assert resolved.image_required is True
+    assert resolved.sections[0].requires_image is False
+    assert resolved.sections[-1].requires_image is False
+    inline_sections = [section for section in resolved.sections[1:-1] if section.requires_image]
+    assert inline_sections
+    assert all(section.image_intent for section in inline_sections)
+
+
 def test_orchestrator_uses_a_fast_outline_for_short_default_briefs() -> None:
     model = FakeModel({})
     runtime, sink = _runtime(model)
@@ -316,8 +338,9 @@ def test_orchestrator_falls_back_to_deterministic_outline_on_failure() -> None:
     assert plan.sections[0].id == "introduction"
     assert plan.sections[-1].id == "conclusion"
     assert 960 <= sum(section.target_words for section in plan.sections) <= 1440
-    assert plan.image_policy == "cover"
+    assert plan.image_policy == "cover_and_inline"
     assert plan.image_required is True
+    assert any(section.requires_image for section in plan.sections[1:-1])
     assert any(thought.status == "warning" for thought in sink.thoughts)
 
 
