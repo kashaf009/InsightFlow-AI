@@ -83,12 +83,13 @@ def build_finalize_node(runtime: BlogRuntime) -> BlogNode:
         sequence_issues = article_sequence_issues(markdown, expected)
         if sequence_issues:
             warnings.append(ARTICLE_SEQUENCE_INCOMPLETE)
+        cited_sources = article_template.resolve_cited_sources(merged.markdown, research)
         final = FinalBlog(
             title=(plan.title if plan else merged.title),
             slug=(seo.slug if seo else (plan.slug if plan else "untitled")),
             markdown=markdown,
             toc=toc,
-            sources=(list(research.sources) if research else []),
+            sources=cited_sources,
             images=[image for image in images if image.status == "ready" and image.image_id],
             seo=seo or SeoMetadata(),
             meta_description=(seo.meta_description if seo else ""),
@@ -291,11 +292,11 @@ def _persist(
         if not sequence_ok:
             # Store the partial draft for debugging, but never expose it as ready.
             BlogDocumentRepository.update_status(session, document, "generating")
-        if research is not None and research.sources:
+        if final.sources:
             BlogSourceRepository.replace_for_blog(
                 session,
                 document_id,
-                [source.model_dump(mode="json") for source in research.sources],
+                [source.model_dump(mode="json") for source in final.sources],
             )
 
         specs = {spec.id: spec for spec in image_plan.images}

@@ -103,6 +103,7 @@ class SourceRecord(BaseModel):
     published_at: str | None = Field(default=None, max_length=40)
     score: float = Field(default=0.0, ge=0.0, le=1.0)
     credibility: Literal["high", "medium", "low"] = "medium"
+    used_in_sections: list[str] = Field(default_factory=list, max_length=40)
 
     @field_validator("url")
     @classmethod

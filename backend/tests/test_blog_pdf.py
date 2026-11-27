@@ -273,7 +273,7 @@ def test_references_include_dates_credibility_and_clickable_urls() -> None:
     references = pages[-1]
 
     assert "References" in references
-    assert "[1] Primary research" in references
+    assert "[s1] Primary research" in references
     assert "https://example.com/research" in references
     assert "Published 2026-01-02" in references
     assert "Accessed March 04, 2026" in references
@@ -289,6 +289,22 @@ def test_references_include_dates_credibility_and_clickable_urls() -> None:
             if uri:
                 uris.add(str(uri))
     assert "https://example.com/research" in uris
+
+
+def test_pdf_renders_one_references_section_from_source_rows() -> None:
+    markdown = (
+        "# Test Title\n\n"
+        "## Introduction\n\nBody cites a source [s1].\n\n"
+        "## References\n\n- **[s1]** Markdown copy — https://example.com/research\n"
+    )
+    sources = [SourceRecord(id="s1", url="https://example.com/research", title="Primary research")]
+
+    text = " ".join(_pages(build_blog_pdf(_document(markdown), sources=sources)))
+
+    assert text.count("References") == 1
+    assert "Markdown copy" not in text
+    assert "[s1] Primary research" in text
+    assert "[s1]" in text  # the inline citation marker survives
 
 
 def test_multi_page_contents_keeps_later_page_numbers_accurate() -> None:

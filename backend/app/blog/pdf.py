@@ -101,6 +101,10 @@ def build_blog_pdf(
     image_rows = list(images or [])
     source_rows = list(sources or [])
     blocks = _drop_repeated_title(parse_markdown(markdown), title)
+    if source_rows:
+        # The renderer below owns the References section, so drop the Markdown
+        # copy to avoid printing the list twice.
+        blocks = _drop_references_blocks(blocks)
     cover = _cover_image(image_rows)
     resolver = image_bytes_resolver or (lambda _key: None)
 
@@ -541,8 +545,10 @@ def _render_references(pdf: _BlogPdf, sources: list[Any]) -> None:
         _ensure_space(pdf, 14)
         pdf.set_font(FONT_FAMILY, "B", 9.5)
         pdf.set_text_color(40, 44, 52)
+        source_key = _text(_get(source, "id"))
+        marker = f"[{source_key}]" if source_key else f"[{position}]"
         pdf.multi_cell(
-            0, 5.2, f"[{position}] {_clip(title, 140)}", align="LEFT", new_x="LMARGIN", new_y="NEXT"
+            0, 5.2, f"{marker} {_clip(title, 140)}", align="LEFT", new_x="LMARGIN", new_y="NEXT"
         )
         pdf.set_font(FONT_FAMILY, "", 8.8)
         pdf.set_text_color(70, 90, 130)
@@ -696,6 +702,25 @@ def _drop_repeated_title(blocks: list[Block], title: str) -> list[Block]:
     if blocks and blocks[0].kind == "heading" and blocks[0].level == 1:
         if _heading_key(blocks[0].text) == _heading_key(title):
             return blocks[1:]
+    return blocks
+
+
+def _drop_references_blocks(blocks: list[Block]) -> list[Block]:
+    """Remove a Markdown References section rendered separately from sources."""
+
+    for index, block in enumerate(blocks):
+        if (
+            block.kind == "heading"
+            and block.level <= 2
+            and _heading_key(block.text) == _heading_key("References")
+        ):
+            end = index + 1
+            while end < len(blocks):
+                follow = blocks[end]
+                if follow.kind == "heading" and follow.level <= 2:
+                    break
+                end += 1
+            return blocks[:index] + blocks[end:]
     return blocks
 
 
