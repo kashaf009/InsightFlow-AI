@@ -1117,6 +1117,31 @@ def test_pdf_returns_bytes_and_caches_one_copy(
     assert len(storage.objects) == 2
 
 
+def test_pdf_stale_cache_falls_back_to_a_fresh_render(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    _add_sources_and_image(session, document, storage)
+    url = f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/pdf"
+
+    first = client.get(url, headers=auth_header())
+    assert first.status_code == 200
+    session.expire_all()
+    cached = session.get(BlogDocument, document.id)
+    assert cached is not None and cached.pdf_storage_path
+    # Simulate a stale cache entry that no longer holds PDF bytes.
+    storage.objects[cached.pdf_storage_path] = b"<html>stale</html>"
+
+    second = client.get(url, headers=auth_header())
+
+    assert second.status_code == 200
+    assert second.content.startswith(b"%PDF-")
+    assert second.headers["content-disposition"] == first.headers["content-disposition"]
+    assert storage.objects[cached.pdf_storage_path].startswith(b"%PDF-")
+
+
 def test_pdf_render_failure_returns_standard_error(
     blog_media: tuple[TestClient, Session, FakeMediaStorage],
     monkeypatch: pytest.MonkeyPatch,

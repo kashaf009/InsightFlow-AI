@@ -345,9 +345,9 @@ def _target_words(brief: BlogBrief, runtime: BlogRuntime) -> int:
 def _image_policy_for(brief: BlogBrief) -> str:
     if brief.image_mode == "never":
         return "none"
-    if brief.image_mode == "always":
-        return "cover"
-    return "cover"
+    # Auto and always both enable a cover plus inline images; later nodes keep
+    # the plan within the configured image cap.
+    return "cover_and_inline"
 
 
 def _apply_image_policy(plan: dict[str, Any], brief: BlogBrief) -> dict[str, Any]:
@@ -359,18 +359,32 @@ def _apply_image_policy(plan: dict[str, Any], brief: BlogBrief) -> dict[str, Any
         for section in sections:
             section["requires_image"] = False
             section["image_intent"] = None
-    elif policy == "cover":
+    else:
         plan["image_required"] = True
-        # Inline images are allowed by later nodes, but the planner must at least
-        # guarantee a cover-worthy article; keep inline flags only if reasonable.
         for index, section in enumerate(sections):
             if index == 0 or index == len(sections) - 1:
                 section["requires_image"] = False
                 section["image_intent"] = None
-    else:
-        plan["image_required"] = True
+        if policy == "cover_and_inline":
+            _ensure_inline_sections(sections)
     plan["sections"] = sections
     return plan
+
+
+def _ensure_inline_sections(sections: list[dict[str, Any]]) -> None:
+    """Guarantee cover_and_inline plans mark real body sections for images."""
+
+    body = sections[1:-1] if len(sections) > 2 else []
+    if not body or any(section.get("requires_image") for section in body):
+        return
+    picks = [body[0]]
+    if len(body) > 2:
+        picks.append(body[len(body) // 2])
+    for section in picks:
+        section["requires_image"] = True
+        if not section.get("image_intent"):
+            heading = " ".join(str(section.get("heading") or "the section").split())
+            section["image_intent"] = f"An abstract editorial illustration about {heading}."[:400]
 
 
 def _normalize_sections(

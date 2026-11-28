@@ -362,12 +362,12 @@ def test_finalize_persists_one_document_with_sources_and_images() -> None:
         stored_sources = BlogSourceRepository.list_for_blog(session, document.id)
         assert [source.source_key for source in stored_sources] == ["s1"]
         assert stored_sources[0].used_in_sections
-        # The planner resolves auto image mode to a cover-only policy, so the
-        # full run persists one image (the cover). Inline placement is covered
-        # by the isolated image tests in test_blog_images_nodes.py.
+        # Auto image mode now resolves to cover + inline, so the full run
+        # persists a cover and one inline image.
         image_rows = BlogImageRepository.list_for_blog(session, document.id)
-        assert len(image_rows) == 1
-        assert image_rows[0].role == "cover"
+        assert len(image_rows) == 2
+        assert sorted(image.role for image in image_rows) == ["cover", "inline"]
+        assert any(image.section_id for image in image_rows if image.role == "inline")
         assert FINALIZE_NOT_PERSISTED not in final.warnings
 
 

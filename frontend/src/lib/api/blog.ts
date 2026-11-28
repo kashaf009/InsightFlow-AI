@@ -455,7 +455,9 @@ export async function downloadBlogPdf(
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Revoking synchronously can cancel the download before the browser starts
+  // reading the blob, so release the object URL on a later task.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Parse one SSE frame. Comment/keep-alive and malformed frames are ignored. */

@@ -47,6 +47,8 @@ IMAGE_PROVIDER_UNAVAILABLE = "image_provider_unavailable"
 IMAGE_GENERATION_FAILED = "image_generation_failed"
 IMAGE_STORAGE_UNAVAILABLE = "image_storage_unavailable"
 IMAGE_COVER_FALLBACK = "image_cover_fallback"
+# Provider failures with a specific, user-safe cause keep their own code.
+_STABLE_PROVIDER_CODES = {"IMAGE_INVALID_SIZE", "IMAGE_TIMEOUT", "IMAGE_RATE_LIMITED"}
 
 _TEXTUAL_SECTION_WORDS = (
     "reference",
@@ -55,9 +57,27 @@ _TEXTUAL_SECTION_WORDS = (
     "code",
     "table",
     "legal",
+    "table of contents",
+    "article information",
+    "seo information",
+    "frequently asked questions",
+    "faq",
 )
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _IMAGE_ANCHOR = re.compile(r"^\s*#{2,3}\s+(.+?)\s*$")
+# Inline images never belong in generated navigation, source, or metadata sections.
+_FORBIDDEN_ANCHORS = {
+    "table of contents",
+    "contents",
+    "references",
+    "sources",
+    "bibliography",
+    "article information",
+    "seo information",
+    "frequently asked questions (faqs)",
+    "frequently asked questions",
+    "faqs",
+}
 
 _DECIDER_SYSTEM = (
     "You are the art director for a professional business blog. Decide whether "
@@ -287,14 +307,14 @@ def _constrain_image_plan(
             continue
         section = sections.get(spec.section_id) if spec.section_id else None
         if spec.role == "inline":
-            if spec.section_id and section is None:
+            # Inline images must anchor to a real, non-textual planned section.
+            if section is None:
                 continue
-            if spec.section_id and spec.section_id in seen_sections:
+            if section.id in seen_sections:
                 continue
-            if section is not None and _is_textual(section.heading, section.purpose):
+            if _is_textual(section.heading, section.purpose):
                 continue
-            if spec.section_id:
-                seen_sections.add(spec.section_id)
+            seen_sections.add(section.id)
         spec_id = (
             spec.id
             if _SAFE_ID.fullmatch(spec.id) and spec.id not in seen_ids
@@ -581,7 +601,9 @@ def _generate_one(
         logger.warning("blog image provider raised for spec_id=%s", spec.id, exc_info=False)
         return _failed_image(spec, IMAGE_GENERATION_FAILED), IMAGE_GENERATION_FAILED
     if not render.ok or render.content is None:
-        return render.image, IMAGE_GENERATION_FAILED
+        code = render.image.error or IMAGE_GENERATION_FAILED
+        warning = code if code in _STABLE_PROVIDER_CODES else IMAGE_GENERATION_FAILED
+        return render.image, warning
 
     storage = runtime.storage
     if storage is None:
@@ -697,6 +719,8 @@ def place_images(markdown: str, images: list[GeneratedImage]) -> tuple[str, list
         uri = media_uri(image.image_id or "")
         if uri in markdown:
             continue
+        if image.role != "cover" and _is_forbidden_anchor(image.anchor):
+            continue
         index = _cover_index(lines) if image.role == "cover" else _anchor_index(lines, image.anchor)
         insertions.append((index, order, image.image_id or "", _image_block(image)))
 
@@ -721,6 +745,15 @@ def _cover_index(lines: list[str]) -> int:
         if line.startswith("# "):
             return index + 1
     return 0
+
+
+def _is_forbidden_anchor(anchor: str | None) -> bool:
+    """Inline images never belong in generated navigation or source sections."""
+
+    if not anchor:
+        return True
+    cleaned = " ".join(anchor.strip().lstrip("#").strip().lower().split())
+    return cleaned in _FORBIDDEN_ANCHORS
 
 
 def _anchor_index(lines: list[str], anchor: str | None) -> int:

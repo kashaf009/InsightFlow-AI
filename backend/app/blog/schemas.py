@@ -19,6 +19,40 @@ ImageMode = Literal["auto", "always", "never"]
 ImagePolicy = Literal["none", "cover", "inline", "cover_and_inline"]
 GenerationMode = Literal["research", "direct"]
 
+DEFAULT_IMAGE_SIZE = "1024x1024"
+_IMAGE_ASPECT_SIZES = {
+    "16:9": "1344x768",
+    "9:16": "768x1344",
+    "1:1": DEFAULT_IMAGE_SIZE,
+}
+_SUPPORTED_IMAGE_SIZES = {
+    DEFAULT_IMAGE_SIZE,
+    "768x768",
+    "512x512",
+    "256x256",
+    "1792x1024",
+    "1024x1792",
+    "1536x1024",
+    "1024x1536",
+    "1344x768",
+    "768x1344",
+    "1216x832",
+    "832x1216",
+}
+
+
+def normalize_image_size(value: str | None) -> str:
+    """Map aspect ratios and unknown values to a provider-safe pixel size."""
+
+    if not value:
+        return DEFAULT_IMAGE_SIZE
+    cleaned = value.strip().lower()
+    if cleaned in _IMAGE_ASPECT_SIZES:
+        return _IMAGE_ASPECT_SIZES[cleaned]
+    if cleaned in _SUPPORTED_IMAGE_SIZES:
+        return cleaned
+    return DEFAULT_IMAGE_SIZE
+
 
 def _normalize_slug(value: str) -> str:
     cleaned = "".join(char.lower() if char.isalnum() else "-" for char in value.strip())
@@ -299,6 +333,11 @@ class ImageSpec(BaseModel):
     size: str = Field(default="1024x1024", max_length=30)
     style: str = Field(default="editorial illustration", max_length=120)
 
+    @field_validator("size")
+    @classmethod
+    def _size(cls, value: str) -> str:
+        return normalize_image_size(value)
+
 
 class ImagePlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -327,6 +366,11 @@ class GeneratedImage(BaseModel):
     status: Literal["ready", "failed"] = "ready"
     error: str | None = None
     image_id: str | None = None
+
+    @field_validator("size")
+    @classmethod
+    def _size(cls, value: str) -> str:
+        return normalize_image_size(value)
 
 
 class TocEntry(BaseModel):

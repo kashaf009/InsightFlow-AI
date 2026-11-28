@@ -7,12 +7,15 @@ from app.blog.schemas import (
     BlogBrief,
     BlogPlan,
     FinalBlog,
+    GeneratedImage,
+    ImageSpec,
     QualityIssue,
     QualityReport,
     QueryPlan,
     SectionDraft,
     SectionPlan,
     SourceRecord,
+    normalize_image_size,
 )
 from app.schemas.blog import BlogBriefInput, BlogControlRequest, BlogPauseAccepted
 from pydantic import ValidationError
@@ -110,6 +113,25 @@ def test_image_policy_controls_section_and_cover_flags() -> None:
     )
     assert inline.image_required is False
     assert inline.sections[0].requires_image is True
+
+
+def test_image_size_normalizes_ratios_and_unknown_values() -> None:
+    assert normalize_image_size("16:9") == "1344x768"
+    assert normalize_image_size("9:16") == "768x1344"
+    assert normalize_image_size("1:1") == "1024x1024"
+    assert normalize_image_size("1024x1024") == "1024x1024"
+    assert normalize_image_size("1920x1080") == "1024x1024"
+    assert normalize_image_size(None) == "1024x1024"
+
+    spec = ImageSpec(
+        id="img-1",
+        prompt="An abstract editorial illustration about data flow",
+        size="16:9",
+    )
+    assert spec.size == "1344x768"
+
+    generated = GeneratedImage(spec_id="img-1", size="9:16")
+    assert generated.size == "768x1344"
 
 
 def test_draft_counts_its_own_words() -> None:

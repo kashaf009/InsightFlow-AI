@@ -362,7 +362,8 @@ describe("blog API client", () => {
     });
   });
 
-  it("downloads the PDF blob and revokes its object URL", async () => {
+  it("downloads the PDF blob and revokes its object URL after the download starts", async () => {
+    vi.useFakeTimers();
     const anchor = { href: "", download: "", click: vi.fn(), remove: vi.fn() };
     const createElement = vi.fn(() => anchor);
     const appendChild = vi.fn();
@@ -396,7 +397,13 @@ describe("blog API client", () => {
     expect(appendChild).toHaveBeenCalledWith(anchor);
     expect(anchor.click).toHaveBeenCalledOnce();
     expect(anchor.remove).toHaveBeenCalledOnce();
+    // The URL must survive the click so the browser can read the blob.
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1000);
+
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:article-pdf");
+    vi.useRealTimers();
   });
 
   it("reports a failed PDF download without touching object URLs", async () => {
