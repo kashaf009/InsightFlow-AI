@@ -46,6 +46,62 @@ describe("extractMarkdownToc", () => {
   it("returns nothing for a body without headings", () => {
     expect(extractMarkdownToc("Just a paragraph.\n\nAnother.")).toEqual([]);
   });
+
+  it("excludes generated navigation, source, and bibliography headings", () => {
+    const toc = extractMarkdownToc(
+      [
+        "# Title",
+        "## Table of Contents",
+        "1. [Introduction](#introduction)",
+        "## Introduction",
+        "## 1. Why It Matters",
+        "### Key Points",
+        "## References",
+        "- **[s1]** A source",
+        "## Sources",
+        "### 2. Bibliography",
+      ].join("\n"),
+    );
+
+    expect(toc).toEqual([
+      { id: "introduction", title: "Introduction", level: 2 },
+      { id: "1-why-it-matters", title: "1. Why It Matters", level: 2 },
+      { id: "key-points", title: "Key Points", level: 3 },
+    ]);
+  });
+
+  it("keeps ids aligned with the ids rehypeHeadingIds assigns", () => {
+    const headings = [
+      "Table of Contents",
+      "1. Why It Matters",
+      "References",
+      "Key Points",
+    ];
+    const toc = extractMarkdownToc(headings.map((title) => `## ${title}`).join("\n"));
+    const tree = {
+      type: "root",
+      children: headings.map((title) => ({
+        type: "element",
+        tagName: "h2",
+        properties: {},
+        children: [{ type: "text", value: title }],
+      })),
+    };
+
+    rehypeHeadingIds()(tree);
+
+    const renderedIds = tree.children.map(
+      (node) => (node.properties as Record<string, unknown> | undefined)?.id,
+    );
+    expect(renderedIds).toEqual([
+      "table-of-contents",
+      "1-why-it-matters",
+      "references",
+      "key-points",
+    ]);
+    expect(toc.map((item) => item.id)).toEqual(["1-why-it-matters", "key-points"]);
+    expect(toc.every((item) => renderedIds.includes(item.id))).toBe(true);
+  });
 });
 
 describe("isSafeHttpUrl", () => {

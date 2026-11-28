@@ -22,6 +22,23 @@ function stripInlineMarkdown(text: string): string {
     .trim();
 }
 
+/** Generated navigation, source, and metadata headings stay out of the TOC. */
+const TOC_EXCLUDED_TITLES = new Set([
+  "table of contents",
+  "references",
+  "sources",
+  "bibliography",
+]);
+
+function isExcludedTocTitle(title: string): boolean {
+  const normalized = title
+    .toLowerCase()
+    .replace(/^\d+[.)]\s+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return TOC_EXCLUDED_TITLES.has(normalized);
+}
+
 /** Extract H2/H3 headings, deduping repeated slugs the way anchors are built. */
 export function extractMarkdownToc(markdown: string): BlogTocItem[] {
   const items: BlogTocItem[] = [];
@@ -36,6 +53,8 @@ export function extractMarkdownToc(markdown: string): BlogTocItem[] {
     const base = slugifyHeading(title);
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
+    // Keep counting excluded headings so ids still match `rehypeHeadingIds`.
+    if (isExcludedTocTitle(title)) continue;
     items.push({ id: count === 0 ? base : `${base}-${count}`, title, level });
   }
   return items;
