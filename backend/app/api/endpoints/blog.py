@@ -1117,7 +1117,15 @@ def get_blog_pdf(
 
     payload: bytes | None = None
     if document.pdf_storage_path and document.pdf_version == document.version:
-        payload = read_media(storage, document.pdf_storage_path)
+        # A stale or corrupt cache entry must never break the download: fall
+        # back to a fresh render and replace the cached copy below.
+        try:
+            cached = read_media(storage, document.pdf_storage_path)
+        except Exception:
+            logger.warning("blog pdf cache read failed", exc_info=False)
+            cached = None
+        if cached and cached.startswith(b"%PDF-"):
+            payload = cached
     if payload is None:
         try:
             payload = build_blog_pdf(
