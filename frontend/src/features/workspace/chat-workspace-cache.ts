@@ -1,10 +1,29 @@
-import type { ChatState } from "@/lib/api/chat";
+import type { ChatState, Conversation } from "@/lib/api/chat";
 
-export const CHAT_WORKSPACE_CACHE_PREFIX = "insightflow.chat.workspace.v2:";
-export const CHAT_WORKSPACE_CACHE_TTL_MS = 10 * 60 * 1000;
-export const CHAT_WORKSPACE_CACHE_MAX_ENTRIES = 12;
+/**
+ * Chat workspace cache v3.
+ *
+ * Reads never expire: a cached conversation is shown immediately and then
+ * reconciled with the server in the background. Pruning is the only thing that
+ * removes an entry, and it only drops entries older than the max age or beyond
+ * the LRU entry budget.
+ */
+export const CHAT_WORKSPACE_CACHE_PREFIX = "insightflow.chat.workspace.v3:";
+export const CHAT_WORKSPACE_BOOTSTRAP_PREFIX = "insightflow.chat.bootstrap.v3:";
+export const CHAT_WORKSPACE_CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const CHAT_WORKSPACE_CACHE_MAX_ENTRIES = 40;
 
 const LEGACY_STATE_CACHE_PREFIX = "insightflow.chat.state.v1:";
+const LEGACY_WORKSPACE_CACHE_PREFIXES = [
+  "insightflow.chat.workspace.v2:",
+  "insightflow.chat.workspace.v1:",
+];
+
+/** Trim budgets used when localStorage is full. */
+const QUOTA_MESSAGE_LIMIT = 60;
+const QUOTA_THOUGHT_LIMIT = 80;
+const QUOTA_UPLOAD_LIMIT = 20;
+const QUOTA_ACTION_LIMIT = 8;
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
@@ -15,10 +34,18 @@ export type ChatDraftSnapshot = {
 };
 
 export type CachedChatWorkspace = {
-  version: 2;
+  version: 3;
   cachedAt: number;
   state: ChatState;
   draft: ChatDraftSnapshot | null;
+};
+
+export type ChatWorkspaceBootstrap = {
+  version: 3;
+  cachedAt: number;
+  projectId: string;
+  conversations: Conversation[];
+  selectedConversationId: string | null;
 };
 
 export type ChatWorkspaceCacheOptions = {
@@ -30,17 +57,24 @@ export type ChatWorkspaceCacheOptions = {
   maxEntries?: number;
 };
 
+export type ChatWorkspaceBootstrapOptions = {
+  scope: string;
+  storage?: StorageLike | null;
+  now?: () => number;
+};
+
 type CacheIndexEntry = { id: string; cachedAt: number };
 
 const memory = new Map<string, CachedChatWorkspace>();
+const bootstrapMemory = new Map<string, ChatWorkspaceBootstrap>();
 
-function resolveStorage(options: ChatWorkspaceCacheOptions): StorageLike | null {
+function resolveStorage(options: { storage?: StorageLike | null }): StorageLike | null {
   if (options.storage !== undefined) return options.storage;
   if (typeof window === "undefined") return null;
   return window.localStorage;
 }
 
-function nowValue(options: ChatWorkspaceCacheOptions): number {
+function nowValue(options: { now?: () => number }): number {
   return options.now ? options.now() : Date.now();
 }
 
@@ -52,8 +86,24 @@ export function chatWorkspaceIndexKey(scope: string): string {
   return `${CHAT_WORKSPACE_CACHE_PREFIX}index:${encodeURIComponent(scope)}`;
 }
 
+export function chatWorkspaceBootstrapKey(scope: string): string {
+  return `${CHAT_WORKSPACE_BOOTSTRAP_PREFIX}${encodeURIComponent(scope)}`;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object");
+}
+
+function isConversation(value: unknown): value is Conversation {
+  if (!isObject(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.project_id === "string" &&
+    (value.title === null || typeof value.title === "string") &&
+    typeof value.status === "string" &&
+    typeof value.created_at === "string" &&
+    typeof value.updated_at === "string"
+  );
 }
 
 function isChatState(value: unknown, conversationId: string): value is ChatState {
@@ -88,7 +138,7 @@ function isCachedWorkspace(
 ): value is CachedChatWorkspace {
   if (!isObject(value)) return false;
   return (
-    value.version === 2 &&
+    value.version === 3 &&
     typeof value.cachedAt === "number" &&
     Number.isFinite(value.cachedAt) &&
     isChatState(value.state, conversationId) &&
@@ -96,8 +146,18 @@ function isCachedWorkspace(
   );
 }
 
-function isFresh(entry: CachedChatWorkspace, now: number): boolean {
-  return entry.cachedAt <= now && now - entry.cachedAt <= CHAT_WORKSPACE_CACHE_TTL_MS;
+function isBootstrap(value: unknown): value is ChatWorkspaceBootstrap {
+  if (!isObject(value)) return false;
+  return (
+    value.version === 3 &&
+    typeof value.cachedAt === "number" &&
+    Number.isFinite(value.cachedAt) &&
+    typeof value.projectId === "string" &&
+    Array.isArray(value.conversations) &&
+    value.conversations.every(isConversation) &&
+    (value.selectedConversationId === null ||
+      typeof value.selectedConversationId === "string")
+  );
 }
 
 function readIndex(options: ChatWorkspaceCacheOptions, storage: StorageLike | null) {
@@ -149,22 +209,24 @@ function removeEntry(
   writeIndex(options, storage, remaining);
 }
 
+/**
+ * Read one cached workspace. Entries never expire on read: a stale-but-valid
+ * snapshot renders immediately while the network request reconciles it.
+ */
 function readEntry(
   options: ChatWorkspaceCacheOptions,
   storage: StorageLike | null,
-  now: number,
 ): CachedChatWorkspace | null {
   const key = chatWorkspaceCacheKey(options.scope, options.conversationId);
   const cached = memory.get(key);
-  if (cached && isFresh(cached, now)) return cached;
-  if (cached) memory.delete(key);
+  if (cached) return cached;
   if (!storage) return null;
 
   try {
     const raw = storage.getItem(key);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!isCachedWorkspace(parsed, options.conversationId) || !isFresh(parsed, now)) {
+    if (!isCachedWorkspace(parsed, options.conversationId)) {
       removeEntry(options, storage, options.conversationId);
       return null;
     }
@@ -176,11 +238,61 @@ function readEntry(
   }
 }
 
-/** Read one fresh workspace cache entry, including its composer draft. */
+function trimStateForQuota(state: ChatState): ChatState {
+  return {
+    ...state,
+    messages: state.messages.slice(-QUOTA_MESSAGE_LIMIT),
+    thoughts: state.thoughts.slice(-QUOTA_THOUGHT_LIMIT),
+    uploads: state.uploads.slice(-QUOTA_UPLOAD_LIMIT),
+    actions: state.actions.slice(-QUOTA_ACTION_LIMIT),
+  };
+}
+
+function persistEntry(
+  options: ChatWorkspaceCacheOptions,
+  storage: StorageLike | null,
+  entry: CachedChatWorkspace,
+): void {
+  if (!storage) return;
+  const key = chatWorkspaceCacheKey(options.scope, options.conversationId);
+  try {
+    storage.setItem(key, JSON.stringify(entry));
+    return;
+  } catch {
+    // Fall through to a trimmed snapshot; large thought timelines are the
+    // usual cause of a quota error.
+  }
+  const trimmed: CachedChatWorkspace = {
+    ...entry,
+    state: trimStateForQuota(entry.state),
+  };
+  try {
+    storage.setItem(key, JSON.stringify(trimmed));
+    memory.set(key, trimmed);
+    return;
+  } catch {
+    // Still full: drop the oldest other conversations and retry once.
+  }
+  const oldest = readIndex(options, storage)
+    .filter((item) => item.id !== options.conversationId)
+    .sort((a, b) => a.cachedAt - b.cachedAt);
+  for (const candidate of oldest) {
+    removeEntry(options, storage, candidate.id);
+    try {
+      storage.setItem(key, JSON.stringify(trimmed));
+      memory.set(key, trimmed);
+      return;
+    } catch {
+      // Keep dropping until the write fits or nothing is left.
+    }
+  }
+}
+
+/** Read one cached workspace, including its composer draft. */
 export function readChatWorkspace(
   options: ChatWorkspaceCacheOptions,
 ): CachedChatWorkspace | null {
-  return readEntry(options, resolveStorage(options), nowValue(options));
+  return readEntry(options, resolveStorage(options));
 }
 
 /** Store one workspace cache entry. An omitted draft preserves the prior draft. */
@@ -191,22 +303,17 @@ export function writeChatWorkspace(
 ): CachedChatWorkspace | null {
   const storage = resolveStorage(options);
   const now = nowValue(options);
-  const previous = readEntry(options, storage, now);
+  const previous = readEntry(options, storage);
   const entry: CachedChatWorkspace = {
-    version: 2,
+    version: 3,
     cachedAt: now,
     state,
     draft: draft === undefined ? (previous?.draft ?? null) : draft,
   };
-  const key = chatWorkspaceCacheKey(options.scope, options.conversationId);
-  memory.set(key, entry);
+  memory.set(chatWorkspaceCacheKey(options.scope, options.conversationId), entry);
+  persistEntry(options, storage, entry);
 
   if (storage) {
-    try {
-      storage.setItem(key, JSON.stringify(entry));
-    } catch {
-      // Memory still serves the current session when storage is full.
-    }
     const entries = readIndex(options, storage)
       .filter((item) => item.id !== options.conversationId)
       .concat({ id: options.conversationId, cachedAt: now });
@@ -223,7 +330,7 @@ export function updateChatDraft(
 ): CachedChatWorkspace | null {
   const storage = resolveStorage(options);
   const now = nowValue(options);
-  const existing = readEntry(options, storage, now);
+  const existing = readEntry(options, storage);
   if (!existing) return null;
   const entry: CachedChatWorkspace = {
     ...existing,
@@ -231,15 +338,8 @@ export function updateChatDraft(
     draft,
   };
   memory.set(chatWorkspaceCacheKey(options.scope, options.conversationId), entry);
+  persistEntry(options, storage, entry);
   if (storage) {
-    try {
-      storage.setItem(
-        chatWorkspaceCacheKey(options.scope, options.conversationId),
-        JSON.stringify(entry),
-      );
-    } catch {
-      // Ignore quota errors; memory keeps the newest draft.
-    }
     const entries = readIndex(options, storage)
       .filter((item) => item.id !== options.conversationId)
       .concat({ id: options.conversationId, cachedAt: now });
@@ -248,7 +348,73 @@ export function updateChatDraft(
   return entry;
 }
 
-/** Drop stale and over-limit entries for one owner/session scope. */
+/** Read the cached workspace shell so the first paint never waits on the network. */
+export function readChatWorkspaceBootstrap(
+  options: ChatWorkspaceBootstrapOptions,
+): ChatWorkspaceBootstrap | null {
+  const key = chatWorkspaceBootstrapKey(options.scope);
+  const cached = bootstrapMemory.get(key);
+  if (cached) return cached;
+  const storage = resolveStorage(options);
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isBootstrap(parsed)) {
+      storage.removeItem(key);
+      return null;
+    }
+    bootstrapMemory.set(key, parsed);
+    return parsed;
+  } catch {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Ignore storage errors.
+    }
+    return null;
+  }
+}
+
+/** Persist the workspace shell (project, conversation list, selection). */
+export function writeChatWorkspaceBootstrap(
+  options: ChatWorkspaceBootstrapOptions,
+  bootstrap: Omit<ChatWorkspaceBootstrap, "version" | "cachedAt">,
+): ChatWorkspaceBootstrap {
+  const entry: ChatWorkspaceBootstrap = {
+    version: 3,
+    cachedAt: nowValue(options),
+    ...bootstrap,
+  };
+  const key = chatWorkspaceBootstrapKey(options.scope);
+  bootstrapMemory.set(key, entry);
+  const storage = resolveStorage(options);
+  if (storage) {
+    try {
+      storage.setItem(key, JSON.stringify(entry));
+    } catch {
+      // Best-effort; the in-memory copy still serves this session.
+    }
+  }
+  return entry;
+}
+
+/** Update only the selected conversation in the bootstrap cache. */
+export function updateChatWorkspaceSelection(
+  options: ChatWorkspaceBootstrapOptions,
+  selectedConversationId: string | null,
+): ChatWorkspaceBootstrap | null {
+  const existing = readChatWorkspaceBootstrap(options);
+  if (!existing) return null;
+  return writeChatWorkspaceBootstrap(options, {
+    projectId: existing.projectId,
+    conversations: existing.conversations,
+    selectedConversationId,
+  });
+}
+
+/** Drop expired and over-limit entries for one owner/session scope. */
 export function pruneChatWorkspace(options: ChatWorkspaceCacheOptions): void {
   const storage = resolveStorage(options);
   const now = nowValue(options);
@@ -256,7 +422,7 @@ export function pruneChatWorkspace(options: ChatWorkspaceCacheOptions): void {
   const entries = readIndex(options, storage)
     .filter(
       (entry) =>
-        entry.cachedAt <= now && now - entry.cachedAt <= CHAT_WORKSPACE_CACHE_TTL_MS,
+        entry.cachedAt <= now && now - entry.cachedAt <= CHAT_WORKSPACE_CACHE_MAX_AGE_MS,
     )
     .sort((a, b) => {
       if (a.cachedAt !== b.cachedAt) return b.cachedAt - a.cachedAt;
@@ -280,6 +446,7 @@ export function pruneChatWorkspace(options: ChatWorkspaceCacheOptions): void {
 /** Drop in-memory cache copies without touching localStorage. */
 export function clearChatWorkspaceMemory(): void {
   memory.clear();
+  bootstrapMemory.clear();
 }
 
 /** Remove one conversation's cached workspace and draft. */
@@ -293,14 +460,18 @@ export function clearAllChatWorkspaces(): void {
   for (const key of Array.from(memory.keys())) {
     if (key.startsWith(CHAT_WORKSPACE_CACHE_PREFIX)) memory.delete(key);
   }
+  bootstrapMemory.clear();
   if (typeof window === "undefined") return;
   try {
     const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
       if (
-        key?.startsWith(CHAT_WORKSPACE_CACHE_PREFIX) ||
-        key?.startsWith(LEGACY_STATE_CACHE_PREFIX)
+        key &&
+        (key.startsWith(CHAT_WORKSPACE_CACHE_PREFIX) ||
+          key.startsWith(CHAT_WORKSPACE_BOOTSTRAP_PREFIX) ||
+          key.startsWith(LEGACY_STATE_CACHE_PREFIX) ||
+          LEGACY_WORKSPACE_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)))
       ) {
         keys.push(key);
       }

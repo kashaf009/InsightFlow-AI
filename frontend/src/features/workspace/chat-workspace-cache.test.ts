@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatState } from "@/lib/api/chat";
 
 import {
+  CHAT_WORKSPACE_CACHE_MAX_AGE_MS,
   CHAT_WORKSPACE_CACHE_PREFIX,
-  CHAT_WORKSPACE_CACHE_TTL_MS,
+  chatWorkspaceBootstrapKey,
   chatWorkspaceCacheKey,
   chatWorkspaceIndexKey,
   clearAllChatWorkspaces,
@@ -12,11 +13,14 @@ import {
   clearChatWorkspaceMemory,
   pruneChatWorkspace,
   readChatWorkspace,
+  readChatWorkspaceBootstrap,
   updateChatDraft,
+  updateChatWorkspaceSelection,
   writeChatWorkspace,
+  writeChatWorkspaceBootstrap,
 } from "./chat-workspace-cache";
 
-function fakeStorage(initial: Record<string, string> = {}) {
+function fakeStorage(initial: Record<string, string> = {}, limit = Infinity) {
   const data = new Map(Object.entries(initial));
   return {
     data,
@@ -29,12 +33,15 @@ function fakeStorage(initial: Record<string, string> = {}) {
       data.delete(key);
     },
     setItem: (key: string, value: string) => {
+      if (value.length > limit) {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      }
       data.set(key, value);
     },
   };
 }
 
-function makeState(conversationId: string): ChatState {
+function makeState(conversationId: string, messageCount = 1): ChatState {
   return {
     conversation: {
       id: conversationId,
@@ -44,17 +51,15 @@ function makeState(conversationId: string): ChatState {
       created_at: "2026-11-26T10:00:00Z",
       updated_at: "2026-11-26T10:00:00Z",
     },
-    messages: [
-      {
-        id: "message-1",
-        conversation_id: conversationId,
-        role: "user",
-        content: "Analyze this file",
-        content_type: "text",
-        metadata_json: {},
-        created_at: "2026-11-26T10:00:00Z",
-      },
-    ],
+    messages: Array.from({ length: messageCount }, (_, index) => ({
+      id: `message-${index}`,
+      conversation_id: conversationId,
+      role: "user" as const,
+      content: `Analyze this file ${index} ${"x".repeat(400)}`,
+      content_type: "text",
+      metadata_json: {},
+      created_at: "2026-11-26T10:00:00Z",
+    })),
     uploads: [],
     active_task: null,
     thoughts: [],
@@ -83,14 +88,14 @@ describe("chat workspace cache", () => {
     });
 
     const fromMemory = readChatWorkspace(options);
-    expect(fromMemory?.state.messages[0].content).toBe("Analyze this file");
+    expect(fromMemory?.state.messages[0].content).toContain("Analyze this file");
     expect(fromMemory?.draft?.text).toBe("Draft");
 
     const key = chatWorkspaceCacheKey(scope, "conv-1");
     expect(storage.data.has(key)).toBe(true);
     clearChatWorkspaceMemory();
     const fromStorage = readChatWorkspace(options);
-    expect(fromStorage?.state.messages[0].content).toBe("Analyze this file");
+    expect(fromStorage?.state.messages[0].content).toContain("Analyze this file");
     expect(fromStorage?.draft?.text).toBe("Draft");
   });
 
@@ -150,7 +155,7 @@ describe("chat workspace cache", () => {
     expect(readChatWorkspace(options("user-b"))?.draft?.text).toBe("Bob draft");
   });
 
-  it("drops corrupt and expired entries", () => {
+  it("drops corrupt entries but still serves stale-but-valid ones", () => {
     const storage = fakeStorage();
     vi.stubGlobal("window", { localStorage: storage });
     const now = 2_000_000;
@@ -167,27 +172,24 @@ describe("chat workspace cache", () => {
     ).toBeNull();
     expect(storage.data.has(key)).toBe(false);
 
-    const expiredAt = now - CHAT_WORKSPACE_CACHE_TTL_MS - 1;
+    // Older than the prune window, but reads are stale-while-revalidate.
+    const staleAt = now - CHAT_WORKSPACE_CACHE_MAX_AGE_MS - 1;
     storage.setItem(
-      chatWorkspaceCacheKey("user-stale", "conv-expired"),
+      chatWorkspaceCacheKey("user-stale", "conv-stale"),
       JSON.stringify({
-        version: 2,
-        cachedAt: expiredAt,
-        state: makeState("conv-expired"),
+        version: 3,
+        cachedAt: staleAt,
+        state: makeState("conv-stale"),
         draft: null,
       }),
     );
-    expect(
-      readChatWorkspace({
-        scope: "user-stale",
-        conversationId: "conv-expired",
-        storage,
-        now: () => now,
-      }),
-    ).toBeNull();
-    expect(storage.data.has(chatWorkspaceCacheKey("user-stale", "conv-expired"))).toBe(
-      false,
-    );
+    const stale = readChatWorkspace({
+      scope: "user-stale",
+      conversationId: "conv-stale",
+      storage,
+      now: () => now,
+    });
+    expect(stale?.state.conversation.id).toBe("conv-stale");
   });
 
   it("prunes stale and over-limit entries for one scope", () => {
@@ -214,7 +216,7 @@ describe("chat workspace cache", () => {
       JSON.stringify(
         index.map((entry) =>
           entry.id === "conv-2"
-            ? { ...entry, cachedAt: now - CHAT_WORKSPACE_CACHE_TTL_MS - 1 }
+            ? { ...entry, cachedAt: now - CHAT_WORKSPACE_CACHE_MAX_AGE_MS - 1 }
             : entry,
         ),
       ),
@@ -265,6 +267,27 @@ describe("chat workspace cache", () => {
     );
   });
 
+  it("trims large snapshots instead of dropping the conversation on quota", () => {
+    const storage = fakeStorage({}, 60_000);
+    vi.stubGlobal("window", { localStorage: storage });
+    const now = 4_500_000;
+    const options = {
+      scope: "user-quota",
+      conversationId: "conv-quota",
+      storage,
+      now: () => now,
+    };
+
+    writeChatWorkspace(options, makeState("conv-quota", 200), null);
+    clearChatWorkspaceMemory();
+
+    const stored = readChatWorkspace(options);
+    expect(stored).not.toBeNull();
+    expect(stored?.state.conversation.id).toBe("conv-quota");
+    expect(stored?.state.messages.length).toBeLessThanOrEqual(60);
+    expect(stored?.state.messages.at(-1)?.id).toBe("message-199");
+  });
+
   it("clears one conversation without touching other chats", () => {
     const storage = fakeStorage();
     vi.stubGlobal("window", { localStorage: storage });
@@ -290,9 +313,39 @@ describe("chat workspace cache", () => {
     expect(readChatWorkspace(two)).not.toBeNull();
   });
 
+  it("stores and updates the workspace bootstrap shell", () => {
+    const storage = fakeStorage();
+    vi.stubGlobal("window", { localStorage: storage });
+    const now = 5_500_000;
+    const options = { scope: "user-bootstrap", storage, now: () => now };
+
+    writeChatWorkspaceBootstrap(options, {
+      projectId: "project-1",
+      conversations: [
+        {
+          id: "conv-1",
+          project_id: "project-1",
+          title: "First",
+          status: "active",
+          created_at: "2026-11-26T10:00:00Z",
+          updated_at: "2026-11-26T10:00:00Z",
+        },
+      ],
+      selectedConversationId: "conv-1",
+    });
+
+    expect(storage.data.has(chatWorkspaceBootstrapKey("user-bootstrap"))).toBe(true);
+    clearChatWorkspaceMemory();
+    expect(readChatWorkspaceBootstrap(options)?.conversations[0].id).toBe("conv-1");
+
+    updateChatWorkspaceSelection(options, null);
+    expect(readChatWorkspaceBootstrap(options)?.selectedConversationId).toBeNull();
+  });
+
   it("clears every cache, including legacy keys, on sign-out", () => {
     const storage = fakeStorage({
       "insightflow.chat.state.v1:legacy": "stale",
+      "insightflow.chat.workspace.v2:old": "stale",
       "insightflow.chat.unrelated": "keep",
     });
     vi.stubGlobal("window", { localStorage: storage });
@@ -307,6 +360,10 @@ describe("chat workspace cache", () => {
       makeState("conv-signout"),
       null,
     );
+    writeChatWorkspaceBootstrap(
+      { scope: "user-signout", storage, now: () => now },
+      { projectId: "p", conversations: [], selectedConversationId: null },
+    );
 
     clearAllChatWorkspaces();
 
@@ -314,7 +371,9 @@ describe("chat workspace cache", () => {
       false,
     );
     expect(storage.data.has(chatWorkspaceIndexKey("user-signout"))).toBe(false);
+    expect(storage.data.has(chatWorkspaceBootstrapKey("user-signout"))).toBe(false);
     expect(storage.data.has("insightflow.chat.state.v1:legacy")).toBe(false);
+    expect(storage.data.has("insightflow.chat.workspace.v2:old")).toBe(false);
     expect(storage.data.has("insightflow.chat.unrelated")).toBe(true);
   });
 

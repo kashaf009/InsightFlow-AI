@@ -43,8 +43,10 @@ import {
   clearAllChatWorkspaces,
   clearChatWorkspace,
   readChatWorkspace,
+  readChatWorkspaceBootstrap,
   updateChatDraft,
   writeChatWorkspace,
+  writeChatWorkspaceBootstrap,
   type ChatDraftSnapshot,
 } from "./chat-workspace-cache";
 import {
@@ -339,6 +341,48 @@ export function ChatWorkspace({
     [dispatch, restoreDraft, writeCachedState],
   );
 
+  /**
+   * Paint the cached workspace before the network call. The server response
+   * reconciles afterwards, so a refresh never shows an empty shell.
+   */
+  const hydrateCachedWorkspace = useCallback(() => {
+    const cached = readChatWorkspaceBootstrap({ scope: cacheScope });
+    if (!cached || !cached.projectId) return null;
+    projectIdRef.current = cached.projectId;
+    setProjectId(cached.projectId);
+    updateConversations(() => cached.conversations);
+    const stored =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(CONVERSATION_KEY)
+        : null;
+    const selected = pickRestoredConversation(
+      cached.conversations,
+      stored ?? cached.selectedConversationId,
+    );
+    if (!selected) return cached;
+    activeConversationRef.current = selected.id;
+    dispatch(setCurrentConversation(selected.id));
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(CONVERSATION_KEY, selected.id);
+    }
+    const state = readCachedState(selected.id);
+    if (state) applyState(state.state, state.draft);
+    return cached;
+  }, [applyState, cacheScope, dispatch, readCachedState, updateConversations]);
+
+  // Keep the cached shell in step with the live project, list, and selection.
+  useEffect(() => {
+    if (!projectId) return;
+    writeChatWorkspaceBootstrap(
+      { scope: cacheScope },
+      {
+        projectId,
+        conversations,
+        selectedConversationId: currentConversationId,
+      },
+    );
+  }, [cacheScope, conversations, currentConversationId, projectId]);
+
   const closeReportPreview = useCallback(() => {
     setPreviewReportId(null);
     setPreviewReport(null);
@@ -592,9 +636,10 @@ export function ChatWorkspace({
   const initializeWorkspace = useCallback(
     async (isCancelled?: () => boolean) => {
       stopStream();
-      setIsLoading(true);
+      const cachedBootstrap = hydrateCachedWorkspace();
+      setIsLoading(!cachedBootstrap);
       setError(null);
-      setProjectId(null);
+      if (!cachedBootstrap) setProjectId(null);
       try {
         const workspace = await openWorkspace(accessToken);
         if (isCancelled?.()) return;
@@ -616,7 +661,10 @@ export function ChatWorkspace({
           typeof window !== "undefined"
             ? window.localStorage.getItem(CONVERSATION_KEY)
             : null;
-        const selected = pickRestoredConversation(available, stored);
+        const selected = pickRestoredConversation(
+          available,
+          stored ?? cachedBootstrap?.selectedConversationId ?? null,
+        );
         if (!selected) return;
         activeConversationRef.current = selected.id;
         dispatch(setCurrentConversation(selected.id));
@@ -629,7 +677,12 @@ export function ChatWorkspace({
         } else {
           clearConversationView();
         }
-        const state = await loadState(workspace.project_id, selected.id);
+        // Reconcile with the server silently; the cached snapshot stays visible.
+        const state = await loadState(
+          workspace.project_id,
+          selected.id,
+          cachedBootstrap ? { silent: true } : undefined,
+        );
         if (
           state &&
           !isStaleConversationResponse({
@@ -645,6 +698,7 @@ export function ChatWorkspace({
           onSessionExpired();
           return;
         }
+        // A cached workspace remains usable; surface a reconnect banner only.
         setError(workspaceConnectionMessage(caught));
       } finally {
         if (!isCancelled?.()) setIsLoading(false);
@@ -655,6 +709,7 @@ export function ChatWorkspace({
       applyState,
       clearConversationView,
       dispatch,
+      hydrateCachedWorkspace,
       loadState,
       onSessionExpired,
       readCachedState,
