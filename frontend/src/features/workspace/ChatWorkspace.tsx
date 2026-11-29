@@ -150,9 +150,6 @@ export function ChatWorkspace({
   const [deletingConversationId, setDeletingConversationId] = useState<string | null>(
     null,
   );
-  const [conversationToDelete, setConversationToDelete] = useState<Conversation | null>(
-    null,
-  );
 
   const workspaceReady = Boolean(projectId);
   const projectIdRef = useRef<string | null>(null);
@@ -977,7 +974,7 @@ export function ChatWorkspace({
         onSessionExpired();
         return;
       }
-      setError(formatError(caught, "A new conversation could not be started."));
+      setError(formatError(caught, "A new chat could not be started."));
     } finally {
       discardedOptimisticIdsRef.current.delete(optimistic.id);
       if (createToken === createConversationRef.current) {
@@ -1107,40 +1104,13 @@ export function ChatWorkspace({
         onSessionExpired();
         return;
       }
-      setError(formatError(caught, "The conversation could not be deleted."));
+      setError(formatError(caught, "The chat could not be deleted."));
     } finally {
       if (deleteToken === deleteRequestRef.current) {
         setDeletingConversationId(null);
-        setConversationToDelete(null);
       }
     }
   }
-
-  function requestDeleteConversation(conversation: Conversation) {
-    if (deletingConversationId) return;
-    setConversationToDelete(conversation);
-  }
-
-  function closeDeleteDialog() {
-    if (deletingConversationId) return;
-    setConversationToDelete(null);
-  }
-
-  async function confirmDeleteConversation() {
-    if (!conversationToDelete) return;
-    await handleDeleteConversation(conversationToDelete);
-  }
-
-  useEffect(() => {
-    if (!conversationToDelete) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deletingConversationId) {
-        setConversationToDelete(null);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [conversationToDelete, deletingConversationId]);
 
   const hasConversation = Boolean(currentConversationId);
   const showWorkspaceError = !workspaceReady && !isLoading;
@@ -1229,8 +1199,8 @@ export function ChatWorkspace({
                     disabled={
                       isDeleting || isSwitchingConversation || isCreatingConversation
                     }
-                    onClick={() => requestDeleteConversation(conversation)}
-                    title="Delete conversation"
+                    onClick={() => void handleDeleteConversation(conversation)}
+                    title="Delete chat"
                     type="button"
                   >
                     <span aria-hidden="true" className="ws-icon text-[16px]">
@@ -1625,78 +1595,6 @@ export function ChatWorkspace({
         </section>
       </div>
 
-      {conversationToDelete ? (
-        <div
-          aria-labelledby="delete-conversation-title"
-          aria-modal="true"
-          className="fixed inset-0 z-[60]"
-          role="dialog"
-        >
-          <button
-            aria-label="Cancel delete"
-            className="absolute inset-0 bg-[#eef7ff]/35"
-            disabled={Boolean(deletingConversationId)}
-            onClick={closeDeleteDialog}
-            type="button"
-          />
-          <div className="absolute left-1/2 top-1/2 w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-5 shadow-[0_16px_40px_rgba(0,8,14,0.5)]">
-            <div className="flex items-start gap-3">
-              <span
-                aria-hidden="true"
-                className="ws-icon mt-0.5 rounded-full bg-[#3a1620] p-2 text-[20px] text-[#fca5a5]"
-              >
-                delete
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2
-                  className="text-[16px] font-semibold text-[#eef7ff]"
-                  id="delete-conversation-title"
-                >
-                  Delete conversation?
-                </h2>
-                <p className="mt-1.5 text-[13px] leading-5 text-[#b6c9e2]">
-                  <span className="font-medium text-[#eef7ff]">
-                    {conversationToDelete.title?.trim() || "Untitled analysis"}
-                  </span>{" "}
-                  and its messages will be permanently removed. This can’t be undone.
-                </p>
-              </div>
-            </div>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                autoFocus
-                className="ws-btn3d ws-btn3d--ghost rounded-lg border border-[#2a5486] bg-[#071733]/85 px-4 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={Boolean(deletingConversationId)}
-                onClick={closeDeleteDialog}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
-                className="ws-btn3d ws-btn3d--danger inline-flex items-center gap-2 rounded-lg bg-[#ef4444] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#dc2626] focus:outline-none focus:ring-2 focus:ring-[#ef4444] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={Boolean(deletingConversationId)}
-                onClick={() => void confirmDeleteConversation()}
-                type="button"
-              >
-                {deletingConversationId ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="ws-icon animate-pulse text-[16px]"
-                    >
-                      hourglass_top
-                    </span>
-                    Deleting…
-                  </>
-                ) : (
-                  "Delete"
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {isHistoryOpen ? (
         <div
           className="fixed inset-0 z-50 lg:hidden"
@@ -1780,8 +1678,8 @@ export function ChatWorkspace({
                         disabled={
                           isDeleting || isSwitchingConversation || isCreatingConversation
                         }
-                        onClick={() => requestDeleteConversation(conversation)}
-                        title="Delete conversation"
+                        onClick={() => void handleDeleteConversation(conversation)}
+                        title="Delete chat"
                         type="button"
                       >
                         <span aria-hidden="true" className="ws-icon text-[16px]">
