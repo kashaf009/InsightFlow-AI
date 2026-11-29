@@ -217,10 +217,12 @@ def test_document_versions_sources_images_and_pdf_state(session: Session) -> Non
         "S2"
     ]
 
+    generated_image_id = UUID("33333333-3333-4333-8333-333333333333")
     image = BlogImageRepository.create(
         session,
         blog_id=first.id,
         owner_id=OWNER,
+        image_id=generated_image_id,
         role="cover",
         section_id=None,
         anchor=None,
@@ -236,6 +238,7 @@ def test_document_versions_sources_images_and_pdf_state(session: Session) -> Non
         height=1024,
         byte_count=2048,
     )
+    assert image.id == generated_image_id
     assert BlogImageRepository.get_for_owner(session, image.id, OWNER) == image
     assert BlogImageRepository.get_for_owner(session, image.id, OTHER_OWNER) is None
     assert BlogImageRepository.list_for_blog(session, first.id) == [image]

@@ -306,6 +306,7 @@ def _persist(
                 session,
                 blog_id=document_id,
                 owner_id=owner_id,
+                image_id=_uuid(image.image_id),
                 role=image.role,
                 section_id=image.section_id,
                 anchor=image.anchor,
