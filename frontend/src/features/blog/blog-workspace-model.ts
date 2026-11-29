@@ -70,6 +70,101 @@ export function selectRestoredSession(
   );
 }
 
+const OPTIMISTIC_BLOG_SESSION_PREFIX = "optimistic-blog-session-";
+
+/** Build the temporary sidebar entry shown while the create request is in flight. */
+export function createOptimisticBlogSession(
+  projectId: string,
+  token: number,
+  now: string = new Date().toISOString(),
+): BlogSession {
+  return {
+    id: `${OPTIMISTIC_BLOG_SESSION_PREFIX}${token}`,
+    project_id: projectId,
+    title: "New article",
+    status: "active",
+    surface: "blog",
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+export function isOptimisticBlogSession(session: Pick<BlogSession, "id">): boolean {
+  return session.id.startsWith(OPTIMISTIC_BLOG_SESSION_PREFIX);
+}
+
+/** Prepend a session, replacing any entry with the same id. */
+export function upsertBlogSession(
+  sessions: BlogSession[],
+  next: BlogSession,
+): BlogSession[] {
+  return [next, ...sessions.filter((session) => session.id !== next.id)];
+}
+
+/** Replace a temporary session with the server-created record. */
+export function commitOptimisticBlogSession(
+  sessions: BlogSession[],
+  optimisticId: string,
+  created: BlogSession,
+): BlogSession[] {
+  if (!sessions.some((session) => session.id === optimisticId)) {
+    return upsertBlogSession(sessions, created);
+  }
+  const next: BlogSession[] = [];
+  let inserted = false;
+  for (const session of sessions) {
+    if (session.id === optimisticId || session.id === created.id) {
+      if (!inserted) {
+        next.push(created);
+        inserted = true;
+      }
+      continue;
+    }
+    next.push(session);
+  }
+  return next;
+}
+
+/** Remove a session locally without waiting for the delete request. */
+export function removeBlogSession(
+  sessions: BlogSession[],
+  sessionId: string,
+): BlogSession[] {
+  return sessions.filter((session) => session.id !== sessionId);
+}
+
+/** Restore a session after a failed delete, keeping its original position. */
+export function restoreBlogSession(
+  sessions: BlogSession[],
+  previous: BlogSession[],
+  sessionId: string,
+): BlogSession[] {
+  if (sessions.some((session) => session.id === sessionId)) return sessions;
+  const index = previous.findIndex((session) => session.id === sessionId);
+  if (index === -1) return sessions;
+  const restored = previous[index];
+  let insertAt = sessions.length;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const neighbor = sessions.findIndex((item) => item.id === previous[i].id);
+    if (neighbor !== -1) {
+      insertAt = neighbor + 1;
+      break;
+    }
+  }
+  if (insertAt === sessions.length) {
+    for (let i = index + 1; i < previous.length; i += 1) {
+      const neighbor = sessions.findIndex((item) => item.id === previous[i].id);
+      if (neighbor !== -1) {
+        insertAt = neighbor;
+        break;
+      }
+    }
+  }
+  const next = [...sessions];
+  next.splice(insertAt, 0, restored);
+  return next;
+}
+
 export function validateBlogBrief(message: string): string | null {
   const trimmed = message.trim();
   if (!trimmed) return "Describe the article you want the agent to write.";

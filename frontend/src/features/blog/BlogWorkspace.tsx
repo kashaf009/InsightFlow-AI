@@ -23,16 +23,15 @@ import {
   type BlogDocumentSummary,
   type BlogPreview as BlogPreviewData,
   type BlogProjectId,
+  type BlogSession,
   type BlogState,
 } from "@/lib/api/blog";
 import { openWorkspace } from "@/lib/api/workspace";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   addMessage,
-  addSession,
   addThought,
   removeMessage,
-  removeSession,
   replaceMessageId,
   setActiveDocument,
   setDocuments,
@@ -80,15 +79,21 @@ import {
   BLOG_SESSION_KEY,
   BLOG_STATE_CACHE_PREFIX,
   clearBlogStateCache,
+  commitOptimisticBlogSession,
   compactCachedBlogState,
+  createOptimisticBlogSession,
   deriveBlogViewState,
   isBlogPreviewNotReady,
   isBlogUnauthorized,
+  isOptimisticBlogSession,
   parseCachedBlogState,
   pruneBlogStateCache,
+  removeBlogSession,
+  restoreBlogSession,
   selectRestoredSession,
   serializeCachedBlogState,
   shouldStartBlogStreamFor,
+  upsertBlogSession,
 } from "./blog-workspace-model";
 
 function formatError(caught: unknown, fallback: string): string {
@@ -132,6 +137,7 @@ export function BlogWorkspace({
   const [projectId, setProjectId] = useState<BlogProjectId | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [isCreatingSession, setIsCreatingSession] = useState(false);
   const [isPausing, setIsPausing] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +164,11 @@ export function BlogWorkspace({
   const loadRequestRef = useRef(0);
   const stopStreamRef = useRef<(() => void) | null>(null);
   const cacheRef = useRef<Map<string, BlogState>>(new Map());
+  const sessionsRef = useRef<BlogSession[]>(sessions);
+  const createSessionRef = useRef(0);
+  const isCreatingSessionRef = useRef(false);
+  const deleteSessionRef = useRef(0);
+  const discardedOptimisticIdsRef = useRef<Set<string>>(new Set());
   const copyTimerRef = useRef<number | null>(null);
   const livePreviewTimerRef = useRef<number | null>(null);
   const lastPreviewEventEtagRef = useRef<string | null>(null);
@@ -193,7 +204,7 @@ export function BlogWorkspace({
   const previewDocumentId = previewDocument?.id ?? documentId;
   const exportDocument = viewedDocument ?? activeDocument;
   const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
-  const isBusy = isStreaming || isSending;
+  const isBusy = isStreaming || isSending || isCreatingSession;
   const canPause = Boolean(task && isBlogTaskActive(task.status));
   const canResume = task?.status === "paused";
   const versionOptions = buildBlogVersionOptions(documents, documentId);
@@ -221,7 +232,8 @@ export function BlogWorkspace({
     previewRef.current = visiblePreview;
     previewDocumentRef.current = previewDocumentId;
     documentsRef.current = documents;
-  }, [documents, previewDocumentId, visiblePreview]);
+    sessionsRef.current = sessions;
+  }, [documents, previewDocumentId, sessions, visiblePreview]);
 
   const loadPreview = useCallback(
     async (targetDocumentId: string, isCancelled: () => boolean) => {
@@ -328,6 +340,16 @@ export function BlogWorkspace({
       // Ignore storage errors.
     }
   }, []);
+
+  const updateSessions = useCallback(
+    (updater: (current: BlogSession[]) => BlogSession[]) => {
+      const next = updater(sessionsRef.current);
+      sessionsRef.current = next;
+      dispatch(setSessions(next));
+      return next;
+    },
+    [dispatch],
+  );
 
   const applyState = useCallback(
     (state: BlogState) => {
@@ -815,43 +837,85 @@ export function BlogWorkspace({
   ]);
 
   const handleNewDraft = useCallback(async () => {
-    if (!projectId || isSending) return;
+    if (!projectId || isCreatingSessionRef.current) return;
+    const token = ++createSessionRef.current;
+    isCreatingSessionRef.current = true;
+    const optimistic = createOptimisticBlogSession(projectId, token);
+    const previousSessionId = activeSessionRef.current;
+
+    // Show the new chat immediately; the request only confirms it in place.
     stopStream();
-    setIsSending(true);
     setError(null);
+    setShowMobilePreview(false);
+    setIsHistoryOpen(false);
+    loadRequestRef.current += 1;
+    activeSessionRef.current = optimistic.id;
+    dispatch(setSession(optimistic.id));
+    updateSessions((current) => upsertBlogSession(current, optimistic));
+    dispatch(setMessages([]));
+    dispatch(setThoughts([]));
+    dispatch(setTask(null));
+    dispatch(setDocuments([]));
+    dispatch(setActiveDocument(null));
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(BLOG_SESSION_KEY, optimistic.id);
+    }
+    setIsCreatingSession(true);
+
     try {
       const created = await createBlogSession(accessToken, projectId, "New article");
-      dispatch(addSession(created));
-      dispatch(setSession(created.id));
-      dispatch(setMessages([]));
-      dispatch(setThoughts([]));
-      dispatch(setTask(null));
-      dispatch(setDocuments([]));
-      dispatch(setActiveDocument(null));
-      activeSessionRef.current = created.id;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(BLOG_SESSION_KEY, created.id);
+      if (token !== createSessionRef.current) return;
+      if (discardedOptimisticIdsRef.current.has(optimistic.id)) return;
+      updateSessions((current) =>
+        commitOptimisticBlogSession(current, optimistic.id, created),
+      );
+      if (activeSessionRef.current === optimistic.id) {
+        activeSessionRef.current = created.id;
+        dispatch(setSession(created.id));
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(BLOG_SESSION_KEY, created.id);
+        }
       }
-      setShowMobilePreview(false);
-      setIsHistoryOpen(false);
-      await loadState(projectId, created.id, true);
     } catch (caught) {
+      if (token !== createSessionRef.current) return;
+      discardedOptimisticIdsRef.current.delete(optimistic.id);
+      updateSessions((current) => removeBlogSession(current, optimistic.id));
+      if (activeSessionRef.current === optimistic.id) {
+        activeSessionRef.current = null;
+        dispatch(setSession(null));
+        const previous = sessionsRef.current.find(
+          (item) => item.id === previousSessionId,
+        );
+        if (previous) {
+          activeSessionRef.current = previous.id;
+          dispatch(setSession(previous.id));
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(BLOG_SESSION_KEY, previous.id);
+          }
+          void loadState(projectId, previous.id, true);
+        } else if (typeof window !== "undefined") {
+          window.localStorage.removeItem(BLOG_SESSION_KEY);
+        }
+      }
       if (isBlogUnauthorized(caught)) {
         await reportAuthFailure(caught);
         return;
       }
-      setError(formatError(caught, "A new draft could not be created."));
+      setError(formatError(caught, "A new chat could not be created."));
     } finally {
-      setIsSending(false);
+      if (token === createSessionRef.current) {
+        isCreatingSessionRef.current = false;
+        setIsCreatingSession(false);
+      }
     }
   }, [
     accessToken,
     dispatch,
-    isSending,
     loadState,
     projectId,
     reportAuthFailure,
     stopStream,
+    updateSessions,
   ]);
 
   const handleSelectSession = useCallback(
@@ -883,49 +947,91 @@ export function BlogWorkspace({
   const handleDeleteSession = useCallback(
     async (sessionId: string) => {
       if (!projectId || deletingId) return;
+      const token = ++deleteSessionRef.current;
+      const previousSessions = sessionsRef.current;
+      const wasActive = activeSessionRef.current === sessionId;
+      const isOptimistic = isOptimisticBlogSession({ id: sessionId });
+      const remaining = removeBlogSession(previousSessions, sessionId);
+      const fallback = wasActive ? selectRestoredSession(remaining, null) : null;
+
       setDeletingId(sessionId);
       setError(null);
-      try {
-        await deleteBlogSession(accessToken, projectId, sessionId);
+      if (wasActive) {
         stopStream();
-        dispatch(removeSession(sessionId));
-        removeCachedState(sessionId);
-        if (activeSessionRef.current === sessionId) {
-          const remaining = sessions.filter((session) => session.id !== sessionId);
-          const next = selectRestoredSession(remaining, null);
-          activeSessionRef.current = next?.id ?? null;
-          dispatch(setSession(next?.id ?? null));
+        loadRequestRef.current += 1;
+      }
+      if (isOptimistic) discardedOptimisticIdsRef.current.add(sessionId);
+      updateSessions(() => remaining);
+      removeCachedState(sessionId);
+      if (wasActive) {
+        activeSessionRef.current = null;
+        dispatch(setSession(null));
+        dispatch(setMessages([]));
+        dispatch(setThoughts([]));
+        dispatch(setTask(null));
+        dispatch(setDocuments([]));
+        dispatch(setActiveDocument(null));
+        if (fallback) {
+          activeSessionRef.current = fallback.id;
+          dispatch(setSession(fallback.id));
           if (typeof window !== "undefined") {
-            if (next) window.localStorage.setItem(BLOG_SESSION_KEY, next.id);
-            else window.localStorage.removeItem(BLOG_SESSION_KEY);
+            window.localStorage.setItem(BLOG_SESSION_KEY, fallback.id);
           }
-          if (next) {
-            dispatch(setMessages([]));
-            dispatch(setThoughts([]));
-            dispatch(setTask(null));
-            await loadState(projectId, next.id, true);
+          void loadState(projectId, fallback.id, true);
+        } else if (typeof window !== "undefined") {
+          window.localStorage.removeItem(BLOG_SESSION_KEY);
+        }
+      }
+
+      try {
+        if (!isOptimistic) {
+          await deleteBlogSession(accessToken, projectId, sessionId);
+        }
+        if (token !== deleteSessionRef.current) return;
+        const afterDelete = updateSessions((current) =>
+          removeBlogSession(current, sessionId),
+        );
+        if (afterDelete.length === 0 && !isOptimistic) void handleNewDraft();
+      } catch (caught) {
+        if (token !== deleteSessionRef.current) return;
+        if (!isOptimistic) {
+          updateSessions((current) =>
+            restoreBlogSession(current, previousSessions, sessionId),
+          );
+          const restoreSelection =
+            wasActive &&
+            (fallback
+              ? activeSessionRef.current === fallback.id
+              : activeSessionRef.current === null);
+          if (restoreSelection) {
+            activeSessionRef.current = sessionId;
+            dispatch(setSession(sessionId));
+            if (typeof window !== "undefined") {
+              window.localStorage.setItem(BLOG_SESSION_KEY, sessionId);
+            }
+            void loadState(projectId, sessionId, true);
           }
         }
-      } catch (caught) {
         if (isBlogUnauthorized(caught)) {
           await reportAuthFailure(caught);
           return;
         }
-        setError(formatError(caught, "The draft could not be deleted."));
+        setError(formatError(caught, "The chat could not be deleted."));
       } finally {
-        setDeletingId(null);
+        if (token === deleteSessionRef.current) setDeletingId(null);
       }
     },
     [
       accessToken,
       deletingId,
       dispatch,
+      handleNewDraft,
       loadState,
       projectId,
       removeCachedState,
       reportAuthFailure,
-      sessions,
       stopStream,
+      updateSessions,
     ],
   );
 
@@ -1056,7 +1162,7 @@ export function BlogWorkspace({
           <BlogHeader
             onNewDraft={() => void handleNewDraft()}
             progressPercent={task?.progress_percent ?? 0}
-            showProgress={isBusy}
+            showProgress={isStreaming || isSending}
             statusLabel={blogTaskStatusLabel(task?.status)}
             title={
               sessions.find((session) => session.id === currentSessionId)?.title ?? null
@@ -1114,7 +1220,7 @@ export function BlogWorkspace({
 
           <div className="ws-blog-composer-wrap">
             <BlogComposer
-              busy={isSending}
+              busy={isBusy}
               disabled={!projectId}
               onStop={canPause ? () => void handlePause() : undefined}
               onValueChange={setInput}
