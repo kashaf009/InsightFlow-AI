@@ -29,14 +29,14 @@ export function BlogHeader({
           variant="blog"
         />
         <button
-          aria-label="Start a new article"
+          aria-label="Start a new chat"
           className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-blog-glow/25 bg-blog-deep/70 text-blog-glow transition-colors hover:bg-blog-aqua/15 hover:text-blog-foam focus:outline-none focus:ring-2 focus:ring-blog-aqua"
           onClick={onNewDraft}
-          title="New article"
+          title="New chat"
           type="button"
         >
           <span aria-hidden="true" className="ws-icon text-[18px]">
-            edit
+            add_comment
           </span>
         </button>
         <div className="min-w-0 flex-1">

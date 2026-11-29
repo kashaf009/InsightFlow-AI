@@ -264,12 +264,13 @@ describe("BlogHeader", () => {
     title: null,
   };
 
-  it("falls back to a new article title and hides progress by default", () => {
+  it("falls back to a new article title and exposes the new-chat control", () => {
     const markup = renderToStaticMarkup(React.createElement(BlogHeader, base));
     expect(markup).toContain("New article");
     expect(markup).not.toContain('role="progressbar"');
     expect(markup).not.toContain("Drafts");
-    expect(markup).toContain('aria-label="Start a new article"');
+    expect(markup).toContain('aria-label="Start a new chat"');
+    expect(markup).toContain("add_comment");
   });
 
   it("bounds and exposes progress when requested", () => {
@@ -297,24 +298,27 @@ describe("BlogSidebar", () => {
     open: false,
   };
 
-  it("renders drafts and marks the active one", () => {
+  it("renders chat history and marks the active one", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogSidebar, {
         ...base,
         sessions: [session("s1", "First"), session("s2", "Second")],
       }),
     );
+    expect(markup).toContain("Chat history");
     expect(markup).toContain("First");
     expect(markup).toContain("Second");
     expect(markup).toContain("ws-blog-session-select--active");
-    expect(markup).toContain('aria-label="Delete draft Second"');
+    expect(markup).toContain('aria-label="Delete chat Second"');
+    expect(markup).toContain('aria-label="Start a new chat"');
   });
 
-  it("shows an empty message with no drafts and no delete confirmation initially", () => {
+  it("shows an empty message and a new-chat control with no chats", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogSidebar, { ...base, sessions: [] }),
     );
-    expect(markup).toContain("No drafts yet.");
-    expect(markup).not.toContain("Delete");
+    expect(markup).toContain("No chats yet.");
+    expect(markup).toContain('aria-label="Start a new chat"');
+    expect(markup).not.toContain("Delete chat");
   });
 });
