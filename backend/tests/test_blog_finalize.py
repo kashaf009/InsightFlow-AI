@@ -642,6 +642,11 @@ def test_finalize_persists_document_sources_images_cover_and_memory(session: Ses
     images = BlogImageRepository.list_for_blog(session, document.id)
     assert {row.role for row in images} == {"cover", "inline"}
     assert all(row.status == "ready" for row in images)
+    # Media URIs and cover references use the generated ids; the rows must too.
+    generated_ids = {UUID(str(image["image_id"])) for image in state["images"]}
+    assert {row.id for row in images} == generated_ids
+    cover_id = next(str(image["image_id"]) for image in state["images"] if image["role"] == "cover")
+    assert str(document.cover_image_id) == cover_id
 
     session.refresh(conversation)
     blog_meta = conversation.metadata_json["blog"]

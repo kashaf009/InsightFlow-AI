@@ -325,6 +325,7 @@ class BlogImageRepository:
         *,
         blog_id: UUID,
         owner_id: UUID,
+        image_id: UUID | None = None,
         role: str,
         section_id: str | None,
         anchor: str | None,
@@ -342,26 +343,31 @@ class BlogImageRepository:
         status: str = "ready",
         error_code: str | None = None,
     ) -> BlogImage:
-        image = BlogImage(
-            blog_id=blog_id,
-            owner_id=owner_id,
-            role=role,
-            section_id=section_id,
-            anchor=anchor,
-            prompt=prompt,
-            negative_prompt=negative_prompt,
-            alt_text=alt_text[:300],
-            caption=caption[:300],
-            provider=provider,
-            model=model,
-            size=size,
-            storage_path=storage_path,
-            width=width,
-            height=height,
-            bytes=byte_count,
-            status=status,
-            error_code=error_code,
-        )
+        values: dict[str, Any] = {
+            "blog_id": blog_id,
+            "owner_id": owner_id,
+            "role": role,
+            "section_id": section_id,
+            "anchor": anchor,
+            "prompt": prompt,
+            "negative_prompt": negative_prompt,
+            "alt_text": alt_text[:300],
+            "caption": caption[:300],
+            "provider": provider,
+            "model": model,
+            "size": size,
+            "storage_path": storage_path,
+            "width": width,
+            "height": height,
+            "bytes": byte_count,
+            "status": status,
+            "error_code": error_code,
+        }
+        # Generated media URIs and storage keys carry this id, so the row must
+        # keep it too; otherwise the cover FK and signed media URLs break.
+        if image_id is not None:
+            values["id"] = image_id
+        image = BlogImage(**values)
         session.add(image)
         session.commit()
         session.refresh(image)
