@@ -1055,7 +1055,6 @@ export function BlogWorkspace({
         <div className="ws-blog-main">
           <BlogHeader
             onNewDraft={() => void handleNewDraft()}
-            onToggleHistory={() => setIsHistoryOpen((current) => !current)}
             progressPercent={task?.progress_percent ?? 0}
             showProgress={isBusy}
             statusLabel={blogTaskStatusLabel(task?.status)}

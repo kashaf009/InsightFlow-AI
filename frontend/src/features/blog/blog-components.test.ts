@@ -259,7 +259,6 @@ describe("BlogThread", () => {
 describe("BlogHeader", () => {
   const base = {
     onNewDraft: () => undefined,
-    onToggleHistory: () => undefined,
     progressPercent: 0,
     statusLabel: "Not started",
     title: null,
@@ -269,8 +268,8 @@ describe("BlogHeader", () => {
     const markup = renderToStaticMarkup(React.createElement(BlogHeader, base));
     expect(markup).toContain("New article");
     expect(markup).not.toContain('role="progressbar"');
-    expect(markup).toContain("Drafts");
-    expect(markup).toContain("New");
+    expect(markup).not.toContain("Drafts");
+    expect(markup).toContain('aria-label="Start a new article"');
   });
 
   it("bounds and exposes progress when requested", () => {
