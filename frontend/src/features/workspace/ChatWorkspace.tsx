@@ -1173,20 +1173,24 @@ export function ChatWorkspace({
   return (
     <WorkspaceShell activeSection="chat" onSignOut={handleSignOut}>
       <div className="flex h-[calc(100dvh-70px)] min-h-0">
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex">
+        <aside
+          aria-label="Chat history"
+          className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex"
+        >
           <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
             <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7f9ab9]">
-              Conversations
+              Chat history
             </span>
             <button
-              aria-label="Start a new conversation"
+              aria-label="Start a new chat"
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#7dd3fc] transition-colors hover:bg-[#12305c] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               disabled={!workspaceReady || isCreatingConversation}
               onClick={() => void handleNewConversation()}
+              title="New chat"
               type="button"
             >
               <span aria-hidden="true" className="ws-icon text-[18px]">
-                add
+                add_comment
               </span>
             </button>
           </div>
@@ -1257,7 +1261,7 @@ export function ChatWorkspace({
                 </div>
                 <div className="flex items-center gap-2 lg:hidden">
                   <button
-                    aria-label="Open conversation history"
+                    aria-label="Open chat history"
                     className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady}
                     onClick={() => setIsHistoryOpen(true)}
@@ -1266,19 +1270,20 @@ export function ChatWorkspace({
                     <span aria-hidden="true" className="ws-icon text-[17px]">
                       history
                     </span>
-                    History
+                    Chat history
                   </button>
                   <button
-                    aria-label="Start a new conversation"
+                    aria-label="Start a new chat"
                     className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady || isCreatingConversation}
                     onClick={() => void handleNewConversation()}
+                    title="New chat"
                     type="button"
                   >
                     <span aria-hidden="true" className="ws-icon text-[17px]">
-                      add
+                      add_comment
                     </span>
-                    New
+                    New chat
                   </button>
                 </div>
               </div>
@@ -1697,10 +1702,10 @@ export function ChatWorkspace({
           className="fixed inset-0 z-50 lg:hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="Conversation history"
+          aria-label="Chat history"
         >
           <button
-            aria-label="Close conversation history"
+            aria-label="Close chat history"
             className="absolute inset-0 bg-[#eef7ff]/20"
             onClick={() => setIsHistoryOpen(false)}
             type="button"
@@ -1708,18 +1713,19 @@ export function ChatWorkspace({
           <aside className="absolute inset-y-0 left-0 flex w-[min(20rem,100%)] flex-col border-r border-[#1b3d6b] bg-[#06142b] shadow-[0_8px_30px_rgba(0,8,14,0.45)]">
             <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
               <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7f9ab9]">
-                Conversations
+                Chat history
               </span>
               <div className="flex items-center gap-1">
                 <button
-                  aria-label="Start a new conversation"
+                  aria-label="Start a new chat"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#7dd3fc] transition-colors hover:bg-[#12305c] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!workspaceReady || isCreatingConversation}
                   onClick={() => void handleNewConversation()}
+                  title="New chat"
                   type="button"
                 >
                   <span aria-hidden="true" className="ws-icon text-[18px]">
-                    add
+                    add_comment
                   </span>
                 </button>
                 <button
