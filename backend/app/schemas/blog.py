@@ -160,6 +160,9 @@ class BlogPreviewResponse(BaseModel):
     word_count: int
     reading_time_minutes: int
     etag: str
+    status: str = "ready"
+    is_partial: bool = False
+    updated_at: datetime | None = None
 
 
 class BlogStateResponse(BaseModel):

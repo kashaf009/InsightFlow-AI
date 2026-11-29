@@ -37,6 +37,8 @@ ARTICLE_INFO_HEADING = "Article Information"
 SEO_INFO_HEADING = "SEO Information"
 
 PLACEHOLDER = "_Section content unavailable._"
+PARTIAL_PLACEHOLDER = "_This section is being written…_"
+PARTIAL_INTRO_PLACEHOLDER = "_Writing the introduction…_"
 REFERENCE_ANCHOR = "references"
 
 _H1 = re.compile(r"^\s{0,3}#\s+(.+?)\s*$", re.MULTILINE)
@@ -194,6 +196,142 @@ def render_article(
     return "\n".join(lines).strip() + "\n", toc
 
 
+def render_partial_article(
+    plan: BlogPlan | None,
+    research: ResearchBundle | None,
+    worker_outputs: Sequence[dict[str, object]],
+    *,
+    brief: BlogBrief | None = None,
+    images: Sequence[GeneratedImage] | None = None,
+    generated_at: datetime | None = None,
+    stage_label: str | None = None,
+) -> str:
+    """Render the article as it exists mid-generation.
+
+    The same deterministic order as :func:`render_article` is used so the live
+    preview does not jump around. Planned sections that have no draft yet show a
+    short placeholder instead of disappearing, and the full table of contents is
+    available from the first plan.
+    """
+
+    title = article_title("", plan)
+    if title == "Untitled" and brief is not None and brief.topic.strip():
+        title = " ".join(brief.topic.split())
+    now = generated_at or datetime.now(UTC)
+    layout = _layout(plan, [])
+    drafts = _draft_bodies(worker_outputs)
+    image_list = list(images or [])
+    existing_uris = {media_uri(image.image_id) for image in image_list if image.image_id}
+    drafted_markdown = "\n\n".join(
+        f"## {section.heading}\n\n{body}"
+        for section in (layout.intro, *layout.main, layout.conclusion)
+        if section is not None and (body := _draft_body_for(section, drafts))
+    )
+    cited_sources = resolve_cited_sources(
+        drafted_markdown, research, include_all_when_uncited=False
+    )
+
+    def link(body: str) -> str:
+        return link_citations(body, cited_sources)
+
+    intro_body = _draft_body_for(layout.intro, drafts)
+    if layout.intro is None:
+        intro_body = _generated_intro(plan, brief, title, layout.main)
+    intro_body = link(intro_body or PARTIAL_INTRO_PLACEHOLDER)
+
+    main_blocks: list[tuple[str, str, list[str]]] = []
+    for index, section in enumerate(layout.main, start=1):
+        body = _draft_body_for(section, drafts)
+        body = _strip_generated_key_points(body)
+        body = _with_inline_images(body, section, image_list, existing_uris)
+        body = link(body) if body else PARTIAL_PLACEHOLDER
+        display = _NUMBER_PREFIX.sub("", section.heading).strip() or section.heading
+        main_blocks.append((f"{index}. {display}", body, _clean_list(section.key_points)))
+
+    conclusion_body = _draft_body_for(layout.conclusion, drafts)
+    if layout.conclusion is None:
+        conclusion_body = _generated_conclusion(plan, brief, title, layout.main)
+    conclusion_body = link(conclusion_body or PARTIAL_PLACEHOLDER)
+
+    sections: list[tuple[str, str]] = [(INTRODUCTION_HEADING, intro_body)]
+    sections.append((TOC_HEADING, ""))
+    for heading, body, key_points in main_blocks:
+        text = body.strip()
+        if key_points and body != PARTIAL_PLACEHOLDER:
+            text += "\n\n### Key Points\n\n" + "\n".join(f"- {point}" for point in key_points)
+        sections.append((heading, text))
+    sections.extend(
+        [
+            (TIPS_HEADING, link(_tips(layout.main))),
+            (CONCLUSION_HEADING, conclusion_body),
+            (FAQ_HEADING, link(_faqs(layout.main, main_blocks, plan, brief, title))),
+            (FINAL_HEADING, link(_final_thoughts(plan, brief, title, layout.main))),
+            (ARTICLE_INFO_HEADING, _article_information(title, plan, brief, None, now)),
+            (SEO_INFO_HEADING, _seo_information(title, plan, brief, None, image_list)),
+        ]
+    )
+    references = _references(cited_sources)
+    if references:
+        sections.append((REFERENCES_HEADING, references))
+
+    toc = _build_toc(sections)
+    sections[1] = (TOC_HEADING, _toc_markdown(toc))
+
+    word_count = sum(len(body.split()) for _heading, body in sections)
+    reading_time = max(1, round(word_count / 220))
+    byline = _byline(now, plan, brief, None, reading_time)
+
+    lines: list[str] = [f"# {title}", "", byline]
+    if stage_label:
+        lines.extend(["", f"*Live build · {' '.join(stage_label.split())}*"])
+    cover = _cover_block(image_list)
+    if cover:
+        lines.extend(["", cover])
+    for heading, body in sections:
+        lines.extend(["", f"## {heading}", ""])
+        if body.strip():
+            lines.extend([body.strip(), ""])
+    return "\n".join(lines).strip() + "\n"
+
+
+def _draft_bodies(
+    worker_outputs: Sequence[dict[str, object]],
+) -> dict[str, str]:
+    """Index completed section drafts by section id and normalized heading."""
+
+    bodies: dict[str, str] = {}
+    for item in worker_outputs:
+        if not isinstance(item, dict):
+            continue
+        body = _draft_body(str(item.get("markdown") or ""))
+        if not body:
+            continue
+        section_id = str(item.get("section_id") or "").strip()
+        heading = str(item.get("heading") or "").strip()
+        if section_id:
+            bodies[section_id] = body
+        if heading:
+            bodies[normalize_heading(heading)] = body
+    return bodies
+
+
+def _draft_body(markdown: str) -> str:
+    """Remove the draft's own H1/H2 line so the renderer owns the heading."""
+
+    lines = markdown.strip().splitlines()
+    if lines and re.match(r"^\s{0,3}#{1,6}\s+", lines[0]):
+        lines = lines[1:]
+        while lines and not lines[0].strip():
+            lines.pop(0)
+    return "\n".join(lines).strip()
+
+
+def _draft_body_for(section: SectionPlan | None, drafts: dict[str, str]) -> str:
+    if section is None:
+        return ""
+    return drafts.get(section.id) or drafts.get(normalize_heading(section.heading)) or ""
+
+
 def article_title(markdown: str, plan: BlogPlan | None) -> str:
     """Return the planned title, then the draft H1, then a safe fallback."""
 
@@ -331,12 +469,19 @@ def slugify_heading(value: str) -> str:
     return cleaned or "section"
 
 
-def resolve_cited_sources(markdown: str, research: ResearchBundle | None) -> list[SourceRecord]:
+def resolve_cited_sources(
+    markdown: str,
+    research: ResearchBundle | None,
+    *,
+    include_all_when_uncited: bool = True,
+) -> list[SourceRecord]:
     """Return only the research sources cited in the article body.
 
     Each source records the sections that cite it in ``used_in_sections``. When
     the draft contains no citation markers at all, every research source is
     kept so a research-backed article never silently loses its reference list.
+    A live preview passes ``include_all_when_uncited=False`` so references only
+    appear once a written section actually cites them.
     """
 
     if research is None or not research.sources:
@@ -357,6 +502,8 @@ def resolve_cited_sources(markdown: str, research: ResearchBundle | None) -> lis
                 sections.append(heading)
 
     if not usage:
+        if not include_all_when_uncited:
+            return []
         return [source.model_copy(update={"used_in_sections": []}) for source in research.sources]
     return [
         source.model_copy(update={"used_in_sections": usage[source.id]})
@@ -556,7 +703,7 @@ def _faqs(
     )
     items: list[tuple[str, str]] = []
     for section, (_heading, body, _points) in zip(main, blocks):
-        if PLACEHOLDER in body:
+        if PLACEHOLDER in body or PARTIAL_PLACEHOLDER in body:
             answer = section.purpose or f"The article explains {section.heading.lower()} above."
         else:
             answer = _first_sentences(body) or section.purpose
@@ -843,6 +990,8 @@ __all__ = [
     "FAQ_HEADING",
     "FINAL_HEADING",
     "INTRODUCTION_HEADING",
+    "PARTIAL_INTRO_PLACEHOLDER",
+    "PARTIAL_PLACEHOLDER",
     "PLACEHOLDER",
     "REFERENCES_HEADING",
     "SEO_INFO_HEADING",
@@ -855,6 +1004,7 @@ __all__ = [
     "normalize_heading",
     "planned_headings",
     "render_article",
+    "render_partial_article",
     "resolve_cited_sources",
     "sequence_issues",
     "slugify_heading",

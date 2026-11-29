@@ -247,11 +247,18 @@ def _image_response(settings: Settings, image: BlogImage) -> BlogImageResponse:
 def _owned_document(
     session: Session, project_id: UUID, document_id: UUID, owner_id: UUID
 ) -> BlogDocument:
+    document = _owned_document_any(session, project_id, document_id, owner_id)
+    if document.status != "ready":
+        raise BlogDocumentNotReadyError()
+    return document
+
+
+def _owned_document_any(
+    session: Session, project_id: UUID, document_id: UUID, owner_id: UUID
+) -> BlogDocument:
     document = BlogDocumentRepository.get_for_owner(session, document_id, owner_id)
     if document is None or document.project_id != project_id:
         raise BlogNotFoundError()
-    if document.status != "ready":
-        raise BlogDocumentNotReadyError()
     return document
 
 
@@ -392,6 +399,7 @@ def _preview_etag(
         {
             "document_id": str(document.id),
             "version": document.version,
+            "status": document.status,
             "markdown": document.content_markdown or "",
             "sources": [source.source_key for source in sources],
             "images": [str(image.id) for image in images],
@@ -1076,7 +1084,7 @@ def get_blog_preview(
     _require_blog(settings)
     assert_blog_schema(session)
     owner_id = owner_id_for(user)
-    document = _owned_document(session, project_id, document_id, owner_id)
+    document = _owned_document_any(session, project_id, document_id, owner_id)
     sources = BlogSourceRepository.list_for_blog(session, document.id)
     images = BlogImageRepository.list_for_blog(session, document.id)
     etag = _preview_etag(document, sources, images)
@@ -1092,6 +1100,9 @@ def get_blog_preview(
         word_count=document.word_count or 0,
         reading_time_minutes=document.reading_time_minutes or 1,
         etag=etag,
+        status=document.status,
+        is_partial=document.status != "ready",
+        updated_at=document.updated_at,
     )
 
 
