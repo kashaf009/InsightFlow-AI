@@ -201,7 +201,7 @@ describe("blog workspace model", () => {
     expect(deriveBlogViewState(base)).toBe("empty");
   });
 
-  it("only loads previews for finished document versions", () => {
+  it("loads previews for every document version, including partial builds", () => {
     const document = (status: string): BlogDocumentSummary => ({
       id: "doc-1",
       conversation_id: "session-1",
@@ -222,9 +222,9 @@ describe("blog workspace model", () => {
     });
 
     expect(canLoadBlogPreview(document("ready"))).toBe(true);
-    expect(canLoadBlogPreview(document("generating"))).toBe(false);
-    expect(canLoadBlogPreview(document("draft"))).toBe(false);
-    expect(canLoadBlogPreview(document("failed"))).toBe(false);
+    expect(canLoadBlogPreview(document("generating"))).toBe(true);
+    expect(canLoadBlogPreview(document("draft"))).toBe(true);
+    expect(canLoadBlogPreview(document("failed"))).toBe(true);
     expect(canLoadBlogPreview(null)).toBe(false);
   });
 

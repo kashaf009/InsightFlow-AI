@@ -157,9 +157,9 @@ export function isBlogPreviewNotReady(caught: unknown): boolean {
   return caught instanceof ApiError && caught.code === "BLOG_DOCUMENT_NOT_READY";
 }
 
-/** The preview API only serves completed versions; generating versions are pending. */
+/** Every document can be previewed: generating versions stream a partial draft. */
 export function canLoadBlogPreview(document: BlogDocumentSummary | null): boolean {
-  return document?.status === "ready";
+  return Boolean(document);
 }
 
 export function blogLoginRedirect(reason?: string): string {

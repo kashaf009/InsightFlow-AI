@@ -20,6 +20,8 @@ import {
   asBlogProjectId,
   type BlogAccessToken,
   type BlogBriefInput,
+  type BlogDocumentSummary,
+  type BlogPreview as BlogPreviewData,
   type BlogProjectId,
   type BlogState,
 } from "@/lib/api/blog";
@@ -77,7 +79,6 @@ import {
 import {
   BLOG_SESSION_KEY,
   BLOG_STATE_CACHE_PREFIX,
-  canLoadBlogPreview,
   clearBlogStateCache,
   compactCachedBlogState,
   deriveBlogViewState,
@@ -158,6 +159,11 @@ export function BlogWorkspace({
   const stopStreamRef = useRef<(() => void) | null>(null);
   const cacheRef = useRef<Map<string, BlogState>>(new Map());
   const copyTimerRef = useRef<number | null>(null);
+  const livePreviewTimerRef = useRef<number | null>(null);
+  const lastPreviewEventEtagRef = useRef<string | null>(null);
+  const previewRef = useRef<BlogPreviewData | null>(null);
+  const previewDocumentRef = useRef<string | null>(null);
+  const documentsRef = useRef<BlogDocumentSummary[]>([]);
 
   /** Report a 401 with the token that failed so recovery can be serialized. */
   const reportAuthFailure = useCallback(
@@ -185,7 +191,6 @@ export function BlogWorkspace({
     : null;
   const previewDocument = viewedDocument ?? activeDocument;
   const previewDocumentId = previewDocument?.id ?? documentId;
-  const previewReady = canLoadBlogPreview(previewDocument);
   const exportDocument = viewedDocument ?? activeDocument;
   const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
   const isBusy = isStreaming || isSending;
@@ -207,6 +212,17 @@ export function BlogWorkspace({
     return buildSectionChecklist(plan, thoughts);
   }, [documentPlan, thoughts]);
 
+  // Stream callbacks outlive a render, so mirror the previewed document and
+  // its current preview in refs before the next live frame arrives.
+  useEffect(() => {
+    if (previewDocumentRef.current !== previewDocumentId) {
+      lastPreviewEventEtagRef.current = null;
+    }
+    previewRef.current = visiblePreview;
+    previewDocumentRef.current = previewDocumentId;
+    documentsRef.current = documents;
+  }, [documents, previewDocumentId, visiblePreview]);
+
   const loadPreview = useCallback(
     async (targetDocumentId: string, isCancelled: () => boolean) => {
       if (!projectId) return;
@@ -216,7 +232,7 @@ export function BlogWorkspace({
         const fresh = await getBlogPreview(accessToken, projectId, targetDocumentId);
         if (isCancelled()) return;
         dispatch(setPreview(fresh));
-        cacheBlogPreview(fresh);
+        if (!fresh.is_partial) cacheBlogPreview(fresh);
       } catch (caught) {
         if (isCancelled()) return;
         if (isBlogUnauthorized(caught)) {
@@ -235,6 +251,36 @@ export function BlogWorkspace({
       }
     },
     [accessToken, dispatch, projectId, reportAuthFailure],
+  );
+
+  const refreshLivePreview = useCallback(
+    async (
+      activeProjectId: BlogProjectId,
+      sessionId: string,
+      targetDocumentId: string,
+    ) => {
+      if (activeSessionRef.current !== sessionId) return;
+      if (previewDocumentRef.current !== targetDocumentId) return;
+      try {
+        const fresh = await getBlogPreview(
+          accessToken,
+          activeProjectId,
+          targetDocumentId,
+        );
+        if (activeSessionRef.current !== sessionId) return;
+        if (previewDocumentRef.current !== targetDocumentId) return;
+        if (previewRef.current?.etag === fresh.etag) return;
+        dispatch(setPreview(fresh));
+        if (!fresh.is_partial) cacheBlogPreview(fresh);
+      } catch (caught) {
+        if (isBlogUnauthorized(caught)) {
+          await reportAuthFailure(caught);
+          return;
+        }
+        // A transient miss during generation is expected; the next frame retries.
+      }
+    },
+    [accessToken, dispatch, reportAuthFailure],
   );
 
   const readCachedState = useCallback((sessionId: string): BlogState | null => {
@@ -321,6 +367,10 @@ export function BlogWorkspace({
   const stopStream = useCallback(() => {
     stopStreamRef.current?.();
     stopStreamRef.current = null;
+    if (livePreviewTimerRef.current !== null) {
+      window.clearTimeout(livePreviewTimerRef.current);
+      livePreviewTimerRef.current = null;
+    }
     dispatch(setStreaming(false));
   }, [dispatch]);
 
@@ -368,6 +418,34 @@ export function BlogWorkspace({
         sessionId,
         onEvent: (event) => {
           if (activeSessionRef.current !== sessionId) return;
+          if (event.type === "preview") {
+            const targetDocumentId = event.document_id;
+            if (!targetDocumentId) return;
+            // Never replace a version the reader deliberately opened.
+            if (
+              previewDocumentRef.current &&
+              previewDocumentRef.current !== targetDocumentId
+            ) {
+              return;
+            }
+            if (event.etag && event.etag === lastPreviewEventEtagRef.current) return;
+            lastPreviewEventEtagRef.current = event.etag ?? null;
+            if (
+              !documentsRef.current.some((document) => document.id === targetDocumentId)
+            ) {
+              // The new version is not in the list yet; refresh it so the pane
+              // switches to the article being written.
+              void loadState(activeProjectId, sessionId, true);
+            }
+            if (livePreviewTimerRef.current !== null) {
+              window.clearTimeout(livePreviewTimerRef.current);
+            }
+            livePreviewTimerRef.current = window.setTimeout(() => {
+              livePreviewTimerRef.current = null;
+              void refreshLivePreview(activeProjectId, sessionId, targetDocumentId);
+            }, 300);
+            return;
+          }
           // Research narration arrives as typed frames; the model maps all of
           // them into the same thought timeline used by state replay.
           const thought = thoughtFromStreamEvent(event, event.task_id ?? "");
@@ -389,7 +467,12 @@ export function BlogWorkspace({
             return;
           }
           if (event.type === "paused" || event.type === "cancelled") {
+            const targetDocumentId = event.document_id ?? previewDocumentRef.current;
             stopStream();
+            if (targetDocumentId) {
+              // The final node may persist a draft just before pausing.
+              void refreshLivePreview(activeProjectId, sessionId, targetDocumentId);
+            }
             void loadState(activeProjectId, sessionId, true);
             return;
           }
@@ -406,7 +489,7 @@ export function BlogWorkspace({
       });
       stopStreamRef.current = cleanup;
     },
-    [accessToken, dispatch, loadState, stopStream],
+    [accessToken, dispatch, loadState, refreshLivePreview, stopStream],
   );
 
   const initializeWorkspace = useCallback(
@@ -486,6 +569,9 @@ export function BlogWorkspace({
   useEffect(
     () => () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (livePreviewTimerRef.current !== null) {
+        window.clearTimeout(livePreviewTimerRef.current);
+      }
     },
     [],
   );
@@ -517,20 +603,8 @@ export function BlogWorkspace({
     setActionErrorKind(null);
     setCopied(false);
 
-    if (!previewReady) {
-      // The preview endpoint only serves finished versions. Keep this as a
-      // pending state so an in-flight generation never surfaces as an error.
-      dispatch(setPreview(null));
-      setDocumentPlan(null);
-      setDocumentWarnings([]);
-      setPreviewError(null);
-      setIsPreviewLoading(true);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    dispatch(setPreview(readBlogPreview(previewDocumentId)));
+    const cached = readBlogPreview(previewDocumentId);
+    if (cached) dispatch(setPreview(cached));
     void loadPreview(previewDocumentId, isCancelled);
 
     void getBlogDocument(accessToken, projectId, previewDocumentId)
@@ -545,7 +619,7 @@ export function BlogWorkspace({
           await reportAuthFailure(caught);
         }
         // A document that is still generating is expected; the checklist falls
-        // back to live worker thoughts.
+        // back to live worker thoughts and the preview streams the partial draft.
       });
 
     return () => {
@@ -556,7 +630,6 @@ export function BlogWorkspace({
     dispatch,
     loadPreview,
     previewDocumentId,
-    previewReady,
     previewReloadToken,
     projectId,
     reportAuthFailure,
@@ -1084,6 +1157,7 @@ export function BlogWorkspace({
           <BlogPreview
             error={previewError}
             isLoading={isPreviewLoading}
+            liveStage={task?.current_step ?? null}
             onRetry={handleRetryPreview}
             preview={visiblePreview}
           />
