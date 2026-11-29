@@ -162,6 +162,46 @@ class BlogDocumentRepository:
         return document
 
     @staticmethod
+    def update_draft(
+        session: Session,
+        document: BlogDocument,
+        *,
+        title: str,
+        markdown: str,
+        word_count: int,
+        reading_time_minutes: int,
+        plan: dict[str, Any] | None = None,
+        research: dict[str, Any] | None = None,
+    ) -> BlogDocument:
+        """Persist a live, partial article without marking the document ready."""
+
+        if document.status == "ready":
+            return document
+        document.title = title[:200]
+        document.content_markdown = markdown
+        document.word_count = word_count
+        document.reading_time_minutes = reading_time_minutes
+        if plan is not None:
+            document.plan_json = plan
+            document.outline_json = [
+                {
+                    "id": section.get("id"),
+                    "heading": section.get("heading"),
+                    "target_words": section.get("target_words"),
+                    "requires_image": section.get("requires_image", False),
+                }
+                for section in plan.get("sections", [])
+                if isinstance(section, dict)
+            ]
+        if research is not None:
+            document.research_json = research
+        document.updated_at = datetime.now(UTC)
+        session.add(document)
+        session.commit()
+        session.refresh(document)
+        return document
+
+    @staticmethod
     def complete(
         session: Session,
         document: BlogDocument,

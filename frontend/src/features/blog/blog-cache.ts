@@ -26,6 +26,9 @@ export function blogPreviewCacheKey(documentId: string): string {
 
 /** Store a sanitized copy; raw signed URLs are deliberately never persisted. */
 export function cacheBlogPreview(preview: BlogPreview, now = Date.now()): void {
+  // A live build changes on every node; caching it would only risk showing a
+  // stale half-written article after a reload.
+  if (preview.is_partial) return;
   const entry: StoredPreview = {
     preview: stripStalePreviewImages(preview),
     cachedAt: now,
@@ -52,6 +55,7 @@ function isStoredPreview(value: unknown, documentId: string): value is StoredPre
     preview &&
       typeof preview === "object" &&
       preview.document_id === documentId &&
+      preview.is_partial !== true &&
       typeof preview.markdown === "string" &&
       Array.isArray(preview.images) &&
       Array.isArray(preview.sources),

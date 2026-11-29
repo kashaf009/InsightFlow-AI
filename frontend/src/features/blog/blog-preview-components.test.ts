@@ -190,6 +190,32 @@ describe("BlogPreview", () => {
     expect(markup).not.toContain("javascript:");
   });
 
+  it("shows a live badge, stage, and pending copy for partial drafts", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogPreviewPane, {
+        ...base,
+        liveStage: "Writing sections",
+        preview: preview({
+          is_partial: true,
+          status: "generating",
+          markdown: "# Title\n\n_This section is being written…_",
+        }),
+      }),
+    );
+
+    expect(markup).toContain("Live build");
+    expect(markup).toContain("Writing sections");
+    expect(markup).toContain("Building ·");
+    expect(markup).toContain("This section is being written");
+  });
+
+  it("does not mark a finished article as live", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogPreviewPane, { ...base, preview: preview() }),
+    );
+    expect(markup).not.toContain("Live build");
+  });
+
   it("shows a loading state before the preview arrives", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogPreviewPane, { ...base, isLoading: true, preview: null }),

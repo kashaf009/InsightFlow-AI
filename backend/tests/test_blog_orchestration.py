@@ -157,6 +157,52 @@ def test_run_blog_task_completes_and_checkpoints(blog_task: Any) -> None:
     assert any(event.get("type") == "done" for event in _events(queue))
 
 
+def test_live_preview_persists_partial_article_while_generating(blog_task: Any) -> None:
+    session, _project_id, _conversation, document, task = blog_task
+    updates = [
+        {"router": {"mode": "direct"}},
+        {"orchestrator": {"plan": make_plan()}},
+        {
+            "write_section": {
+                "worker_outputs": [
+                    {
+                        "section_id": "why-it-matters",
+                        "heading": "Why It Matters",
+                        "markdown": "## Why It Matters\n\nClean records keep forecasts honest.",
+                    }
+                ]
+            }
+        },
+    ]
+    queue = event_bus.subscribe(task.conversation_id)
+    try:
+        _run(task, session, FakeGraph(updates))
+    finally:
+        event_bus.unsubscribe(task.conversation_id, queue)
+
+    session.expire_all()
+    refreshed = session.get(BlogDocument, document.id)
+    assert refreshed is not None
+    markdown = refreshed.content_markdown or ""
+    assert refreshed.status == "generating"
+    assert refreshed.title == "Data Quality for Revenue Teams"
+    assert "## Table of Contents" in markdown
+    assert "## 1. Why It Matters" in markdown
+    assert "Clean records keep forecasts honest." in markdown
+    assert [row["id"] for row in refreshed.outline_json] == [
+        "introduction",
+        "why-it-matters",
+        "conclusion",
+    ]
+
+    preview_events = [event for event in _events(queue) if event.get("type") == "preview"]
+    assert preview_events
+    assert all(event["document_id"] == str(document.id) for event in preview_events)
+    assert all(event["is_partial"] is True for event in preview_events)
+    assert preview_events[-1]["stage"] == "Writing sections"
+    assert preview_events[-1]["etag"].startswith('"')
+
+
 def test_progress_is_monotonic_and_workers_span_the_middle(blog_task: Any) -> None:
     session, _project_id, _conversation, _document, task = blog_task
     queue = event_bus.subscribe(task.conversation_id)
@@ -387,7 +433,10 @@ def test_pause_keeps_checkpoint_at_every_stage(
     document_after = session.get(BlogDocument, document.id)
     assert document_after is not None
     assert document_after.status == document_status
-    assert document_after.content_markdown == document_markdown
+    if document_after.content_markdown != document_markdown:
+        # The live preview may persist the in-progress article, but a pause
+        # must never publish it as a finished document.
+        assert document_after.status != "ready"
     assert (
         len(
             session.scalars(

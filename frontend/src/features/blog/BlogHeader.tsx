@@ -8,14 +8,12 @@ export function BlogHeader({
   title,
   statusLabel,
   progressPercent,
-  onToggleHistory,
   onNewDraft,
   showProgress = false,
 }: {
   title: string | null;
   statusLabel: string;
   progressPercent: number;
-  onToggleHistory: () => void;
   onNewDraft: () => void;
   showProgress?: boolean;
 }) {
@@ -25,45 +23,34 @@ export function BlogHeader({
       className="flex flex-wrap items-center gap-3 border-b border-blog-glow/10 bg-gradient-to-b from-blog-deep/80 to-blog-abyss/70 px-4 py-3 backdrop-blur-xl lg:px-8"
       data-blog-reveal
     >
-      <WorkspaceEmblem3D
-        className="ws-emblem--header drop-shadow-[0_0_16px_rgba(56,189,248,0.25)]"
-        variant="blog"
-      />
-      <div className="min-w-0 flex-1">
-        <h2 className="truncate font-display text-xl font-medium leading-tight text-[#f4faff] lg:text-[23px]">
-          {title?.trim() || "New article"}
-        </h2>
-        <p
-          aria-live="polite"
-          className="mt-0.5 text-xs font-medium tracking-[0.02em] text-blog-mist"
-        >
-          {statusLabel}
-          {showProgress ? ` · ${bounded}%` : ""}
-        </p>
-      </div>
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <WorkspaceEmblem3D
+          className="ws-emblem--header drop-shadow-[0_0_16px_rgba(56,189,248,0.25)]"
+          variant="blog"
+        />
         <button
-          className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3.5 !py-2 text-[12.5px] font-semibold lg:hidden"
-          data-blog-magnetic
-          onClick={onToggleHistory}
-          type="button"
-        >
-          <span aria-hidden="true" className="ws-icon text-[16px]">
-            history
-          </span>
-          Drafts
-        </button>
-        <button
-          className="ws-btn3d ws-btn3d--ghost !gap-2 !rounded-xl !px-3.5 !py-2 text-[12.5px] font-semibold"
-          data-blog-magnetic
+          aria-label="Start a new chat"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-blog-glow/25 bg-blog-deep/70 text-blog-glow transition-colors hover:bg-blog-aqua/15 hover:text-blog-foam focus:outline-none focus:ring-2 focus:ring-blog-aqua"
           onClick={onNewDraft}
+          title="New chat"
           type="button"
         >
-          <span aria-hidden="true" className="ws-icon text-[16px]">
-            add
+          <span aria-hidden="true" className="ws-icon text-[18px]">
+            add_comment
           </span>
-          New
         </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate font-display text-xl font-medium leading-tight text-[#f4faff] lg:text-[23px]">
+            {title?.trim() || "New article"}
+          </h2>
+          <p
+            aria-live="polite"
+            className="mt-0.5 text-xs font-medium tracking-[0.02em] text-blog-mist"
+          >
+            {statusLabel}
+            {showProgress ? ` · ${bounded}%` : ""}
+          </p>
+        </div>
       </div>
       {showProgress ? (
         <div

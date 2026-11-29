@@ -367,6 +367,58 @@ def test_article_template_matches_the_required_format() -> None:
     assert article_sequence_issues(markdown, planned_body_headings(plan, _MARKDOWN)) == []
 
 
+def test_partial_article_shows_the_plan_toc_and_completed_sections() -> None:
+    from app.blog.article_template import PARTIAL_PLACEHOLDER, render_partial_article
+    from app.blog.schemas import BlogPlan, ResearchBundle
+
+    plan = BlogPlan.model_validate(_plan())
+    research = ResearchBundle.model_validate(_research())
+    worker_outputs = [
+        {
+            "section_id": "introduction",
+            "heading": "Introduction",
+            "markdown": ("## Introduction\n\nRevenue teams need records they can trust [S1]."),
+        }
+    ]
+
+    markdown = render_partial_article(
+        plan,
+        research,
+        worker_outputs,
+        brief=BlogBrief.model_validate(_brief()),
+        stage_label="Writing sections",
+    )
+    headings = [line for line in markdown.splitlines() if line.startswith("#")]
+
+    assert headings[0] == "# Data Quality for Revenue Teams"
+    assert headings[1] == "## Introduction"
+    assert headings[2] == "## Table of Contents"
+    assert headings[3] == "## 1. Why It Matters"
+    assert headings[-1] == "## References"
+    assert "Revenue teams need records they can trust" in markdown
+    assert markdown.count(PARTIAL_PLACEHOLDER) >= 1
+    assert "1. [Introduction](#introduction)" in markdown
+    assert "2. [Why It Matters](#1-why-it-matters)" in markdown
+    assert "- **[S1]** Example report — https://example.com/report" in markdown
+    assert "Live build · Writing sections" in markdown
+
+
+def test_partial_article_hides_references_until_a_section_cites() -> None:
+    from app.blog.article_template import PARTIAL_INTRO_PLACEHOLDER, render_partial_article
+    from app.blog.schemas import BlogPlan, ResearchBundle
+
+    markdown = render_partial_article(
+        BlogPlan.model_validate(_plan()),
+        ResearchBundle.model_validate(_research()),
+        [],
+        brief=BlogBrief.model_validate(_brief()),
+    )
+
+    assert PARTIAL_INTRO_PLACEHOLDER in markdown
+    assert "## References" not in markdown
+    assert "1. [Introduction](#introduction)" in markdown
+
+
 def test_assemble_markdown_enforces_the_required_article_sequence() -> None:
     from app.blog.schemas import BlogPlan, ResearchBundle
 

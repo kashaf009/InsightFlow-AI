@@ -57,6 +57,63 @@ def _conversation(session: Session, *, surface: str = "blog") -> Conversation:
     )
 
 
+def test_update_draft_keeps_a_partial_article_unpublished(session: Session) -> None:
+    conversation = _conversation(session)
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=OWNER,
+        project_id=_project_id(session),
+        conversation_id=conversation.id,
+        task_id=None,
+        version=1,
+        brief={"topic": "Live draft"},
+    )
+
+    updated = BlogDocumentRepository.update_draft(
+        session,
+        document,
+        title="Live draft",
+        markdown="# Live draft\n\n## Introduction\n\n_This section is being written…_\n",
+        word_count=9,
+        reading_time_minutes=1,
+        plan={
+            "title": "Live draft",
+            "sections": [
+                {"id": "introduction", "heading": "Introduction", "target_words": 100},
+            ],
+        },
+    )
+
+    assert updated.status == "generating"
+    assert updated.pdf_version == 1
+    assert updated.word_count == 9
+    assert [row["id"] for row in updated.outline_json] == ["introduction"]
+
+    BlogDocumentRepository.complete(
+        session,
+        document,
+        title="Live draft",
+        slug="live-draft",
+        mode="direct",
+        markdown="# Live draft\n\n## Introduction\n\nA finished introduction.\n",
+        word_count=7,
+        reading_time_minutes=1,
+    )
+    ready_markdown = document.content_markdown
+    BlogDocumentRepository.update_draft(
+        session,
+        document,
+        title="Overwritten",
+        markdown="# Overwritten\n",
+        word_count=1,
+        reading_time_minutes=1,
+    )
+
+    assert document.status == "ready"
+    assert document.title == "Live draft"
+    assert document.content_markdown == ready_markdown
+
+
 def test_conversation_surfaces_keep_blog_and_chat_apart(session: Session) -> None:
     chat = _conversation(session, surface="chat")
     blog = _conversation(session, surface="blog")

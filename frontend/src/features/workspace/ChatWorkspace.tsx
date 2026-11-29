@@ -43,8 +43,10 @@ import {
   clearAllChatWorkspaces,
   clearChatWorkspace,
   readChatWorkspace,
+  readChatWorkspaceBootstrap,
   updateChatDraft,
   writeChatWorkspace,
+  writeChatWorkspaceBootstrap,
   type ChatDraftSnapshot,
 } from "./chat-workspace-cache";
 import {
@@ -146,9 +148,6 @@ export function ChatWorkspace({
   const [isSwitchingConversation, setIsSwitchingConversation] = useState(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const [deletingConversationId, setDeletingConversationId] = useState<string | null>(
-    null,
-  );
-  const [conversationToDelete, setConversationToDelete] = useState<Conversation | null>(
     null,
   );
 
@@ -338,6 +337,48 @@ export function ChatWorkspace({
     },
     [dispatch, restoreDraft, writeCachedState],
   );
+
+  /**
+   * Paint the cached workspace before the network call. The server response
+   * reconciles afterwards, so a refresh never shows an empty shell.
+   */
+  const hydrateCachedWorkspace = useCallback(() => {
+    const cached = readChatWorkspaceBootstrap({ scope: cacheScope });
+    if (!cached || !cached.projectId) return null;
+    projectIdRef.current = cached.projectId;
+    setProjectId(cached.projectId);
+    updateConversations(() => cached.conversations);
+    const stored =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(CONVERSATION_KEY)
+        : null;
+    const selected = pickRestoredConversation(
+      cached.conversations,
+      stored ?? cached.selectedConversationId,
+    );
+    if (!selected) return cached;
+    activeConversationRef.current = selected.id;
+    dispatch(setCurrentConversation(selected.id));
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(CONVERSATION_KEY, selected.id);
+    }
+    const state = readCachedState(selected.id);
+    if (state) applyState(state.state, state.draft);
+    return cached;
+  }, [applyState, cacheScope, dispatch, readCachedState, updateConversations]);
+
+  // Keep the cached shell in step with the live project, list, and selection.
+  useEffect(() => {
+    if (!projectId) return;
+    writeChatWorkspaceBootstrap(
+      { scope: cacheScope },
+      {
+        projectId,
+        conversations,
+        selectedConversationId: currentConversationId,
+      },
+    );
+  }, [cacheScope, conversations, currentConversationId, projectId]);
 
   const closeReportPreview = useCallback(() => {
     setPreviewReportId(null);
@@ -592,9 +633,10 @@ export function ChatWorkspace({
   const initializeWorkspace = useCallback(
     async (isCancelled?: () => boolean) => {
       stopStream();
-      setIsLoading(true);
+      const cachedBootstrap = hydrateCachedWorkspace();
+      setIsLoading(!cachedBootstrap);
       setError(null);
-      setProjectId(null);
+      if (!cachedBootstrap) setProjectId(null);
       try {
         const workspace = await openWorkspace(accessToken);
         if (isCancelled?.()) return;
@@ -616,7 +658,10 @@ export function ChatWorkspace({
           typeof window !== "undefined"
             ? window.localStorage.getItem(CONVERSATION_KEY)
             : null;
-        const selected = pickRestoredConversation(available, stored);
+        const selected = pickRestoredConversation(
+          available,
+          stored ?? cachedBootstrap?.selectedConversationId ?? null,
+        );
         if (!selected) return;
         activeConversationRef.current = selected.id;
         dispatch(setCurrentConversation(selected.id));
@@ -629,7 +674,12 @@ export function ChatWorkspace({
         } else {
           clearConversationView();
         }
-        const state = await loadState(workspace.project_id, selected.id);
+        // Reconcile with the server silently; the cached snapshot stays visible.
+        const state = await loadState(
+          workspace.project_id,
+          selected.id,
+          cachedBootstrap ? { silent: true } : undefined,
+        );
         if (
           state &&
           !isStaleConversationResponse({
@@ -645,6 +695,7 @@ export function ChatWorkspace({
           onSessionExpired();
           return;
         }
+        // A cached workspace remains usable; surface a reconnect banner only.
         setError(workspaceConnectionMessage(caught));
       } finally {
         if (!isCancelled?.()) setIsLoading(false);
@@ -655,6 +706,7 @@ export function ChatWorkspace({
       applyState,
       clearConversationView,
       dispatch,
+      hydrateCachedWorkspace,
       loadState,
       onSessionExpired,
       readCachedState,
@@ -922,7 +974,7 @@ export function ChatWorkspace({
         onSessionExpired();
         return;
       }
-      setError(formatError(caught, "A new conversation could not be started."));
+      setError(formatError(caught, "A new chat could not be started."));
     } finally {
       discardedOptimisticIdsRef.current.delete(optimistic.id);
       if (createToken === createConversationRef.current) {
@@ -1052,40 +1104,13 @@ export function ChatWorkspace({
         onSessionExpired();
         return;
       }
-      setError(formatError(caught, "The conversation could not be deleted."));
+      setError(formatError(caught, "The chat could not be deleted."));
     } finally {
       if (deleteToken === deleteRequestRef.current) {
         setDeletingConversationId(null);
-        setConversationToDelete(null);
       }
     }
   }
-
-  function requestDeleteConversation(conversation: Conversation) {
-    if (deletingConversationId) return;
-    setConversationToDelete(conversation);
-  }
-
-  function closeDeleteDialog() {
-    if (deletingConversationId) return;
-    setConversationToDelete(null);
-  }
-
-  async function confirmDeleteConversation() {
-    if (!conversationToDelete) return;
-    await handleDeleteConversation(conversationToDelete);
-  }
-
-  useEffect(() => {
-    if (!conversationToDelete) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deletingConversationId) {
-        setConversationToDelete(null);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [conversationToDelete, deletingConversationId]);
 
   const hasConversation = Boolean(currentConversationId);
   const showWorkspaceError = !workspaceReady && !isLoading;
@@ -1118,20 +1143,24 @@ export function ChatWorkspace({
   return (
     <WorkspaceShell activeSection="chat" onSignOut={handleSignOut}>
       <div className="flex h-[calc(100dvh-70px)] min-h-0">
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex">
+        <aside
+          aria-label="Chat history"
+          className="hidden w-64 shrink-0 flex-col border-r border-[#1b3d6b] bg-[#06142b] lg:flex"
+        >
           <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
             <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7f9ab9]">
-              Conversations
+              Chat history
             </span>
             <button
-              aria-label="Start a new conversation"
+              aria-label="Start a new chat"
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#7dd3fc] transition-colors hover:bg-[#12305c] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               disabled={!workspaceReady || isCreatingConversation}
               onClick={() => void handleNewConversation()}
+              title="New chat"
               type="button"
             >
               <span aria-hidden="true" className="ws-icon text-[18px]">
-                add
+                add_comment
               </span>
             </button>
           </div>
@@ -1170,8 +1199,8 @@ export function ChatWorkspace({
                     disabled={
                       isDeleting || isSwitchingConversation || isCreatingConversation
                     }
-                    onClick={() => requestDeleteConversation(conversation)}
-                    title="Delete conversation"
+                    onClick={() => void handleDeleteConversation(conversation)}
+                    title="Delete chat"
                     type="button"
                   >
                     <span aria-hidden="true" className="ws-icon text-[16px]">
@@ -1202,7 +1231,7 @@ export function ChatWorkspace({
                 </div>
                 <div className="flex items-center gap-2 lg:hidden">
                   <button
-                    aria-label="Open conversation history"
+                    aria-label="Open chat history"
                     className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady}
                     onClick={() => setIsHistoryOpen(true)}
@@ -1211,19 +1240,20 @@ export function ChatWorkspace({
                     <span aria-hidden="true" className="ws-icon text-[17px]">
                       history
                     </span>
-                    History
+                    Chat history
                   </button>
                   <button
-                    aria-label="Start a new conversation"
+                    aria-label="Start a new chat"
                     className="ws-btn3d ws-btn3d--ghost inline-flex items-center gap-1.5 rounded-lg border border-[#2a5486] bg-[#071733]/85 px-3 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!workspaceReady || isCreatingConversation}
                     onClick={() => void handleNewConversation()}
+                    title="New chat"
                     type="button"
                   >
                     <span aria-hidden="true" className="ws-icon text-[17px]">
-                      add
+                      add_comment
                     </span>
-                    New
+                    New chat
                   </button>
                 </div>
               </div>
@@ -1565,87 +1595,15 @@ export function ChatWorkspace({
         </section>
       </div>
 
-      {conversationToDelete ? (
-        <div
-          aria-labelledby="delete-conversation-title"
-          aria-modal="true"
-          className="fixed inset-0 z-[60]"
-          role="dialog"
-        >
-          <button
-            aria-label="Cancel delete"
-            className="absolute inset-0 bg-[#eef7ff]/35"
-            disabled={Boolean(deletingConversationId)}
-            onClick={closeDeleteDialog}
-            type="button"
-          />
-          <div className="absolute left-1/2 top-1/2 w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-[#1b3d6b] bg-[#071733]/85 p-5 shadow-[0_16px_40px_rgba(0,8,14,0.5)]">
-            <div className="flex items-start gap-3">
-              <span
-                aria-hidden="true"
-                className="ws-icon mt-0.5 rounded-full bg-[#3a1620] p-2 text-[20px] text-[#fca5a5]"
-              >
-                delete
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2
-                  className="text-[16px] font-semibold text-[#eef7ff]"
-                  id="delete-conversation-title"
-                >
-                  Delete conversation?
-                </h2>
-                <p className="mt-1.5 text-[13px] leading-5 text-[#b6c9e2]">
-                  <span className="font-medium text-[#eef7ff]">
-                    {conversationToDelete.title?.trim() || "Untitled analysis"}
-                  </span>{" "}
-                  and its messages will be permanently removed. This can’t be undone.
-                </p>
-              </div>
-            </div>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                autoFocus
-                className="ws-btn3d ws-btn3d--ghost rounded-lg border border-[#2a5486] bg-[#071733]/85 px-4 py-2 text-[13px] font-medium text-[#b6c9e2] transition-colors hover:bg-[#0a1e3e] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={Boolean(deletingConversationId)}
-                onClick={closeDeleteDialog}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
-                className="ws-btn3d ws-btn3d--danger inline-flex items-center gap-2 rounded-lg bg-[#ef4444] px-4 py-2 text-[13px] font-semibold text-[#03202a] transition-colors hover:bg-[#dc2626] focus:outline-none focus:ring-2 focus:ring-[#ef4444] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={Boolean(deletingConversationId)}
-                onClick={() => void confirmDeleteConversation()}
-                type="button"
-              >
-                {deletingConversationId ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="ws-icon animate-pulse text-[16px]"
-                    >
-                      hourglass_top
-                    </span>
-                    Deleting…
-                  </>
-                ) : (
-                  "Delete"
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {isHistoryOpen ? (
         <div
           className="fixed inset-0 z-50 lg:hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="Conversation history"
+          aria-label="Chat history"
         >
           <button
-            aria-label="Close conversation history"
+            aria-label="Close chat history"
             className="absolute inset-0 bg-[#eef7ff]/20"
             onClick={() => setIsHistoryOpen(false)}
             type="button"
@@ -1653,18 +1611,19 @@ export function ChatWorkspace({
           <aside className="absolute inset-y-0 left-0 flex w-[min(20rem,100%)] flex-col border-r border-[#1b3d6b] bg-[#06142b] shadow-[0_8px_30px_rgba(0,8,14,0.45)]">
             <div className="flex items-center justify-between border-b border-[#1b3d6b] px-4 py-4">
               <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-[#7f9ab9]">
-                Conversations
+                Chat history
               </span>
               <div className="flex items-center gap-1">
                 <button
-                  aria-label="Start a new conversation"
+                  aria-label="Start a new chat"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#7dd3fc] transition-colors hover:bg-[#12305c] focus:outline-none focus:ring-2 focus:ring-[#38bdf8] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!workspaceReady || isCreatingConversation}
                   onClick={() => void handleNewConversation()}
+                  title="New chat"
                   type="button"
                 >
                   <span aria-hidden="true" className="ws-icon text-[18px]">
-                    add
+                    add_comment
                   </span>
                 </button>
                 <button
@@ -1719,8 +1678,8 @@ export function ChatWorkspace({
                         disabled={
                           isDeleting || isSwitchingConversation || isCreatingConversation
                         }
-                        onClick={() => requestDeleteConversation(conversation)}
-                        title="Delete conversation"
+                        onClick={() => void handleDeleteConversation(conversation)}
+                        title="Delete chat"
                         type="button"
                       >
                         <span aria-hidden="true" className="ws-icon text-[16px]">

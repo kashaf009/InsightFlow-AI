@@ -89,6 +89,12 @@ describe("preview cache", () => {
     expect(cached?.etag).toBe('"etag-1"');
   });
 
+  it("does not cache partial previews from an in-flight build", () => {
+    cacheBlogPreview(makePreview({ document_id: "doc-live", is_partial: true }));
+
+    expect(readBlogPreview("doc-live")).toBeNull();
+  });
+
   it("expires entries after the TTL", () => {
     const now = 1_000_000;
     cacheBlogPreview(makePreview({ document_id: "doc-ttl" }), now);
@@ -124,6 +130,21 @@ describe("preview cache", () => {
     vi.stubGlobal("window", { localStorage: storage });
 
     expect(readBlogPreview("doc-stale", now)).toBeNull();
+    expect(storage.data.has(key)).toBe(false);
+  });
+
+  it("rejects a previously stored partial preview", () => {
+    const now = 4_000_000;
+    const key = blogPreviewCacheKey("doc-partial");
+    const storage = fakeStorage({
+      [key]: JSON.stringify({
+        cachedAt: now,
+        preview: makePreview({ document_id: "doc-partial", is_partial: true }),
+      }),
+    });
+    vi.stubGlobal("window", { localStorage: storage });
+
+    expect(readBlogPreview("doc-partial", now)).toBeNull();
     expect(storage.data.has(key)).toBe(false);
   });
 

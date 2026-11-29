@@ -1036,6 +1036,61 @@ def test_document_not_ready_returns_standard_error(
     assert response.json()["error"]["code"] == "BLOG_DOCUMENT_NOT_READY"
 
 
+def test_preview_serves_partial_content_for_a_generating_document(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+) -> None:
+    client, session, _storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=USER_A,
+        project_id=PROJECT_A,
+        conversation_id=conversation_id,
+        task_id=None,
+        version=1,
+        brief={"topic": "Live preview article"},
+        status="generating",
+    )
+    url = f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/preview"
+
+    empty = client.get(url, headers=auth_header())
+    assert empty.status_code == 200
+    assert empty.json()["status"] == "generating"
+    assert empty.json()["is_partial"] is True
+    assert empty.json()["markdown"] == ""
+
+    BlogDocumentRepository.update_draft(
+        session,
+        document,
+        title="Live preview article",
+        markdown="# Live preview article\n\n## Introduction\n\n_This section is being written…_\n",
+        word_count=12,
+        reading_time_minutes=1,
+    )
+    first = client.get(url, headers=auth_header())
+    assert first.status_code == 200
+    body = first.json()
+    assert body["status"] == "generating"
+    assert body["is_partial"] is True
+    assert "being written" in body["markdown"]
+    assert body["etag"] == first.headers["etag"]
+
+    BlogDocumentRepository.update_draft(
+        session,
+        document,
+        title="Live preview article",
+        markdown="# Live preview article\n\n## Introduction\n\nA finished introduction.\n",
+        word_count=20,
+        reading_time_minutes=1,
+    )
+    second = client.get(url, headers=auth_header())
+    assert second.status_code == 200
+    assert second.json()["etag"] != body["etag"]
+
+    wrong_user = client.get(url, headers=auth_header(USER_B))
+    assert wrong_user.status_code == 404
+
+
 def test_document_is_owner_and_project_scoped(
     blog_media: tuple[TestClient, Session, FakeMediaStorage],
 ) -> None:

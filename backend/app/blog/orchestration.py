@@ -10,6 +10,8 @@ importing its internals.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import threading
 from collections.abc import Callable, Coroutine
@@ -25,17 +27,19 @@ from ..core.errors import AppError
 from ..db.models import AgentTask, Conversation
 from ..db.repositories.agent_tasks import BLOG_TASK_TYPES, AgentTaskRepository
 from ..db.repositories.agent_thoughts import AgentThoughtRepository
-from ..db.repositories.blog import BlogDocumentRepository
+from ..db.repositories.blog import BlogDocumentRepository, BlogSourceRepository
 from ..db.repositories.conversations import ConversationRepository
 from ..db.repositories.messages import MessageRepository
 from ..db.session import get_engine
 from ..services.events import event_bus
 from ..services.storage import get_storage_for_bucket
+from .article_template import render_article, render_partial_article, resolve_cited_sources
 from .cache import get_blog_cache
 from .cancellation import BlogCancelled, clear_cancel, event_for, is_pause_requested
 from .graph import build_blog_graph
 from .llm import build_chat_model
 from .nodes import BlogRuntime, Thought, TraceSink
+from .schemas import BlogBrief, BlogPlan, GeneratedImage, ResearchBundle, SeoMetadata
 from .task_estimates import task_snapshot
 from .tools.images import build_image_provider
 from .tools.tavily import build_tavily_client
@@ -362,6 +366,131 @@ def _checkpoint(
     _publish_task(task)
 
 
+def _validated_model(model: Any, value: Any) -> Any:
+    if not isinstance(value, dict):
+        return None
+    try:
+        return model.model_validate(value)
+    except Exception:
+        return None
+
+
+def _preview_digest(markdown: str, source_keys: list[str]) -> str:
+    fingerprint = json.dumps({"markdown": markdown, "sources": source_keys}, sort_keys=True)
+    digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:24]
+    return f'"{digest}"'
+
+
+def _persist_live_preview(
+    session: Session,
+    task: AgentTask,
+    state: dict[str, Any],
+    state_json: dict[str, Any],
+    node: str,
+) -> None:
+    """Write the in-progress article so the preview can stream it.
+
+    Only the document row is touched: the task checkpoint, sources, and thread
+    remain owned by the existing nodes. A failure here must never fail the run.
+    """
+
+    document_id = state.get("document_id") or state_json.get("document_id")
+    if not document_id:
+        return
+    try:
+        document = BlogDocumentRepository.get_for_owner(
+            session, UUID(str(document_id)), task.owner_id
+        )
+    except (TypeError, ValueError):
+        return
+    if document is None or document.status == "ready":
+        return
+
+    plan = _validated_model(BlogPlan, state.get("plan"))
+    research = _validated_model(ResearchBundle, state.get("research"))
+    brief = _validated_model(BlogBrief, state_json.get("brief"))
+    seo = _validated_model(SeoMetadata, state.get("seo"))
+    images = [
+        image
+        for item in (state.get("images") or [])
+        if (image := _validated_model(GeneratedImage, item)) is not None
+    ]
+    outputs = state.get("worker_outputs")
+    worker_outputs = outputs if isinstance(outputs, list) else []
+    stage_label = NODE_LABELS.get(node, node)
+    merged = state.get("merged")
+    merged_markdown = merged.get("markdown") if isinstance(merged, dict) else None
+
+    if isinstance(merged_markdown, str) and merged_markdown.strip():
+        # Past the merge node the article body is complete, so render the same
+        # final template the finalize node will publish.
+        markdown, _toc = render_article(
+            merged_markdown,
+            plan,
+            research,
+            brief=brief,
+            seo=seo,
+            images=images,
+            generated_at=datetime.now(UTC),
+        )
+        cited = resolve_cited_sources(merged_markdown, research) if research is not None else []
+    else:
+        markdown = render_partial_article(
+            plan,
+            research,
+            worker_outputs,
+            brief=brief,
+            images=images,
+            generated_at=datetime.now(UTC),
+            stage_label=stage_label,
+        )
+        cited = (
+            resolve_cited_sources(markdown, research, include_all_when_uncited=False)
+            if research is not None
+            else []
+        )
+    if not markdown.strip():
+        return
+    if markdown == (document.content_markdown or ""):
+        return
+
+    word_count = len(markdown.split())
+    BlogDocumentRepository.update_draft(
+        session,
+        document,
+        title=(plan.title if plan is not None else document.title),
+        markdown=markdown,
+        word_count=word_count,
+        reading_time_minutes=max(1, round(word_count / 220)),
+        plan=(plan.model_dump(mode="json") if plan is not None else None),
+        research=(research.model_dump(mode="json") if research is not None else None),
+    )
+    if research is not None:
+        BlogSourceRepository.replace_for_blog(
+            session,
+            document.id,
+            [source.model_dump(mode="json") for source in cited],
+        )
+
+    etag = _preview_digest(markdown, [source.id for source in cited])
+    event_bus.publish(
+        task.conversation_id,
+        {
+            "type": "preview",
+            "task_id": str(task.id),
+            "document_id": str(document.id),
+            "version": document.version,
+            "status": document.status,
+            "is_partial": True,
+            "etag": etag,
+            "word_count": word_count,
+            "node": node,
+            "stage": stage_label,
+            "progress_percent": task.progress_percent,
+        },
+    )
+
+
 def _fail_task(
     session: Session,
     task: AgentTask,
@@ -539,6 +668,10 @@ def run_blog_task(
             state_json=state_json,
         )
         try:
+            _persist_live_preview(session, task, state, state_json, "start")
+        except Exception:
+            logger.warning("blog live preview persist failed node=start", exc_info=False)
+        try:
             runtime = build_runtime(settings, session, task, conversation)
             graph = build_graph(runtime)
             for update in graph.stream(state, stream_mode="updates"):
@@ -558,6 +691,14 @@ def run_blog_task(
                         state=state,
                         state_json=persistent,
                     )
+                    try:
+                        _persist_live_preview(session, task, state, persistent, node)
+                    except Exception:
+                        logger.warning(
+                            "blog live preview persist failed node=%s",
+                            node,
+                            exc_info=False,
+                        )
 
             final = state.get("final")
             result_json = {

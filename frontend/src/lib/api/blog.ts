@@ -128,6 +128,11 @@ export type BlogPreview = {
   word_count: number;
   reading_time_minutes: number;
   etag: string;
+  /** "generating" while a live build is being written, then "ready". */
+  status?: string;
+  /** True when the markdown is an in-progress draft with pending sections. */
+  is_partial?: boolean;
+  updated_at?: string | null;
 };
 
 export type BlogMessage = {
@@ -230,6 +235,15 @@ export type BlogStreamEvent = {
   created_at?: string;
   status?: string;
   error?: Record<string, unknown>;
+  /** Live preview refresh frame: the persisted draft changed. */
+  document_id?: string;
+  version?: number;
+  is_partial?: boolean;
+  etag?: string;
+  word_count?: number;
+  node?: string;
+  stage?: string;
+  progress_percent?: number;
 };
 
 export type BlogStreamHandlers = {

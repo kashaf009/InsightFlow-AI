@@ -11,19 +11,25 @@ import {
   buildBlogBriefInput,
   canLoadBlogPreview,
   clearBlogStateCache,
+  commitOptimisticBlogSession,
   compactCachedBlogState,
+  createOptimisticBlogSession,
   deriveBlogViewState,
   isBlogPreviewNotReady,
   isBlogStopCommand,
   isBlogUnauthorized,
+  isOptimisticBlogSession,
   isSubmitShortcut,
   normalizeKeywords,
   parseCachedBlogState,
   pruneBlogStateCache,
+  removeBlogSession,
   resolveTargetWordCount,
+  restoreBlogSession,
   selectRestoredSession,
   serializeCachedBlogState,
   shouldStartBlogStreamFor,
+  upsertBlogSession,
   validateBlogBrief,
 } from "./blog-workspace-model";
 
@@ -64,6 +70,37 @@ describe("blog workspace model", () => {
     expect(selectRestoredSession(sessions, "old")?.id).toBe("old");
     expect(selectRestoredSession(sessions, null)?.id).toBe("recent");
     expect(selectRestoredSession([], null)).toBeNull();
+  });
+
+  it("shows an optimistic chat immediately and commits it in place", () => {
+    const optimistic = createOptimisticBlogSession(
+      "project-1",
+      7,
+      "2026-11-21T10:00:00Z",
+    );
+    const existing = [session("s2", "2026-11-20T10:00:00Z")];
+    expect(isOptimisticBlogSession(optimistic)).toBe(true);
+    expect(isOptimisticBlogSession(existing[0])).toBe(false);
+
+    const pending = upsertBlogSession(existing, optimistic);
+    expect(pending.map((item) => item.id)).toEqual([optimistic.id, "s2"]);
+
+    const created = session("created", "2026-11-21T10:00:01Z");
+    const committed = commitOptimisticBlogSession(pending, optimistic.id, created);
+    expect(committed.map((item) => item.id)).toEqual(["created", "s2"]);
+  });
+
+  it("removes and restores a chat without losing its position", () => {
+    const previous = [
+      session("first", "2026-11-19T10:00:00Z"),
+      session("second", "2026-11-20T10:00:00Z"),
+      session("third", "2026-11-21T10:00:00Z"),
+    ];
+    const remaining = removeBlogSession(previous, "second");
+    expect(remaining.map((item) => item.id)).toEqual(["first", "third"]);
+    expect(
+      restoreBlogSession(remaining, previous, "second").map((item) => item.id),
+    ).toEqual(["first", "second", "third"]);
   });
 
   it("validates briefs with a bounded length", () => {
@@ -201,7 +238,7 @@ describe("blog workspace model", () => {
     expect(deriveBlogViewState(base)).toBe("empty");
   });
 
-  it("only loads previews for finished document versions", () => {
+  it("loads previews for every document version, including partial builds", () => {
     const document = (status: string): BlogDocumentSummary => ({
       id: "doc-1",
       conversation_id: "session-1",
@@ -222,9 +259,9 @@ describe("blog workspace model", () => {
     });
 
     expect(canLoadBlogPreview(document("ready"))).toBe(true);
-    expect(canLoadBlogPreview(document("generating"))).toBe(false);
-    expect(canLoadBlogPreview(document("draft"))).toBe(false);
-    expect(canLoadBlogPreview(document("failed"))).toBe(false);
+    expect(canLoadBlogPreview(document("generating"))).toBe(true);
+    expect(canLoadBlogPreview(document("draft"))).toBe(true);
+    expect(canLoadBlogPreview(document("failed"))).toBe(true);
     expect(canLoadBlogPreview(null)).toBe(false);
   });
 
