@@ -582,7 +582,10 @@ def test_run_blog_task_drives_the_real_graph(blog_task: Any) -> None:
     assert {"router", "finalize"} <= set(refreshed.completed_steps)
     assert any(event.get("type") == "done" for event in _events(queue))
     assert "finalize" in sink.nodes
-    assert BlogDocumentRepository.get_for_owner(session, document.id, OWNER).status == "ready"  # type: ignore[union-attr]
+    stored = BlogDocumentRepository.get_for_owner(session, document.id, OWNER)
+    assert stored is not None and stored.status == "ready"
+    assert stored.pdf_storage_path
+    assert any(key.endswith(".pdf") for key in runtime.storage.objects)
 
 
 def test_initial_state_carries_identity_and_input(blog_task: Any) -> None:

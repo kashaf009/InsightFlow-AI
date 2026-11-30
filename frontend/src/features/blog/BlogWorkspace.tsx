@@ -12,11 +12,13 @@ import {
   getBlogState,
   listBlogSessions,
   pauseBlogGeneration,
+  prefetchBlogPdf,
   regenerateBlog,
   resumeBlogGeneration,
   reviseBlog,
   sendBlogBrief,
   streamBlogEvents,
+  warmBlogPdf,
   asBlogProjectId,
   type BlogAccessToken,
   type BlogBriefInput,
@@ -237,6 +239,42 @@ export function BlogWorkspace({
     documentsRef.current = documents;
     sessionsRef.current = sessions;
   }, [documents, previewDocumentId, sessions, visiblePreview]);
+
+  // A ready article is warmed in the background so the reader's first click
+  // downloads bytes instead of waiting for a render. The browser copy is
+  // prefetched only after the server confirms its private cache is ready.
+  const exportDocumentId = exportDocument?.id ?? null;
+  const exportDocumentVersion = exportDocument?.version ?? null;
+  const exportDocumentReady = exportDocument?.status === "ready";
+  useEffect(() => {
+    if (!projectId || !exportDocumentId || !exportDocumentReady) return;
+    let cancelled = false;
+    const prepareDownload = async () => {
+      try {
+        await warmBlogPdf(accessToken, projectId, exportDocumentId);
+      } catch {
+        return;
+      }
+      if (!cancelled) {
+        await prefetchBlogPdf(
+          accessToken,
+          projectId,
+          exportDocumentId,
+          exportDocumentVersion ?? undefined,
+        );
+      }
+    };
+    void prepareDownload();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    accessToken,
+    exportDocumentId,
+    exportDocumentReady,
+    exportDocumentVersion,
+    projectId,
+  ]);
 
   const loadPreview = useCallback(
     async (targetDocumentId: string, isCancelled: () => boolean) => {
@@ -1073,6 +1111,7 @@ export function BlogWorkspace({
         projectId,
         exportDocument.id,
         exportDocument.title,
+        exportDocument.version,
       );
     } catch (caught) {
       if (isBlogUnauthorized(caught)) {

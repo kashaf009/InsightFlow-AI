@@ -13,11 +13,13 @@ import {
   listBlogSessions,
   parseBlogEventBlock,
   pauseBlogGeneration,
+  prefetchBlogPdf,
   regenerateBlog,
   resumeBlogGeneration,
   reviseBlog,
   sendBlogBrief,
   streamBlogEvents,
+  warmBlogPdf,
   asBlogAccessToken,
   asBlogProjectId,
   type BlogStreamEvent,
@@ -403,6 +405,104 @@ describe("blog API client", () => {
     vi.advanceTimersByTime(1000);
 
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:article-pdf");
+    vi.useRealTimers();
+  });
+
+  it("warms the server cache then reuses a prefetched PDF on download", async () => {
+    vi.useFakeTimers();
+    const anchor = { href: "", download: "", click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", {
+      createElement: vi.fn(() => anchor),
+      body: { appendChild: vi.fn() },
+    });
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:prefetched");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const blob = new Blob(["%PDF-1.7"], { type: "application/pdf" });
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith("/pdf/warm")) {
+        return Promise.resolve(jsonResponse({ status: "warming" }, 202));
+      }
+      return Promise.resolve(new Response(blob, { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await warmBlogPdf(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-warm",
+    );
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "http://localhost:8000/api/v1/projects/project-1/blog/documents/document-warm/pdf/warm",
+    );
+    expect(fetchMock.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer access-token" }),
+      }),
+    );
+
+    await prefetchBlogPdf(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-warm",
+      4,
+    );
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      "http://localhost:8000/api/v1/projects/project-1/blog/documents/document-warm/pdf",
+    );
+
+    await downloadBlogPdf(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-warm",
+      "Warmed Guide",
+      4,
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(createObjectURL).toHaveBeenCalledWith(blob);
+    expect(anchor.download).toBe("warmed-guide.pdf");
+    vi.advanceTimersByTime(1000);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:prefetched");
+    vi.useRealTimers();
+  });
+
+  it("refetches the PDF when the prefetched article version is stale", async () => {
+    vi.useFakeTimers();
+    const anchor = { href: "", download: "", click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", {
+      createElement: vi.fn(() => anchor),
+      body: { appendChild: vi.fn() },
+    });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:versioned");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const stale = new Blob(["version 1"], { type: "application/pdf" });
+    const current = new Blob(["version 2"], { type: "application/pdf" });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(stale, { status: 200 }))
+      .mockResolvedValueOnce(new Response(current, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await prefetchBlogPdf(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-version",
+      1,
+    );
+    await downloadBlogPdf(
+      asBlogAccessToken("access-token"),
+      asBlogProjectId("project-1"),
+      "document-version",
+      "Versioned Guide",
+      2,
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(URL.createObjectURL).toHaveBeenCalledWith(current);
+    vi.advanceTimersByTime(1000);
     vi.useRealTimers();
   });
 
