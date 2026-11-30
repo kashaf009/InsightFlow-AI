@@ -157,6 +157,22 @@ describe("BlogThread", () => {
     expect(markup).toContain("Routing to the research path");
   });
 
+  it("shows Queued while a brief is sending, even with a stale prior task", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(BlogThread, {
+        hasDocument: false,
+        isGenerating: true,
+        isQueued: true,
+        messages: [message("m1", "user", "Write a short guide")],
+        task: task("completed"),
+      }),
+    );
+    expect(markup).toContain("Queued");
+    expect(markup).not.toContain("Not started");
+    expect(markup).not.toContain("Article ready");
+    expect(markup).not.toContain("Writing sections");
+  });
+
   it("shows the live step, ETA, and a pause control", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogThread, {

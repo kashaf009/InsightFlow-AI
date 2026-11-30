@@ -63,6 +63,7 @@ export function BlogThread({
   task,
   thoughts = [],
   isGenerating,
+  isQueued = false,
   hasDocument,
   onPreview,
   onPause,
@@ -74,6 +75,7 @@ export function BlogThread({
   task: BlogTaskSnapshot | null;
   thoughts?: BlogThought[];
   isGenerating: boolean;
+  isQueued?: boolean;
   hasDocument: boolean;
   onPreview?: () => void;
   onPause?: () => void;
@@ -84,6 +86,8 @@ export function BlogThread({
   const latestThought = latestBlogThought(thoughts, task?.id);
   const timeline = liveBlogTimeline(thoughts, task?.id);
   const progress = Math.max(0, Math.min(100, task?.progress_percent ?? 0));
+  const statusLabel = isQueued ? "Queued" : blogTaskStatusLabel(task?.status);
+  const stepLabel = isQueued ? "Queued" : (task?.current_step ?? "Not started");
   const eta =
     task?.estimate_range_label?.trim() ||
     (task?.estimated_remaining_seconds
@@ -133,9 +137,7 @@ export function BlogThread({
           />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <p className="text-sm font-semibold text-blog-foam">
-                {blogTaskStatusLabel(task?.status)}
-              </p>
+              <p className="text-sm font-semibold text-blog-foam">{statusLabel}</p>
               {eta ? (
                 <span className="rounded-full border border-blog-glow/20 bg-blog-glow/10 px-2 py-0.5 text-[11px] font-medium text-blog-glow">
                   {eta}
@@ -143,8 +145,8 @@ export function BlogThread({
               ) : null}
             </div>
             <p className="mt-0.5 text-xs text-blog-mist">
-              {task?.current_step ?? "Queued"}
-              {task ? ` · ${progress}%` : ""}
+              {stepLabel}
+              {task && !isQueued ? ` · ${progress}%` : ""}
             </p>
             <div
               aria-label="Generation progress"

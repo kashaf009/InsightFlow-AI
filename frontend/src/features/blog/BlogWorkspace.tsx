@@ -205,6 +205,9 @@ export function BlogWorkspace({
   const exportDocument = viewedDocument ?? activeDocument;
   const isViewingOlder = Boolean(viewedDocument && viewedDocument.id !== documentId);
   const isBusy = isStreaming || isSending || isCreatingSession;
+  // The accepted task arrives after the brief POST. Until then, show Queued
+  // instead of the previous/empty task's status in the header and thread.
+  const isQueued = isSending && !isBlogTaskActive(task?.status);
   const canPause = Boolean(task && isBlogTaskActive(task.status));
   const canResume = task?.status === "paused";
   const versionOptions = buildBlogVersionOptions(documents, documentId);
@@ -1161,9 +1164,9 @@ export function BlogWorkspace({
         <div className="ws-blog-main">
           <BlogHeader
             onNewDraft={() => void handleNewDraft()}
-            progressPercent={task?.progress_percent ?? 0}
+            progressPercent={isQueued ? 0 : (task?.progress_percent ?? 0)}
             showProgress={isStreaming || isSending}
-            statusLabel={blogTaskStatusLabel(task?.status)}
+            statusLabel={isQueued ? "Queued" : blogTaskStatusLabel(task?.status)}
             title={
               sessions.find((session) => session.id === currentSessionId)?.title ?? null
             }
@@ -1207,6 +1210,7 @@ export function BlogWorkspace({
                 hasDocument={Boolean(activeDocument)}
                 isGenerating={isBusy && viewState === "generating"}
                 isPausing={isPausing}
+                isQueued={isQueued}
                 isResuming={isResuming}
                 messages={messages}
                 onPause={canPause ? () => void handlePause() : undefined}
