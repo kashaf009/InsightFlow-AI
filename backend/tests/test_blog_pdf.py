@@ -99,6 +99,19 @@ def _page_with(pages: list[str], needle: str, *, start: int = 0) -> int:
     raise AssertionError(f"{needle!r} was not found from page {start + 1}")
 
 
+def _annotation_uris(data: bytes) -> set[str]:
+    uris: set[str] = set()
+    for page in _reader(data).pages:
+        for annotation in page.get("/Annots", []):
+            action = annotation.get_object().get("/A")
+            if action is not None:
+                action = action.get_object() if hasattr(action, "get_object") else action
+                uri = action.get("/URI")
+                if uri:
+                    uris.add(str(uri))
+    return uris
+
+
 def test_pdf_has_a_header_and_nontrivial_size() -> None:
     data = build_blog_pdf(_document())
 
@@ -305,6 +318,44 @@ def test_pdf_renders_one_references_section_from_source_rows() -> None:
     assert "Markdown copy" not in text
     assert "[s1] Primary research" in text
     assert "[s1]" in text  # the inline citation marker survives
+
+
+def test_internal_anchor_links_render_as_plain_text() -> None:
+    markdown = "## Introduction\n\nA claim [s1](#references) needs context.\n"
+    sources = [SourceRecord(id="s1", url="https://example.com/research", title="Primary research")]
+
+    data = build_blog_pdf(_document(markdown), sources=sources)
+    text = " ".join(_pages(data))
+
+    assert "A claim s1 needs context." in text
+    assert "https://example.com/research" in text
+    assert not any(uri.startswith("#") for uri in _annotation_uris(data))
+
+
+def test_markdown_table_of_contents_is_dropped_in_favour_of_generated_contents() -> None:
+    markdown = (
+        "# Test Title\n\n"
+        "## Table of Contents\n\n"
+        "1. [Introduction](#introduction)\n"
+        "2. [Sources](#references)\n\n"
+        "## Introduction\n\n"
+        "Body cites [s1](#references).\n\n"
+        "## References\n\n"
+        "- **[s1]** Markdown copy — https://example.com/research\n"
+    )
+    sources = [SourceRecord(id="s1", url="https://example.com/research", title="Primary research")]
+
+    data = build_blog_pdf(_document(markdown), sources=sources)
+    pages = _pages(data)
+    text = " ".join(pages)
+
+    assert "Table of Contents" not in text
+    assert "Contents" in pages[1]
+    assert "Introduction" in text
+    assert "Body cites s1." in text
+    assert "Markdown copy" not in text
+    assert "https://example.com/research" in pages[-1]
+    assert not any(uri.startswith("#") for uri in _annotation_uris(data))
 
 
 def test_multi_page_contents_keeps_later_page_numbers_accurate() -> None:
