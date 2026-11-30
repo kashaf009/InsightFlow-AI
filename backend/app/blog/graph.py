@@ -10,8 +10,8 @@ The only graph-specific logic lives here:
 * the ``Send`` fan-out from dispatch,
 * the bounded quality repair loop (drop the stale drafts for failing sections
   with ``Overwrite``, then re-run only those workers),
-* the parallel post-quality editors (SEO and image planning read the same
-  settled draft, so they run in one superstep and join before prompt writing).
+* the parallel post-plan branches (section writers and image planning start
+  together, then join through a short wait loop before image placement).
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from .nodes.images import (
     build_image_generate_node,
     build_image_place_node,
     build_image_prompt_node,
+    build_image_wait_node,
 )
 from .nodes.merge import build_merge_node
 from .nodes.orchestrator import build_orchestrator_node
@@ -66,16 +67,33 @@ def route_after_router(state: BlogGraphState) -> str:
     return "research" if state.get("mode") == "research" else "direct"
 
 
-def fanout_after_quality(state: BlogGraphState) -> list[str]:
-    """Repair first, otherwise run the independent editors in parallel.
+def fanout_after_plan(state: BlogGraphState) -> list[str]:
+    """Start writing sections and planning images from the same outline.
 
-    SEO metadata and the image plan both read the final merged draft and do not
-    depend on each other, so they can share a superstep. Repair must stay
-    exclusive: it regenerates sections and passes through merge again, which
-    would make any editor output stale.
+    Image prompts come from ``SectionPlan.requires_image`` and ``image_intent``,
+    so generation no longer waits for the finished draft. Both branches join at
+    ``image_place``, which only inserts images the writer actually produced.
     """
 
-    return [REPAIR_NODE] if route_after_quality(state) == "repair" else ["seo", "image_decider"]
+    del state
+    return ["dispatch", "image_decider"]
+
+
+def fanout_after_quality(state: BlogGraphState) -> list[str]:
+    """Repair first, otherwise finish the text-only editor branch.
+
+    Images are already planned and generated in parallel with writing, so SEO
+    is the only post-quality editor. Repair must stay exclusive: it regenerates
+    sections and passes through merge again, which would make SEO stale.
+    """
+
+    return [REPAIR_NODE] if route_after_quality(state) == "repair" else ["seo"]
+
+
+def route_after_image_wait(state: BlogGraphState) -> str:
+    """Place images only after the parallel generation branch has finished."""
+
+    return "place" if state.get("images_ready") is True else "wait"
 
 
 def dispatch_repair_sections(state: BlogGraphState) -> list[Send]:
@@ -153,6 +171,7 @@ def build_blog_graph(
     builder.add_node("image_decider", _cancellable(runtime, build_image_decider_node))
     builder.add_node("image_prompts", _cancellable(runtime, build_image_prompt_node))
     builder.add_node("image_generate", _cancellable(runtime, build_image_generate_node))
+    builder.add_node("image_wait", _cancellable(runtime, build_image_wait_node))
     builder.add_node("image_place", _cancellable(runtime, build_image_place_node))
     builder.add_node("finalize", _cancellable(runtime, build_finalize_node))
 
@@ -163,21 +182,20 @@ def build_blog_graph(
         {"research": "research", "direct": "orchestrator"},
     )
     builder.add_edge("research", "orchestrator")
-    builder.add_edge("orchestrator", "dispatch")
+    builder.add_conditional_edges("orchestrator", fanout_after_plan, ["dispatch", "image_decider"])
     builder.add_conditional_edges("dispatch", dispatch_sections, [WORKER_NODE])
     builder.add_edge(WORKER_NODE, "reduce")
     builder.add_edge("reduce", "merge")
     builder.add_edge("merge", "quality")
-    builder.add_conditional_edges(
-        "quality",
-        fanout_after_quality,
-        [REPAIR_NODE, "seo", "image_decider"],
-    )
+    builder.add_conditional_edges("quality", fanout_after_quality, [REPAIR_NODE, "seo"])
     builder.add_conditional_edges(REPAIR_NODE, dispatch_repair_sections, [WORKER_NODE])
-    builder.add_edge("seo", "image_prompts")
     builder.add_edge("image_decider", "image_prompts")
     builder.add_edge("image_prompts", "image_generate")
-    builder.add_edge("image_generate", "image_place")
+    builder.add_edge("image_generate", END)
+    builder.add_edge("seo", "image_wait")
+    builder.add_conditional_edges(
+        "image_wait", route_after_image_wait, {"wait": "image_wait", "place": "image_place"}
+    )
     builder.add_edge("image_place", "finalize")
     builder.add_edge("finalize", END)
 
@@ -189,6 +207,8 @@ __all__ = [
     "build_blog_graph",
     "build_repair_dispatch_node",
     "dispatch_repair_sections",
+    "fanout_after_plan",
     "fanout_after_quality",
+    "route_after_image_wait",
     "route_after_router",
 ]

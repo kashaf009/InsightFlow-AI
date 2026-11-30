@@ -39,7 +39,7 @@ from .cancellation import BlogCancelled, clear_cancel, event_for, is_pause_reque
 from .graph import build_blog_graph
 from .llm import build_chat_model
 from .nodes import BlogRuntime, Thought, TraceSink
-from .schemas import BlogBrief, BlogPlan, GeneratedImage, ResearchBundle, SeoMetadata
+from .schemas import BlogBrief, BlogPlan, GeneratedImage, ImagePlan, ResearchBundle, SeoMetadata
 from .task_estimates import task_snapshot
 from .tools.images import build_image_provider
 from .tools.tavily import build_tavily_client
@@ -112,14 +112,15 @@ NODE_PROGRESS: dict[str, int] = {
     "research": 15,
     "orchestrator": 25,
     "dispatch": 28,
+    "image_decider": 29,
+    "image_prompts": 30,
+    "image_generate": 32,
+    "image_wait": 34,
     "reduce": 72,
     "merge": 78,
     "quality": 82,
     "repair_dispatch": 84,
     "seo": 86,
-    "image_decider": 90,
-    "image_prompts": 92,
-    "image_generate": 94,
     "image_place": 96,
     "finalize": 100,
 }
@@ -140,6 +141,7 @@ NODE_LABELS: dict[str, str] = {
     "image_decider": "Deciding on images",
     "image_prompts": "Designing image prompts",
     "image_generate": "Generating images",
+    "image_wait": "Waiting for images",
     "image_place": "Placing images",
     "finalize": "Publishing the article",
 }
@@ -167,6 +169,7 @@ CHECKPOINT_STATE_KEYS = (
     "seo",
     "image_plan",
     "images",
+    "images_ready",
     "final",
     "repair_count",
     "warnings",
@@ -359,7 +362,9 @@ def _checkpoint(
         task,
         step_index=len(completed),
         completed_steps=completed,
-        progress_percent=_progress_for(node, completed, state),
+        progress_percent=max(
+            int(task.progress_percent or 0), _progress_for(node, completed, state)
+        ),
         current_step=NODE_LABELS.get(node, node),
         state_json=state_json,
     )
@@ -410,6 +415,7 @@ def _persist_live_preview(
     research = _validated_model(ResearchBundle, state.get("research"))
     brief = _validated_model(BlogBrief, state_json.get("brief"))
     seo = _validated_model(SeoMetadata, state.get("seo"))
+    image_plan = _validated_model(ImagePlan, state.get("image_plan"))
     images = [
         image
         for item in (state.get("images") or [])
@@ -441,6 +447,7 @@ def _persist_live_preview(
             worker_outputs,
             brief=brief,
             images=images,
+            image_plan=image_plan,
             generated_at=datetime.now(UTC),
             stage_label=stage_label,
         )

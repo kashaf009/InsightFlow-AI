@@ -419,6 +419,80 @@ def test_partial_article_hides_references_until_a_section_cites() -> None:
     assert "1. [Introduction](#introduction)" in markdown
 
 
+def test_partial_article_reserves_reader_safe_slots_for_planned_images() -> None:
+    from app.blog.article_template import (
+        PENDING_COVER_IMAGE,
+        PENDING_INLINE_IMAGE,
+        render_partial_article,
+    )
+    from app.blog.schemas import BlogPlan, GeneratedImage, ImagePlan, ImageSpec, ResearchBundle
+
+    plan = BlogPlan.model_validate(_plan())
+    image_plan = ImagePlan(
+        required=True,
+        rationale="Images add value.",
+        images=[
+            ImageSpec(
+                id="img-cover",
+                role="cover",
+                prompt="SECRET RAW COVER PROMPT",
+                alt_text="Article cover",
+            ),
+            ImageSpec(
+                id="img-1",
+                role="inline",
+                section_id="why-it-matters",
+                prompt="SECRET RAW INLINE PROMPT",
+                alt_text="Data flow",
+            ),
+        ],
+    )
+    rendered = render_partial_article(
+        plan,
+        ResearchBundle.model_validate(_research()),
+        [],
+        brief=BlogBrief.model_validate(_brief()),
+        image_plan=image_plan,
+    )
+
+    assert PENDING_COVER_IMAGE in rendered
+    assert PENDING_INLINE_IMAGE in rendered
+    assert "SECRET RAW" not in rendered
+
+    ready_images = [
+        GeneratedImage(
+            spec_id="img-cover",
+            role="cover",
+            status="ready",
+            image_id="11111111-1111-4111-8111-111111111111",
+            storage_path="media/cover.png",
+            alt_text="Article cover",
+        ),
+        GeneratedImage(
+            spec_id="img-1",
+            role="inline",
+            section_id="why-it-matters",
+            status="ready",
+            image_id="22222222-2222-4222-8222-222222222222",
+            storage_path="media/inline.png",
+            alt_text="Data flow",
+        ),
+    ]
+    rendered_with_images = render_partial_article(
+        plan,
+        ResearchBundle.model_validate(_research()),
+        [],
+        brief=BlogBrief.model_validate(_brief()),
+        images=ready_images,
+        image_plan=image_plan,
+    )
+
+    assert PENDING_COVER_IMAGE not in rendered_with_images
+    assert PENDING_INLINE_IMAGE not in rendered_with_images
+    assert "blog-media://11111111-1111-4111-8111-111111111111" in rendered_with_images
+    assert "blog-media://22222222-2222-4222-8222-222222222222" in rendered_with_images
+
+
 def test_assemble_markdown_enforces_the_required_article_sequence() -> None:
     from app.blog.schemas import BlogPlan, ResearchBundle
 

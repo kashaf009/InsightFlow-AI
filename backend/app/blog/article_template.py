@@ -19,6 +19,7 @@ from .schemas import (
     BlogBrief,
     BlogPlan,
     GeneratedImage,
+    ImagePlan,
     ResearchBundle,
     SectionPlan,
     SeoMetadata,
@@ -39,7 +40,20 @@ SEO_INFO_HEADING = "SEO Information"
 PLACEHOLDER = "_Section content unavailable._"
 PARTIAL_PLACEHOLDER = "_This section is being written…_"
 PARTIAL_INTRO_PLACEHOLDER = "_Writing the introduction…_"
+PENDING_COVER_IMAGE = "_Cover illustration — generating…_"
+PENDING_INLINE_IMAGE = "_Illustration — generating…_"
 REFERENCE_ANCHOR = "references"
+_NON_ILLUSTRATABLE_WORDS = (
+    "reference",
+    "appendix",
+    "bibliography",
+    "code",
+    "table of contents",
+    "article information",
+    "seo information",
+    "frequently asked questions",
+    "faq",
+)
 
 _H1 = re.compile(r"^\s{0,3}#\s+(.+?)\s*$", re.MULTILINE)
 _H2 = re.compile(r"^\s{0,3}##\s+(.+?)\s*$", re.MULTILINE)
@@ -116,7 +130,6 @@ def render_article(
     source_sections = extract_sections(markdown)
     layout = _layout(plan, source_sections)
     image_list = list(images or [])
-    existing_uris = {media_uri(image.image_id) for image in image_list if image.image_id}
     cited_sources = resolve_cited_sources(markdown, research)
 
     def link(body: str) -> str:
@@ -133,7 +146,7 @@ def render_article(
     for index, section in enumerate(layout.main, start=1):
         body = _section_body(section, source_sections)
         body = _strip_generated_key_points(body)
-        body = _with_inline_images(body, section, image_list, existing_uris)
+        body = _with_inline_images(body, section, image_list)
         body = link(body)
         display = _NUMBER_PREFIX.sub("", section.heading).strip() or section.heading
         main_blocks.append(
@@ -203,6 +216,7 @@ def render_partial_article(
     *,
     brief: BlogBrief | None = None,
     images: Sequence[GeneratedImage] | None = None,
+    image_plan: ImagePlan | None = None,
     generated_at: datetime | None = None,
     stage_label: str | None = None,
 ) -> str:
@@ -221,7 +235,7 @@ def render_partial_article(
     layout = _layout(plan, [])
     drafts = _draft_bodies(worker_outputs)
     image_list = list(images or [])
-    existing_uris = {media_uri(image.image_id) for image in image_list if image.image_id}
+    pending_cover, pending_sections = _planned_image_slots(plan, image_plan)
     drafted_markdown = "\n\n".join(
         f"## {section.heading}\n\n{body}"
         for section in (layout.intro, *layout.main, layout.conclusion)
@@ -243,7 +257,16 @@ def render_partial_article(
     for index, section in enumerate(layout.main, start=1):
         body = _draft_body_for(section, drafts)
         body = _strip_generated_key_points(body)
-        body = _with_inline_images(body, section, image_list, existing_uris)
+        body = _with_inline_images(body, section, image_list)
+        has_ready_image = any(
+            image.role == "inline"
+            and image.status == "ready"
+            and image.image_id
+            and _image_matches_section(image, section)
+            for image in image_list
+        )
+        if not has_ready_image and section.id in pending_sections:
+            body = f"{body}\n\n{PENDING_INLINE_IMAGE}" if body else PENDING_INLINE_IMAGE
         body = link(body) if body else PARTIAL_PLACEHOLDER
         display = _NUMBER_PREFIX.sub("", section.heading).strip() or section.heading
         main_blocks.append((f"{index}. {display}", body, _clean_list(section.key_points)))
@@ -287,6 +310,8 @@ def render_partial_article(
     cover = _cover_block(image_list)
     if cover:
         lines.extend(["", cover])
+    elif pending_cover:
+        lines.extend(["", PENDING_COVER_IMAGE])
     for heading, body in sections:
         lines.extend(["", f"## {heading}", ""])
         if body.strip():
@@ -879,11 +904,40 @@ def _cover_block(images: Sequence[GeneratedImage]) -> str:
     return ""
 
 
+def _planned_image_slots(
+    plan: BlogPlan | None, image_plan: ImagePlan | None
+) -> tuple[bool, set[str]]:
+    """Return planned cover/section slots still pending in the live preview."""
+
+    if image_plan is not None and image_plan.required:
+        return (
+            any(spec.role == "cover" for spec in image_plan.images),
+            {
+                spec.section_id
+                for spec in image_plan.images
+                if spec.role == "inline" and spec.section_id
+            },
+        )
+    if plan is None:
+        return False, set()
+    policy = plan.image_policy
+    cover = policy in {"cover", "cover_and_inline"}
+    sections: set[str] = set()
+    if policy in {"inline", "cover_and_inline"}:
+        for section in plan.sections:
+            if not section.requires_image:
+                continue
+            text = f"{section.heading} {section.purpose}".lower()
+            if any(word in text for word in _NON_ILLUSTRATABLE_WORDS):
+                continue
+            sections.add(section.id)
+    return cover, sections
+
+
 def _with_inline_images(
     body: str,
     section: SectionPlan,
     images: Sequence[GeneratedImage],
-    existing_uris: set[str],
 ) -> str:
     text = body.strip()
     for image in images:
@@ -892,7 +946,7 @@ def _with_inline_images(
         if not _image_matches_section(image, section):
             continue
         uri = media_uri(image.image_id)
-        if uri in text or uri in existing_uris:
+        if uri in text:
             continue
         block = _image_block(image)
         text = f"{text}\n\n{block}" if text else block
