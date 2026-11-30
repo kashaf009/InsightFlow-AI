@@ -429,18 +429,44 @@ export function regenerateBlog(
   );
 }
 
-export async function downloadBlogPdf(
+export function warmBlogPdf(
   accessToken: BlogAccessToken,
   projectId: BlogProjectId,
   documentId: string,
-  title: string,
 ): Promise<void> {
-  const response = await fetch(
-    `${apiBaseUrl}/projects/${encodeURIComponent(projectId)}/blog/documents/${encodeURIComponent(
+  return apiRequest<void>(
+    `/projects/${encodeURIComponent(projectId)}/blog/documents/${encodeURIComponent(
       documentId,
-    )}/pdf`,
-    { headers: { Authorization: `Bearer ${accessToken}` } },
+    )}/pdf/warm`,
+    accessToken,
+    { method: "POST" },
   );
+}
+
+function blogPdfPath(projectId: BlogProjectId, documentId: string): string {
+  return `${apiBaseUrl}/projects/${encodeURIComponent(
+    projectId,
+  )}/blog/documents/${encodeURIComponent(documentId)}/pdf`;
+}
+
+const prefetchedPdfs = new Map<string, Blob>();
+
+function prefetchKey(
+  projectId: BlogProjectId,
+  documentId: string,
+  version?: number | string,
+): string {
+  return `${projectId}:${documentId}:${version ?? ""}`;
+}
+
+async function fetchPdfBlob(
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
+  documentId: string,
+): Promise<Blob> {
+  const response = await fetch(blogPdfPath(projectId, documentId), {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
   if (!response.ok) {
     const envelope = (await response.json().catch(() => null)) as {
       error?: {
@@ -461,7 +487,36 @@ export async function downloadBlogPdf(
       detail?.details,
     );
   }
-  const blob = await response.blob();
+  return response.blob();
+}
+
+/** Warm the browser's copy before the reader clicks Download. Failures are quiet. */
+export async function prefetchBlogPdf(
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
+  documentId: string,
+  version?: number | string,
+): Promise<void> {
+  const key = prefetchKey(projectId, documentId, version);
+  if (prefetchedPdfs.has(key)) return;
+  try {
+    prefetchedPdfs.set(key, await fetchPdfBlob(accessToken, projectId, documentId));
+  } catch {
+    // The click path still fetches normally; prefetch is only an optimization.
+  }
+}
+
+export async function downloadBlogPdf(
+  accessToken: BlogAccessToken,
+  projectId: BlogProjectId,
+  documentId: string,
+  title: string,
+  version?: number | string,
+): Promise<void> {
+  const key = prefetchKey(projectId, documentId, version);
+  const cached = prefetchedPdfs.get(key);
+  if (cached) prefetchedPdfs.delete(key);
+  const blob = cached ?? (await fetchPdfBlob(accessToken, projectId, documentId));
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

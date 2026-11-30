@@ -164,6 +164,45 @@ describe("resolvePreviewMarkdown", () => {
     expect(resolved).not.toContain("Unsafe");
   });
 
+  it("resolves same-API media paths against the configured API origin", () => {
+    const markdown = [
+      '![Cover](blog-media://cover "Cover")',
+      "![Inline](blog-media://inline)",
+      "![Wrong](blog-media://wrong)",
+      "![ProtocolRelative](blog-media://protocol-relative)",
+    ].join("\n\n");
+
+    const resolved = resolvePreviewMarkdown(
+      markdown,
+      [
+        {
+          id: "cover",
+          url: "/api/v1/blog/media/11111111-1111-4111-8111-111111111111?token=one.two.three",
+        },
+        {
+          id: "inline",
+          url: "/api/v1/blog/media/22222222-2222-4222-8222-222222222222?token=four.five.six",
+        },
+        { id: "wrong", url: "/api/v1/exports/report.png?token=one.two.three" },
+        {
+          id: "protocol-relative",
+          url: "//evil.example/api/v1/blog/media/33333333-3333-4333-8333-333333333333?token=abc",
+        },
+      ],
+      "https://api.example.com/api/v1",
+    );
+
+    expect(resolved).toContain(
+      '![Cover](https://api.example.com/api/v1/blog/media/11111111-1111-4111-8111-111111111111?token=one.two.three "Cover")',
+    );
+    expect(resolved).toContain(
+      "![Inline](https://api.example.com/api/v1/blog/media/22222222-2222-4222-8222-222222222222?token=four.five.six)",
+    );
+    expect(resolved).not.toContain("Wrong");
+    expect(resolved).not.toContain("ProtocolRelative");
+    expect(resolved).not.toContain("blog-media://");
+  });
+
   it("leaves ordinary remote images untouched", () => {
     const markdown = "![Remote](https://example.com/x.png)";
     expect(resolvePreviewMarkdown(markdown, [])).toBe(markdown);

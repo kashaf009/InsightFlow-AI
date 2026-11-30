@@ -12,7 +12,13 @@ from typing import Any
 
 import pytest
 from app.blog.cancellation import BlogCancelled
-from app.blog.graph import REPAIR_NODE, build_blog_graph, fanout_after_quality
+from app.blog.graph import (
+    REPAIR_NODE,
+    build_blog_graph,
+    fanout_after_plan,
+    fanout_after_quality,
+    route_after_image_wait,
+)
 from app.blog.nodes import Thought
 from app.blog.nodes.dispatch import WORKER_NODE
 from app.blog.nodes.finalize import FINALIZE_NOT_PERSISTED
@@ -56,6 +62,7 @@ ALL_GRAPH_NODES = EXPECTED_NODES | {
     "image_decider",
     "image_prompts",
     "image_generate",
+    "image_wait",
     "image_place",
     "finalize",
 }
@@ -72,10 +79,21 @@ def _normalize_media(markdown: str) -> str:
     return re.sub(r"blog-media://[0-9a-f-]{36}", "blog-media://IMAGE_ID", markdown)
 
 
-def test_fanout_after_quality_runs_editors_in_parallel_or_repairs() -> None:
-    assert fanout_after_quality({}) == ["seo", "image_decider"]
-    assert fanout_after_quality({"repair_sections": []}) == ["seo", "image_decider"]
+def test_fanout_after_plan_starts_writing_and_images_together() -> None:
+    assert fanout_after_plan({}) == ["dispatch", "image_decider"]
+    assert fanout_after_plan({"plan": {"title": "Planned"}}) == ["dispatch", "image_decider"]
+
+
+def test_fanout_after_quality_finishes_seo_or_repairs() -> None:
+    assert fanout_after_quality({}) == ["seo"]
+    assert fanout_after_quality({"repair_sections": []}) == ["seo"]
     assert fanout_after_quality({"repair_sections": ["conclusion"]}) == [REPAIR_NODE]
+
+
+def test_image_wait_routes_to_placement_only_after_generation() -> None:
+    assert route_after_image_wait({}) == "wait"
+    assert route_after_image_wait({"images_ready": False}) == "wait"
+    assert route_after_image_wait({"images_ready": True}) == "place"
 
 
 def test_direct_route_completes_without_tavily() -> None:
@@ -132,6 +150,29 @@ def test_every_node_emits_at_least_one_thought() -> None:
     assert result["repair_count"] == 1
     assert ALL_GRAPH_NODES <= sink.nodes
     assert sink.nodes <= ALL_GRAPH_NODES
+
+
+def test_images_are_planned_during_writing_and_joined_before_finalize() -> None:
+    plan = make_plan()
+    sink = RecordingSink()
+    runtime = make_runtime(
+        make_model(plan, mode="direct"),
+        sink,
+        image_provider=FakeImageProvider(),
+        storage=FakeStorage(),
+    )
+
+    result = build_blog_graph(runtime).invoke(initial_state())
+    indices: dict[str, int] = {}
+    for index, thought in enumerate(sink.thoughts):
+        indices.setdefault(thought.node, index)
+
+    assert indices["orchestrator"] < indices["image_decider"]
+    assert indices["image_decider"] < indices["image_prompts"] < indices["image_generate"]
+    assert indices["image_generate"] < indices["image_wait"] < indices["image_place"]
+    assert indices["image_place"] < indices["finalize"]
+    assert indices["seo"] < indices["image_wait"]
+    assert result["images"]
 
 
 def test_research_route_keeps_only_cited_sources_in_document() -> None:

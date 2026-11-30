@@ -55,6 +55,8 @@ class BlogGraphState(TypedDict, total=False):
     # media
     image_plan: dict[str, Any] | None  # ImagePlan
     images: Annotated[list[dict[str, Any]], operator.add]  # GeneratedImage
+    images_ready: bool  # set by the image branch for the draft-branch barrier
+    image_wait_ticks: int  # keeps the barrier loop progressing
 
     # finish
     final: dict[str, Any] | None  # FinalBlog

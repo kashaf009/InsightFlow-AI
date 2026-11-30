@@ -39,7 +39,8 @@ from .cancellation import BlogCancelled, clear_cancel, event_for, is_pause_reque
 from .graph import build_blog_graph
 from .llm import build_chat_model
 from .nodes import BlogRuntime, Thought, TraceSink
-from .schemas import BlogBrief, BlogPlan, GeneratedImage, ResearchBundle, SeoMetadata
+from .pdf_cache import warm as warm_pdf_cache
+from .schemas import BlogBrief, BlogPlan, GeneratedImage, ImagePlan, ResearchBundle, SeoMetadata
 from .task_estimates import task_snapshot
 from .tools.images import build_image_provider
 from .tools.tavily import build_tavily_client
@@ -112,14 +113,15 @@ NODE_PROGRESS: dict[str, int] = {
     "research": 15,
     "orchestrator": 25,
     "dispatch": 28,
+    "image_decider": 29,
+    "image_prompts": 30,
+    "image_generate": 32,
+    "image_wait": 34,
     "reduce": 72,
     "merge": 78,
     "quality": 82,
     "repair_dispatch": 84,
     "seo": 86,
-    "image_decider": 90,
-    "image_prompts": 92,
-    "image_generate": 94,
     "image_place": 96,
     "finalize": 100,
 }
@@ -140,6 +142,7 @@ NODE_LABELS: dict[str, str] = {
     "image_decider": "Deciding on images",
     "image_prompts": "Designing image prompts",
     "image_generate": "Generating images",
+    "image_wait": "Waiting for images",
     "image_place": "Placing images",
     "finalize": "Publishing the article",
 }
@@ -167,6 +170,7 @@ CHECKPOINT_STATE_KEYS = (
     "seo",
     "image_plan",
     "images",
+    "images_ready",
     "final",
     "repair_count",
     "warnings",
@@ -359,7 +363,9 @@ def _checkpoint(
         task,
         step_index=len(completed),
         completed_steps=completed,
-        progress_percent=_progress_for(node, completed, state),
+        progress_percent=max(
+            int(task.progress_percent or 0), _progress_for(node, completed, state)
+        ),
         current_step=NODE_LABELS.get(node, node),
         state_json=state_json,
     )
@@ -410,6 +416,7 @@ def _persist_live_preview(
     research = _validated_model(ResearchBundle, state.get("research"))
     brief = _validated_model(BlogBrief, state_json.get("brief"))
     seo = _validated_model(SeoMetadata, state.get("seo"))
+    image_plan = _validated_model(ImagePlan, state.get("image_plan"))
     images = [
         image
         for item in (state.get("images") or [])
@@ -441,6 +448,7 @@ def _persist_live_preview(
             worker_outputs,
             brief=brief,
             images=images,
+            image_plan=image_plan,
             generated_at=datetime.now(UTC),
             stage_label=stage_label,
         )
@@ -699,6 +707,22 @@ def run_blog_task(
                             node,
                             exc_info=False,
                         )
+
+            # Rendering here keeps the first reader click on the cached-bytes
+            # path. A failure is diagnostic only: the article is already saved
+            # and the download endpoint can still render on demand.
+            raw_document_id = state.get("document_id")
+            document_id = UUID(str(raw_document_id)) if raw_document_id else None
+            storage = getattr(runtime, "storage", None)
+            if document_id is not None and storage is not None:
+                try:
+                    document = BlogDocumentRepository.get_for_owner(
+                        session, document_id, task.owner_id
+                    )
+                    if document is not None:
+                        warm_pdf_cache(session, storage, document)
+                except Exception:
+                    logger.warning("blog pdf warm-up after finalize failed", exc_info=False)
 
             final = state.get("final")
             result_json = {

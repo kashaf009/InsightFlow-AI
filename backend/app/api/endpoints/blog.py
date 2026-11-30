@@ -6,24 +6,23 @@ import asyncio
 import hashlib
 import json
 import logging
-import re
 from datetime import UTC, datetime
 from datetime import time as time_of_day
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ...blog import pdf_cache
 from ...blog.cancellation import clear_cancel, request_cancel, request_pause
 from ...blog.events import thought_event_name
 from ...blog.media import (
     content_type_for,
     delete_media,
-    image_id_from_uri,
     list_image_keys,
     read_media,
     signed_media_url,
@@ -31,7 +30,6 @@ from ...blog.media import (
 )
 from ...blog.memory import blog_long_term, blog_short_term
 from ...blog.orchestration import find_client_request_task, start_blog_task
-from ...blog.pdf import build_blog_pdf
 from ...blog.schemas import (
     BlogBrief,
     BlogPlan,
@@ -408,49 +406,6 @@ def _preview_etag(
     )
     digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:24]
     return f'"{digest}"'
-
-
-def _pdf_document_payload(document: BlogDocument) -> dict[str, Any]:
-    """Adapt the persisted row to the renderer's document contract."""
-
-    seo = document.seo_json if isinstance(document.seo_json, dict) else {}
-    return {
-        "title": document.title,
-        "markdown": document.content_markdown or "",
-        "meta_description": seo.get("meta_description", ""),
-        "seo": seo,
-        "mode": document.mode,
-        "word_count": document.word_count or 0,
-        "reading_time_minutes": document.reading_time_minutes or 1,
-        "generated_at": document.updated_at,
-    }
-
-
-def _pdf_image_resolver(storage: StorageAdapter, images: list[BlogImage]) -> Any:
-    """Resolve logical URIs, image ids, and storage keys to private bytes."""
-
-    by_id = {str(image.id): image for image in images}
-
-    def resolve(key: str) -> bytes | None:
-        candidate = key.strip()
-        image_id = image_id_from_uri(candidate) or candidate
-        image = by_id.get(image_id)
-        storage_key = image.storage_path if image is not None and image.storage_path else candidate
-        if not storage_key:
-            return None
-        return read_media(storage, storage_key)
-
-    return resolve
-
-
-def _pdf_key(document: BlogDocument) -> str:
-    return f"blog/{document.owner_id}/{document.id}/article-v{document.version}.pdf"
-
-
-def _pdf_filename(document: BlogDocument) -> str:
-    base = (document.slug or document.title or "article").strip().lower()
-    safe = re.sub(r"[^a-z0-9_-]+", "-", base).strip("-")[:80] or "article"
-    return f"{safe}.pdf"
 
 
 def _start_followup(
@@ -1106,6 +1061,51 @@ def get_blog_preview(
     )
 
 
+def _warm_pdf_in_background(
+    engine: Any, settings: Settings, owner_id: UUID, document_id: UUID
+) -> None:
+    """Render one cached PDF outside the request that announced it."""
+
+    try:
+        storage = get_storage_for_bucket(settings, settings.blog_media_bucket)
+        with Session(engine) as session:
+            document = BlogDocumentRepository.get_for_owner(session, document_id, owner_id)
+            if document is not None:
+                pdf_cache.warm(session, storage, document)
+    except Exception:
+        logger.warning("blog pdf background warm-up failed", exc_info=False)
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/blog/documents/{document_id}/pdf/warm",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+@limiter.limit(_blog_pdf_rate_limit)
+def warm_blog_pdf(
+    project_id: UUID,
+    document_id: UUID,
+    background_tasks: BackgroundTasks,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    storage: StorageAdapter = Depends(_blog_media_storage),
+) -> dict[str, str]:
+    """Warm a ready article's PDF so the next download needs no rendering."""
+
+    del request
+    _require_blog(settings)
+    assert_blog_schema(session)
+    owner_id = owner_id_for(user)
+    document = _owned_document(session, project_id, document_id, owner_id)
+    if pdf_cache.cached_bytes(storage, document) is not None:
+        return {"status": "ready"}
+    background_tasks.add_task(
+        _warm_pdf_in_background, session.get_bind(), settings, owner_id, document.id
+    )
+    return {"status": "warming"}
+
+
 @router.get("/api/v1/projects/{project_id}/blog/documents/{document_id}/pdf")
 @limiter.limit(_blog_pdf_rate_limit)
 def get_blog_pdf(
@@ -1117,50 +1117,26 @@ def get_blog_pdf(
     settings: Settings = Depends(get_settings),
     storage: StorageAdapter = Depends(_blog_media_storage),
 ) -> Response:
-    """Render the article as a private PDF, reusing a fresh cached copy."""
+    """Download a private PDF, rendering only when a warm copy is unavailable."""
 
+    del request
     _require_blog(settings)
     assert_blog_schema(session)
     owner_id = owner_id_for(user)
     document = _owned_document(session, project_id, document_id, owner_id)
-    sources = BlogSourceRepository.list_for_blog(session, document.id)
-    images = BlogImageRepository.list_for_blog(session, document.id)
 
-    payload: bytes | None = None
-    if document.pdf_storage_path and document.pdf_version == document.version:
-        # A stale or corrupt cache entry must never break the download: fall
-        # back to a fresh render and replace the cached copy below.
-        try:
-            cached = read_media(storage, document.pdf_storage_path)
-        except Exception:
-            logger.warning("blog pdf cache read failed", exc_info=False)
-            cached = None
-        if cached and cached.startswith(b"%PDF-"):
-            payload = cached
+    payload = pdf_cache.cached_bytes(storage, document)
     if payload is None:
         try:
-            payload = build_blog_pdf(
-                _pdf_document_payload(document),
-                sources,
-                images,
-                image_bytes_resolver=_pdf_image_resolver(storage, images),
-            )
+            payload = pdf_cache.render_and_cache(session, storage, document)
         except Exception:
             logger.warning("blog pdf render failed", exc_info=False)
             raise BlogPDFError() from None
-        key = _pdf_key(document)
-        try:
-            storage.put(key, payload, "application/pdf")
-        except Exception:
-            # Serving the rendered bytes matters more than caching them.
-            logger.warning("blog pdf cache write failed", exc_info=False)
-        else:
-            BlogDocumentRepository.update_pdf(session, document, key, document.version)
 
     return Response(
         content=payload,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{_pdf_filename(document)}"'},
+        headers={"Content-Disposition": f'attachment; filename="{pdf_cache.filename(document)}"'},
     )
 
 

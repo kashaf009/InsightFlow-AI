@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 import jwt
 import pytest
 from app.api.endpoints import blog as blog_module
-from app.blog import orchestration
+from app.blog import orchestration, pdf_cache
 from app.blog.cancellation import clear_cancel, is_cancel_requested, request_pause
 from app.blog.media import _signature, signed_media_url
 from app.config.settings import Settings, get_settings
@@ -1197,6 +1197,35 @@ def test_pdf_stale_cache_falls_back_to_a_fresh_render(
     assert storage.objects[cached.pdf_storage_path].startswith(b"%PDF-")
 
 
+def test_pdf_warm_endpoint_prepares_a_reusable_download(
+    blog_media: tuple[TestClient, Session, FakeMediaStorage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session, storage = blog_media
+    conversation_id = UUID(_create_session(client))
+    document = _ready_document(session, conversation_id)
+    _add_sources_and_image(session, document, storage)
+    warm_url = f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/pdf/warm"
+
+    response = client.post(warm_url, headers=auth_header())
+
+    assert response.status_code == 202
+    assert response.json()["status"] in {"ready", "warming"}
+    session.expire_all()
+    cached = session.get(BlogDocument, document.id)
+    assert cached is not None and cached.pdf_storage_path
+    assert any(key.endswith(".pdf") for key in storage.objects)
+
+    # The later click must be served from the warm copy without another render.
+    monkeypatch.setattr(pdf_cache, "build_blog_pdf", lambda *_args, **_kwargs: 1 / 0)
+    downloaded = client.get(
+        f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/pdf",
+        headers=auth_header(),
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content.startswith(b"%PDF-")
+
+
 def test_pdf_render_failure_returns_standard_error(
     blog_media: tuple[TestClient, Session, FakeMediaStorage],
     monkeypatch: pytest.MonkeyPatch,
@@ -1204,7 +1233,7 @@ def test_pdf_render_failure_returns_standard_error(
     client, session, _storage = blog_media
     conversation_id = UUID(_create_session(client))
     document = _ready_document(session, conversation_id)
-    monkeypatch.setattr(blog_module, "build_blog_pdf", lambda *_args, **_kwargs: 1 / 0)
+    monkeypatch.setattr(pdf_cache, "build_blog_pdf", lambda *_args, **_kwargs: 1 / 0)
 
     response = client.get(
         f"/api/v1/projects/{PROJECT_A}/blog/documents/{document.id}/pdf",

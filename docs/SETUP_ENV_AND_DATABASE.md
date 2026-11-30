@@ -119,6 +119,7 @@ Copy it: `cp frontend/.env.example frontend/.env.local`.
 - **`CORS_ALLOWED_ORIGINS`** must list exact origins (comma-separated), never `*` in production.
   - In development (`APP_ENV=development|dev|local`) the backend also accepts any loopback port and private-network IPv4 origins, so a phone or second laptop can use the app over the LAN without editing this list.
   - When the frontend is opened from a non-loopback host, it reuses that hostname for `NEXT_PUBLIC_API_BASE_URL` (for example `http://10.69.162.151:8000/api/v1`), so the same env value works locally and over the LAN.
+- **Blog media links.** `BLOG_MEDIA_SIGNING_SECRET` signs private image capability URLs and falls back to `EXPORT_SIGNING_SECRET`. Set `PUBLIC_API_BASE_URL` only when the browser reaches the API from a different origin; otherwise the frontend resolves signed relative media paths against its configured API base.
 
 ### 3.4 Loading config safely (backend)
 

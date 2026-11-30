@@ -26,6 +26,7 @@ from app.blog.nodes.images import (
     build_image_generate_node,
     build_image_place_node,
     build_image_prompt_node,
+    build_image_wait_node,
     place_images,
     select_cover_image,
 )
@@ -376,6 +377,19 @@ def test_decider_falls_back_deterministically_on_model_failure() -> None:
     assert {spec.section_id for spec in plan.images if spec.role == "inline"} == {"why-it-matters"}
 
 
+def test_decider_uses_the_plan_without_a_finished_draft() -> None:
+    runtime, _ = _runtime(FakeModel(fail_names={"ImagePlan"}), provider=FakeImageProvider())
+
+    result = build_image_decider_node(runtime)(_state(merged=None))
+
+    plan = ImagePlan.model_validate(result["image_plan"])
+    assert plan.required is True
+    assert {spec.section_id for spec in plan.images if spec.role == "inline"} == {"why-it-matters"}
+    assert all(
+        "a diagram of data flow" in spec.prompt for spec in plan.images if spec.role == "inline"
+    )
+
+
 def test_decider_skips_model_when_images_are_disabled() -> None:
     no_provider_model = FakeModel()
     no_provider, _ = _runtime(no_provider_model, provider=None)
@@ -445,6 +459,51 @@ def test_generate_stores_ready_images_with_deterministic_order() -> None:
     assert all(image.storage_path and image.storage_path in storage.objects for image in images)
     assert provider.calls == ["img-cover", "img-1"]
     assert sum(1 for thought in sink.thoughts if thought.node == "image_generate") >= 3
+
+
+def test_generate_marks_the_image_branch_complete_on_every_path() -> None:
+    runtime, _ = _runtime()
+    result = build_image_generate_node(runtime)(_state(image_plan=ImagePlan(required=False)))
+    assert result["images_ready"] is True
+
+
+def test_wait_polls_until_the_generation_branch_is_complete() -> None:
+    runtime, sink = _runtime()
+
+    waiting = build_image_wait_node(runtime)(_state())
+    ready = build_image_wait_node(runtime)(
+        _state(images_ready=True, image_wait_ticks=waiting["image_wait_ticks"])
+    )
+
+    assert waiting == {"image_wait_ticks": 1}
+    assert ready == {}
+    assert any(
+        thought.node == "image_wait" and thought.status == "running" for thought in sink.thoughts
+    )
+    assert any(
+        thought.node == "image_wait" and thought.status == "completed" for thought in sink.thoughts
+    )
+
+
+def test_generate_reuses_images_already_saved_in_the_checkpoint() -> None:
+    provider = FakeImageProvider()
+    storage = FakeStorage()
+    specs = [_spec("img-cover", "cover", None), _spec("img-1")]
+    image_plan = _image_plan(specs)
+    runtime, sink = _runtime(provider=provider, storage=storage)
+
+    first = build_image_generate_node(runtime)(_state(image_plan=image_plan))
+    calls_after_first = list(provider.calls)
+    second = build_image_generate_node(runtime)(
+        _state(image_plan=image_plan, images=first["images"])
+    )
+
+    assert "images" not in second
+    assert provider.calls == calls_after_first
+    assert any(
+        thought.node == "image_generate" and thought.metadata.get("reused") is True
+        for thought in sink.thoughts
+    )
 
 
 def test_pause_during_image_pool_stops_before_narrating_results() -> None:
@@ -534,7 +593,7 @@ def test_generate_passes_through_when_not_required() -> None:
 
     result = build_image_generate_node(runtime)(state)
 
-    assert result == {}
+    assert result == {"images_ready": True}
     assert provider.calls == []
 
 

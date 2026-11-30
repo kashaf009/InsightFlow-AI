@@ -48,6 +48,7 @@ _QUOTE_PATTERN = re.compile(r"^\s*>\s?(.*)$")
 _RULE_PATTERN = re.compile(r"^\s*([-*_])\1{2,}\s*$")
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$")
 _LINK_PATTERN = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+_INTERNAL_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((#[^)]*)\)")
 _SINGLE_STAR_EMPHASIS = re.compile(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)")
 _SINGLE_UNDERSCORE_EMPHASIS = re.compile(r"(?<![_\w])_(?!_)(.+?)(?<!_)_(?![_\w])")
 _INLINE_CODE = re.compile(r"`([^`]+)`")
@@ -101,6 +102,7 @@ def build_blog_pdf(
     image_rows = list(images or [])
     source_rows = list(sources or [])
     blocks = _drop_repeated_title(parse_markdown(markdown), title)
+    blocks = _drop_toc_blocks(blocks)
     if source_rows:
         # The renderer below owns the References section, so drop the Markdown
         # copy to avoid printing the list twice.
@@ -674,13 +676,17 @@ def _split_row(line: str) -> list[str]:
 
 
 def _inline_text(text: str) -> str:
-    """Drop inline image tags and keep readable inline Markdown."""
+    """Flatten internal anchors and drop inline image tags from prose."""
+
+    def replace_internal_link(match: re.Match[str]) -> str:
+        return match.group(1).strip()
 
     def replace_image(match: re.Match[str]) -> str:
         alt = match.group(1).strip()
         return alt or ""
 
-    return re.sub(r"!\[(.*?)\]\([^)]*\)", replace_image, text).strip()
+    without_anchors = _INTERNAL_LINK_PATTERN.sub(replace_internal_link, text)
+    return re.sub(r"!\[(.*?)\]\([^)]*\)", replace_image, without_anchors).strip()
 
 
 def _strip_markdown(text: str) -> str:
@@ -714,6 +720,22 @@ def _drop_references_blocks(blocks: list[Block]) -> list[Block]:
             and block.level <= 2
             and _heading_key(block.text) == _heading_key("References")
         ):
+            end = index + 1
+            while end < len(blocks):
+                follow = blocks[end]
+                if follow.kind == "heading" and follow.level <= 2:
+                    break
+                end += 1
+            return blocks[:index] + blocks[end:]
+    return blocks
+
+
+def _drop_toc_blocks(blocks: list[Block]) -> list[Block]:
+    """Remove a Markdown TOC duplicated by the renderer's own Contents page."""
+
+    toc_titles = {_heading_key("Table of Contents"), _heading_key("Contents")}
+    for index, block in enumerate(blocks):
+        if block.kind == "heading" and block.level <= 2 and _heading_key(block.text) in toc_titles:
             end = index + 1
             while end < len(blocks):
                 follow = blocks[end]
