@@ -1,3 +1,5 @@
+import { apiBaseUrl } from "@/lib/api/client";
+
 export type BlogTocItem = { id: string; title: string; level: 2 | 3 };
 
 /** Stable heading id used by both the TOC and the rendered heading. */
@@ -60,14 +62,50 @@ export function extractMarkdownToc(markdown: string): BlogTocItem[] {
   return items;
 }
 
-/** Only absolute http(s) links and images may be rendered from article content. */
-export function isSafeHttpUrl(value: unknown): value is string {
-  if (typeof value !== "string" || !value.trim()) return false;
+function isAbsoluteHttpUrl(value: string): boolean {
   try {
-    const url = new URL(value.trim());
+    const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:";
   } catch {
     return false;
+  }
+}
+
+/** Only absolute http(s) links and images may be rendered from article content. */
+export function isSafeHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim()) return false;
+  return isAbsoluteHttpUrl(value.trim());
+}
+
+const BLOG_MEDIA_PATH_PATTERN = /^\/api\/v1\/blog\/media\/[0-9a-f-]{36}$/;
+
+function resolveApiOrigin(apiBase: string): string {
+  const fallback =
+    typeof window === "undefined" ? "http://localhost" : window.location.origin;
+  try {
+    return new URL(apiBase, fallback).origin;
+  } catch {
+    return "";
+  }
+}
+
+/** Accept absolute http(s) URLs and same-API signed media paths only. */
+function resolvePreviewImageUrl(value: string | null, apiBase: string): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (isAbsoluteHttpUrl(trimmed)) return trimmed;
+  if (trimmed.startsWith("//")) return null;
+  const origin = resolveApiOrigin(apiBase);
+  if (!origin) return null;
+  try {
+    const resolved = new URL(trimmed, origin);
+    if (resolved.origin !== origin) return null;
+    if (!isAbsoluteHttpUrl(resolved.toString())) return null;
+    if (!BLOG_MEDIA_PATH_PATTERN.test(resolved.pathname)) return null;
+    if (!resolved.searchParams.get("token")) return null;
+    return resolved.toString();
+  } catch {
+    return null;
   }
 }
 
@@ -107,14 +145,15 @@ export function formatBlogDuration(durationMs: number | null | undefined): strin
 export function resolvePreviewMarkdown(
   markdown: string,
   images: Array<{ id: string; url: string | null }>,
+  apiBase: string = apiBaseUrl,
 ): string {
   const urlById = new Map(images.map((image) => [image.id, image.url]));
   return markdown
     .replace(
       /!\[([^\]]*)\]\(blog-media:\/\/([^)\s]+)(?:\s+"([^"]*)")?\)/g,
       (_full, alt: string, id: string, caption?: string) => {
-        const url = urlById.get(id);
-        if (!url || !isSafeHttpUrl(url)) return "";
+        const url = resolvePreviewImageUrl(urlById.get(id) ?? null, apiBase);
+        if (!url) return "";
         return `![${alt}](${url}${caption ? ` "${caption}"` : ""})`;
       },
     )
