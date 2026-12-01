@@ -1,8 +1,8 @@
 # Progress — InsightFlow AI (aligned to `docs/new_plan.md`)
 
-> Single progress record for the **AI Agent Platform refactoring: persistence, memory & unified chat** plan (`docs/new_plan.md`).  
+> Single progress record for the AI Agent Platform refactoring (persistence, memory, and unified chat).
 > Updated: 2026-11-14 (branch `feature/workspace-polish`).
-> Companion details: `new_workflow.md`. Baseline gates: backend **468 passed**, frontend **68 passed**.
+> Baseline gates at time of last full record: backend **468 passed**, frontend **68 passed**. Use current test runs as source of truth.
 
 ## Status key
 - `[x]` Completed (implemented and verified by tests/gates or explicit evidence noted)
@@ -33,14 +33,14 @@
 
 ---
 
-## Blog Generation Agent track (`blog_plan.md`)
+## Blog Generation Agent track (`docs/blog_plan.md`)
 
 Separate `/blog` workspace built on LangGraph + LangChain + FastAPI, with its
 own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 
 | Feature | Scope | Status |
 |---|---|---|
-| B0 | Design docs: architecture source, `blog.md`, `blog_plan.md` | [x] Committed |
+| B0 | Design docs: architecture source, `docs/blog.md`, `docs/blog_plan.md` | [x] Committed |
 | B1 | Phase 0 — dependencies, settings, `.env.example` | [x] Committed |
 | B2 | Phase 1 — migration `0007`, models, repositories, contracts | [x] Committed |
 | B3 | Phase 2 — LLM, Tavily, image, cache, memory, media, PDF adapters | [x] Completed — adapters 2.1–2.7 committed |
@@ -121,7 +121,7 @@ own persistence, streaming trace, citations, memory, cache, preview, and PDF.
 
 | ID | Change | Tests | Status |
 |---|---|---|---|
-| B0 | Blog agent architecture source + `blog.md` design + `blog_plan.md` phased plan. | docs only | [x] Committed (`17e37d1`) |
+| B0 | Blog agent architecture source + `docs/blog.md` design + `docs/blog_plan.md` phased plan. | docs only | [x] Committed (`17e37d1`) |
 | B1 | Phase 0: LangGraph/LangChain/Euri/Tavily/fpdf2/Pillow dependencies, blog settings and resolved properties, documented `.env.example` block. | settings smoke + `uv lock --offline` | [x] Committed |
 | B2 | Phase 1: `0007_blog_agent.sql` (`surface`, blog task types, `blog_documents`/`blog_sources`/`blog_images`, `blog-media` bucket, RLS), SQLAlchemy models, owner-scoped repositories, graph/API contracts, readiness check, migration assertions, persistence and schema tests. | `test_blog_persistence.py`, `test_blog_schemas.py`, `test_schema_readiness.py` → 17 passed; chat suite 16 passed; static migration check | [x] Committed |
 | B3.1 | Phase 2 §4.1: text (`ChatOpenAI` → Euri) and image (`OpenAI` → Euri) clients, structured-output fallback (`json_schema` → `json_mode` → one repair round-trip), safe `BlogLLMError`, prompt fencing, token/latency metadata; configuration fails closed before transport. | `test_blog_llm.py` → 20 passed; ruff check/format clean | [x] Committed |

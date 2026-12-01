@@ -4,7 +4,7 @@
 
 Status: design proposal (pre-implementation)
 Owner: InsightFlow AI
-Related: `blog_agent_architucture.md` (source architecture), `blog_plan.md` (implementation plan)
+Related: `docs/blog_agent_architucture.md` (source architecture), `docs/blog_plan.md` (implementation plan)
 
 ---
 
@@ -28,7 +28,7 @@ The agent must:
 - preview the result and export a **properly formatted PDF with text and images**;
 - preserve provenance: sources, outbound links, and no invented statistics.
 
-The architecture follows `blog_agent_architucture.md`. This document records what
+The architecture follows `docs/blog_agent_architucture.md`. This document records what
 is kept, what is tightened for a production FastAPI service, and how the agent
 plugs into the existing InsightFlow backend and UI.
 

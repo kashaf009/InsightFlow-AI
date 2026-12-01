@@ -1,6 +1,6 @@
 # Live Verification Checklist (env-dependent)
 
-This checklist covers `docs/NEW_PLAN.MD` / `PROGRESS.md` items that require a running backend, database, auth/CORS configuration, and (for some cases) a browser session. Automated tests cover many mechanics; use this for end-to-end evidence.
+This checklist covers `docs/PROGRESS.md` items that require a running backend, database, auth/CORS configuration, and (for some cases) a browser session. Automated tests cover many mechanics; use this for end-to-end evidence.
 
 ## Prerequisites
 - [ ] Backend reachable at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000/api/v1`).

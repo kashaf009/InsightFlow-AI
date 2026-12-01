@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the blog acceptance flow against a live backend.
 
-This is the executable form of ``blog_plan.md`` section 9.4. It exercises the
+This is the executable form of ``docs/blog_plan.md`` section 9.4. It exercises the
 real HTTP API, real research, real text generation, real image generation, the
 PDF export, revision lineage, state restore, and session deletion.
 
