@@ -103,6 +103,7 @@ export type BlogImage = {
   status: string;
   error_code: string | null;
   url: string | null;
+  placeholder_data_url?: string | null;
 };
 
 export type BlogDocument = {

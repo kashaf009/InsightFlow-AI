@@ -315,15 +315,16 @@ describe("BlogActions", () => {
 });
 
 describe("BlogWarningsBanner", () => {
-  it("shows advisory notes with a dismiss control", () => {
+  it("shows human-readable advisory notes with a dismiss control", () => {
     const markup = renderToStaticMarkup(
       React.createElement(BlogWarningsBanner, {
-        warnings: ["Image generation skipped", "One source was low confidence"],
+        warnings: ["merge_validation_failed", "quality_repair_exhausted"],
       }),
     );
     expect(markup).toContain("Generation notes (2)");
-    expect(markup).toContain("Image generation skipped");
-    expect(markup).toContain("One source was low confidence");
+    expect(markup).toContain("Some sections were combined using a safe fallback");
+    expect(markup).toContain("Automatic quality checks could not fully resolve");
+    expect(markup).toContain('title="merge_validation_failed"');
     expect(markup).toContain('aria-label="Dismiss generation notes"');
   });
 

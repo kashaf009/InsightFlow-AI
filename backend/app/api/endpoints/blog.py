@@ -106,6 +106,29 @@ router = APIRouter(tags=["blog"])
 logger = logging.getLogger(__name__)
 
 _THOUGHT_REPLAY_LIMIT = 200
+_PLACEHOLDER_CACHE: dict[str, str] = {}
+
+
+def _image_placeholder(settings: Settings, image: BlogImage) -> str | None:
+    key = image.storage_path
+    if not key:
+        return None
+    cached = _PLACEHOLDER_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        storage = get_storage_for_bucket(settings, settings.blog_media_bucket)
+        raw = read_media(storage, key)
+        if not raw:
+            return None
+        from ...blog.image_placeholder import blur_placeholder_data_url
+
+        placeholder = blur_placeholder_data_url(raw)
+    except Exception:
+        return None
+    if placeholder:
+        _PLACEHOLDER_CACHE[key] = placeholder
+    return placeholder
 _STREAM_IDLE_TIMEOUT_SECONDS = 300
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "cancelled"}
 _PAUSABLE_TASK_STATUSES = {"pending", "running"}
@@ -222,8 +245,10 @@ def _source_response(source: BlogSource) -> BlogSourceResponse:
 
 def _image_response(settings: Settings, image: BlogImage) -> BlogImageResponse:
     url = None
+    placeholder_data_url = None
     if image.status == "ready" and image.storage_path:
         url = signed_media_url(settings, image_id=image.id, owner_id=image.owner_id)
+        placeholder_data_url = _image_placeholder(settings, image)
     return BlogImageResponse(
         id=image.id,
         role=image.role,
@@ -239,6 +264,7 @@ def _image_response(settings: Settings, image: BlogImage) -> BlogImageResponse:
         status=image.status,
         error_code=image.error_code,
         url=url,
+        placeholder_data_url=placeholder_data_url,
     )
 
 
@@ -1168,7 +1194,10 @@ def get_blog_media(
     return Response(
         content=content,
         media_type=content_type_for(image.storage_path),
-        headers={"Cache-Control": "private, max-age=3600"},
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "Vary": "Authorization",
+        },
     )
 
 

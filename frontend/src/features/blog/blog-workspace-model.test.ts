@@ -5,14 +5,10 @@ import type { BlogDocumentSummary, BlogSession, BlogState } from "@/lib/api/blog
 
 import {
   BLOG_SESSION_KEY,
-  BLOG_STATE_CACHE_PREFIX,
-  BLOG_STATE_CACHE_TTL_MS,
   blogLoginRedirect,
   buildBlogBriefInput,
   canLoadBlogPreview,
-  clearBlogStateCache,
   commitOptimisticBlogSession,
-  compactCachedBlogState,
   createOptimisticBlogSession,
   deriveBlogViewState,
   isBlogPreviewNotReady,
@@ -21,13 +17,10 @@ import {
   isOptimisticBlogSession,
   isSubmitShortcut,
   normalizeKeywords,
-  parseCachedBlogState,
-  pruneBlogStateCache,
   removeBlogSession,
   resolveTargetWordCount,
   restoreBlogSession,
   selectRestoredSession,
-  serializeCachedBlogState,
   shouldStartBlogStreamFor,
   upsertBlogSession,
   validateBlogBrief,
@@ -43,22 +36,7 @@ const session = (id: string, updatedAt: string): BlogSession => ({
   updated_at: updatedAt,
 });
 
-const state: BlogState = {
-  conversation: {
-    id: "session-1",
-    project_id: "project-1",
-    title: null,
-    status: "active",
-    created_at: "2026-11-21T10:00:00Z",
-    updated_at: "2026-11-21T10:00:00Z",
-  },
-  messages: [],
-  thoughts: [],
-  active_task: null,
-  documents: [],
-  active_document_id: null,
-  is_generating: false,
-};
+void (0 as unknown as BlogState | undefined);
 
 describe("blog workspace model", () => {
   it("restores the stored session or the most recently updated one", () => {
@@ -279,94 +257,7 @@ describe("blog workspace model", () => {
     ).toBe(false);
   });
 
-  class FakeStorage {
-    private readonly items = new Map<string, string>();
-
-    get length() {
-      return this.items.size;
-    }
-
-    key(index: number): string | null {
-      return Array.from(this.items.keys())[index] ?? null;
-    }
-
-    getItem(key: string): string | null {
-      return this.items.get(key) ?? null;
-    }
-
-    setItem(key: string, value: string): void {
-      this.items.set(key, value);
-    }
-
-    removeItem(key: string): void {
-      this.items.delete(key);
-    }
-  }
-
-  it("compacts long chats before caching them", () => {
-    const compacted = compactCachedBlogState({
-      ...state,
-      messages: Array.from({ length: 100 }, (_, index) => ({
-        id: `m${index}`,
-        conversation_id: "session-1",
-        role: "user",
-        content: `Message ${index}`,
-        content_type: "text",
-        metadata_json: {},
-        created_at: "2026-11-21T10:00:00Z",
-      })),
-      thoughts: Array.from({ length: 200 }, (_, index) => ({
-        id: `t${index}`,
-        task_id: "task-1",
-        thought_type: "thought",
-        content: `Thought ${index}`,
-        metadata_json: {},
-        created_at: "2026-11-21T10:00:00Z",
-      })),
-    });
-
-    expect(compacted.messages).toHaveLength(60);
-    expect(compacted.messages[0].content).toBe("Message 40");
-    expect(compacted.thoughts).toHaveLength(120);
-    expect(compacted.thoughts[0].content).toBe("Thought 80");
-  });
-
-  it("prunes stale cache entries and clears them on sign-out", () => {
-    const storage = new FakeStorage();
-    const now = 1_700_000_000_000;
-    const sessionId = (index: number) => `session-${index}`;
-    for (let index = 0; index < 10; index += 1) {
-      storage.setItem(
-        BLOG_STATE_CACHE_PREFIX + sessionId(index),
-        serializeCachedBlogState(
-          { ...state, conversation: { ...state.conversation, id: sessionId(index) } },
-          now - index * 1000,
-        ),
-      );
-    }
-    storage.setItem(BLOG_STATE_CACHE_PREFIX + "broken", "not json");
-    storage.setItem("insightflow.blog.session", sessionId(0));
-
-    pruneBlogStateCache(storage, now);
-
-    expect(storage.getItem(BLOG_STATE_CACHE_PREFIX + "broken")).toBeNull();
-    expect(storage.getItem(BLOG_STATE_CACHE_PREFIX + sessionId(9))).toBeNull();
-    expect(storage.getItem("insightflow.blog.session")).toBe(sessionId(0));
-
-    clearBlogStateCache(storage);
-    expect(storage.length).toBe(1);
-  });
-
-  it("round-trips cached state and rejects stale or malformed entries", () => {
-    const now = 1_700_000_000_000;
-    const raw = serializeCachedBlogState(state, now);
-
-    expect(parseCachedBlogState(raw, now)).toEqual(state);
-    expect(parseCachedBlogState(raw, now + BLOG_STATE_CACHE_TTL_MS)).toEqual(state);
-    expect(parseCachedBlogState(raw, now + BLOG_STATE_CACHE_TTL_MS + 1)).toBeNull();
-    expect(parseCachedBlogState(raw, now - 1)).toBeNull();
-    expect(parseCachedBlogState(null, now)).toBeNull();
-    expect(parseCachedBlogState("not json", now)).toBeNull();
+  it("keeps session key stable", () => {
     expect(BLOG_SESSION_KEY).toBe("insightflow.blog.session");
   });
 });

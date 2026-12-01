@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import type { BlogPreview } from "@/lib/api/blog";
 
 import {
+  blogMediaIdFromSrc,
   extractMarkdownToc,
   rehypeHeadingIds,
   resolvePreviewMarkdown,
@@ -19,20 +20,27 @@ type PreviewTab = "preview" | "sources";
 export function BlogPreview({
   preview,
   isLoading,
+  isRefreshing = false,
   error,
   onRetry,
+  onImageRefresh,
   liveStage = null,
 }: {
   preview: BlogPreview | null;
   isLoading: boolean;
+  isRefreshing?: boolean;
   error: string | null;
   onRetry: () => void;
+  onImageRefresh?: () => Promise<void> | void;
   /** Current graph step, shown beside the live badge while the draft streams. */
   liveStage?: string | null;
 }) {
   const [tab, setTab] = useState<PreviewTab>("preview");
   const [showJump, setShowJump] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const imageRefreshRef = useRef<Promise<void> | null>(null);
+  const retriedImagesRef = useRef<Set<string>>(new Set());
+  const [loadedImages, setLoadedImages] = useState<Set<string>>(new Set());
 
   const markdown = useMemo(
     () => (preview ? resolvePreviewMarkdown(preview.markdown, preview.images) : ""),
@@ -40,6 +48,21 @@ export function BlogPreview({
   );
   const toc = useMemo(() => extractMarkdownToc(markdown), [markdown]);
   const isLive = preview?.is_partial === true;
+
+  useEffect(() => {
+    retriedImagesRef.current.clear();
+    setLoadedImages(new Set());
+  }, [preview?.document_id, preview?.etag, preview?.version]);
+
+  const requestImageRefresh = useCallback(() => {
+    if (!onImageRefresh) return;
+    if (!imageRefreshRef.current) {
+      imageRefreshRef.current = Promise.resolve(onImageRefresh()).finally(() => {
+        imageRefreshRef.current = null;
+      });
+    }
+    return imageRefreshRef.current;
+  }, [onImageRefresh]);
 
   // A live build grows at the bottom. Keep the reader's position stable and
   // offer a jump control instead of yanking the pane while they read.
@@ -139,6 +162,7 @@ export function BlogPreview({
           {preview.word_count.toLocaleString()} words · {preview.reading_time_minutes} min
           read · {preview.sources.length} source
           {preview.sources.length === 1 ? "" : "s"}
+          {isRefreshing ? " · Updating" : ""}
         </p>
       </div>
 
@@ -214,16 +238,90 @@ export function BlogPreview({
                         {children}
                       </a>
                     ),
-                    img: ({ alt, ...props }) => (
-                      // Signed media URLs are short-lived and not known to next/image.
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        alt={alt ?? ""}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        {...props}
-                      />
-                    ),
+                    img: ({ alt, src, ...props }) => {
+                      const mediaId = blogMediaIdFromSrc(typeof src === "string" ? src : undefined);
+                      const resolvedSrc =
+                        typeof src === "string" && src.startsWith("blog-media://") ? undefined : src;
+                      const imageSrc = typeof resolvedSrc === "string" ? resolvedSrc : undefined;
+                      const imageMeta = mediaId
+                        ? preview?.images.find((image) => image.id === mediaId)
+                        : undefined;
+                      const isLoaded = imageSrc ? loadedImages.has(imageSrc) : false;
+                      const aspectRatio =
+                        imageMeta?.width && imageMeta?.height
+                          ? `${imageMeta.width} / ${imageMeta.height}`
+                          : undefined;
+                      if (!imageSrc) {
+                        void requestImageRefresh();
+                        return (
+                          <span
+                            className="relative my-4 block overflow-hidden rounded-xl border border-blog-glow/20 bg-blog-deep/30"
+                            style={aspectRatio ? { aspectRatio } : undefined}
+                          >
+                            {imageMeta?.placeholder_data_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                alt=""
+                                aria-hidden="true"
+                                className="absolute inset-0 h-full w-full scale-[1.03] object-cover blur-md"
+                                src={imageMeta.placeholder_data_url}
+                              />
+                            ) : (
+                              <span className="absolute inset-0 animate-pulse bg-blog-deep/50" />
+                            )}
+                            <span className="relative flex min-h-[160px] items-center justify-center px-4 py-6 text-[12px] text-blog-mist">
+                              Refreshing image…
+                            </span>
+                          </span>
+                        );
+                      }
+                      return (
+                        <span
+                          className="relative my-4 block overflow-hidden rounded-xl border border-blog-glow/20 bg-blog-deep/30"
+                          style={aspectRatio ? { aspectRatio } : undefined}
+                        >
+                          {imageMeta?.placeholder_data_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              alt=""
+                              aria-hidden="true"
+                              className={`absolute inset-0 h-full w-full scale-[1.03] object-cover blur-md transition-opacity duration-300 ${isLoaded ? "opacity-0" : "opacity-100"}`}
+                              src={imageMeta.placeholder_data_url}
+                            />
+                          ) : !isLoaded ? (
+                            <span className="absolute inset-0 animate-pulse bg-blog-deep/50" />
+                          ) : null}
+                          {/* Signed media URLs are short-lived and not known to next/image. */}
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            alt={alt ?? ""}
+                            className={`relative block h-full w-full object-cover transition-opacity duration-300 ${isLoaded ? "opacity-100" : "opacity-0"}`}
+                            decoding="async"
+                            height={imageMeta?.height ?? undefined}
+                            loading="eager"
+                            fetchPriority="high"
+                            referrerPolicy="no-referrer"
+                            src={imageSrc}
+                            width={imageMeta?.width ?? undefined}
+                            onLoad={() => {
+                              setLoadedImages((current) => {
+                                if (current.has(imageSrc)) return current;
+                                const next = new Set(current);
+                                next.add(imageSrc);
+                                return next;
+                              });
+                            }}
+                            onError={() => {
+                              if (!mediaId) return;
+                              if (retriedImagesRef.current.has(mediaId)) return;
+                              retriedImagesRef.current.add(mediaId);
+                              void requestImageRefresh();
+                            }}
+                            {...props}
+                          />
+                        </span>
+                      );
+                    },
                   }}
                   rehypePlugins={[rehypeSanitize, rehypeHeadingIds]}
                   remarkPlugins={[remarkGfm]}

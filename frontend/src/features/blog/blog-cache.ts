@@ -1,21 +1,20 @@
 import type { BlogPreview } from "@/lib/api/blog";
 
-export const BLOG_PREVIEW_CACHE_PREFIX = "insightflow.blog.preview.v1:";
+export const BLOG_PREVIEW_CACHE_PREFIX = "insightflow.blog.preview.v2:";
 export const BLOG_PREVIEW_CACHE_TTL_MS = 5 * 60 * 1000;
+const LEGACY_PREVIEW_CACHE_PREFIX = "insightflow.blog.preview.v1:";
 
 type StoredPreview = { preview: BlogPreview; cachedAt: number };
 
 const memory = new Map<string, StoredPreview>();
 
 /**
- * Cached signed URLs may have expired. Drop image syntax from the markdown and
- * clear image URLs so a cache hit never renders a stale signed link; the fresh
- * preview response replaces these before the reader is shown images.
+ * Signed media URLs expire and must never be persisted. Keep image refs/metadata
+ * so cached previews can render immediately while fresh URLs are revalidated.
  */
-export function stripStalePreviewImages(preview: BlogPreview): BlogPreview {
+export function sanitizePreviewForCache(preview: BlogPreview): BlogPreview {
   return {
     ...preview,
-    markdown: preview.markdown.replace(/!\[[^\]]*\]\([^)]+\)/g, ""),
     images: preview.images.map((image) => ({ ...image, url: null })),
   };
 }
@@ -30,7 +29,7 @@ export function cacheBlogPreview(preview: BlogPreview, now = Date.now()): void {
   // stale half-written article after a reload.
   if (preview.is_partial) return;
   const entry: StoredPreview = {
-    preview: stripStalePreviewImages(preview),
+    preview: sanitizePreviewForCache(preview),
     cachedAt: now,
   };
   memory.set(preview.document_id, entry);
@@ -82,20 +81,23 @@ export function readBlogPreview(
 
   if (!entry && typeof window !== "undefined") {
     try {
-      const raw = window.localStorage.getItem(blogPreviewCacheKey(documentId));
+      const key = blogPreviewCacheKey(documentId);
+      const raw = window.localStorage.getItem(key);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
       if (isStoredPreview(parsed, documentId) && isFresh(parsed)) {
-        entry = parsed;
-        memory.set(documentId, parsed);
+        entry = { ...parsed, preview: sanitizePreviewForCache(parsed.preview) };
+        memory.set(documentId, entry);
       } else if (raw) {
-        window.localStorage.removeItem(blogPreviewCacheKey(documentId));
+        window.localStorage.removeItem(key);
       }
+      // Drop legacy v1 entries that stripped images.
+      window.localStorage.removeItem(LEGACY_PREVIEW_CACHE_PREFIX + documentId);
     } catch {
       entry = undefined;
     }
   }
 
-  return entry ? stripStalePreviewImages(entry.preview) : null;
+  return entry ? sanitizePreviewForCache(entry.preview) : null;
 }
 
 export function clearBlogPreview(documentId: string): void {
@@ -116,7 +118,12 @@ export function clearAllBlogPreviews(): void {
     const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (key?.startsWith(BLOG_PREVIEW_CACHE_PREFIX)) keys.push(key);
+      if (
+        key?.startsWith(BLOG_PREVIEW_CACHE_PREFIX) ||
+        key?.startsWith(LEGACY_PREVIEW_CACHE_PREFIX)
+      ) {
+        keys.push(key);
+      }
     }
     for (const key of keys) window.localStorage.removeItem(key);
   } catch {
