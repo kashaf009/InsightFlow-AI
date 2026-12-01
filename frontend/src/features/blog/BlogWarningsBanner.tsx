@@ -2,16 +2,16 @@
 
 import React, { useMemo, useState } from "react";
 
+import { formatBlogWarnings } from "./blog-warning-model";
+
 /**
  * Quality warnings are advisory: the article is still usable. They appear as a
  * dismissible banner rather than a blocking error so export stays available.
+ * Raw backend codes are mapped to reader-safe notes before display.
  */
 export function BlogWarningsBanner({ warnings }: { warnings: string[] }) {
   const [dismissed, setDismissed] = useState(false);
-  const visible = useMemo(
-    () => warnings.filter((warning) => typeof warning === "string" && warning.trim()),
-    [warnings],
-  );
+  const visible = useMemo(() => formatBlogWarnings(warnings), [warnings]);
 
   if (dismissed || visible.length === 0) return null;
 
@@ -36,8 +36,10 @@ export function BlogWarningsBanner({ warnings }: { warnings: string[] }) {
         </button>
       </div>
       <ul className="ws-blog-warnings-list">
-        {visible.map((warning, index) => (
-          <li key={`${index}-${warning}`}>{warning}</li>
+        {visible.map((warning) => (
+          <li key={warning.code} title={warning.code !== warning.message ? warning.code : undefined}>
+            {warning.message}
+          </li>
         ))}
       </ul>
     </aside>

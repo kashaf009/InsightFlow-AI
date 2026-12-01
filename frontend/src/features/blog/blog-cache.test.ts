@@ -10,7 +10,7 @@ import {
   clearBlogPreview,
   hasSamePreviewEtag,
   readBlogPreview,
-  stripStalePreviewImages,
+  sanitizePreviewForCache,
 } from "./blog-cache";
 
 function makePreview(overrides: Partial<BlogPreview> = {}): BlogPreview {
@@ -67,13 +67,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("stripStalePreviewImages", () => {
-  it("removes image markdown and clears signed URLs", () => {
-    const stripped = stripStalePreviewImages(makePreview());
-    expect(stripped.markdown).not.toContain("blog-media://");
-    expect(stripped.markdown).toContain("Body copy.");
-    expect(stripped.images[0].url).toBeNull();
-    expect(stripped.images[0].alt_text).toBe("Chart");
+describe("sanitizePreviewForCache", () => {
+  it("clears signed URLs but preserves image refs and markdown", () => {
+    const sanitized = sanitizePreviewForCache(makePreview());
+    expect(sanitized.markdown).toContain("blog-media://img-1");
+    expect(sanitized.markdown).toContain("Body copy.");
+    expect(sanitized.images[0].url).toBeNull();
+    expect(sanitized.images[0].alt_text).toBe("Chart");
   });
 });
 
@@ -84,7 +84,7 @@ describe("preview cache", () => {
 
     const cached = readBlogPreview("doc-memory");
     expect(cached).not.toBeNull();
-    expect(cached?.markdown).not.toContain("blog-media://");
+    expect(cached?.markdown).toContain("blog-media://img-1");
     expect(cached?.images[0].url).toBeNull();
     expect(cached?.etag).toBe('"etag-1"');
   });
@@ -115,7 +115,7 @@ describe("preview cache", () => {
 
     const cached = readBlogPreview("doc-local", now);
     expect(cached?.images[0].url).toBeNull();
-    expect(cached?.markdown).not.toContain("blog-media://");
+    expect(cached?.markdown).toContain("blog-media://img-1");
   });
 
   it("drops an expired localStorage entry", () => {

@@ -145,7 +145,7 @@ describe("formatBlogDuration", () => {
 });
 
 describe("resolvePreviewMarkdown", () => {
-  it("replaces media URIs with signed URLs and drops unresolved images", () => {
+  it("replaces media URIs with signed URLs and keeps unresolved refs for refresh", () => {
     const markdown = [
       "Intro",
       '![Chart](blog-media://abc "A chart")',
@@ -159,9 +159,8 @@ describe("resolvePreviewMarkdown", () => {
     ]);
 
     expect(resolved).toContain('![Chart](https://cdn.example.com/chart.png "A chart")');
-    expect(resolved).not.toContain("blog-media://");
-    expect(resolved).not.toContain("Missing");
-    expect(resolved).not.toContain("Unsafe");
+    expect(resolved).toContain("![Missing](blog-media://missing)");
+    expect(resolved).toContain("![Unsafe](blog-media://unsafe)");
   });
 
   it("resolves same-API media paths against the configured API origin", () => {
@@ -198,9 +197,8 @@ describe("resolvePreviewMarkdown", () => {
     expect(resolved).toContain(
       "![Inline](https://api.example.com/api/v1/blog/media/22222222-2222-4222-8222-222222222222?token=four.five.six)",
     );
-    expect(resolved).not.toContain("Wrong");
-    expect(resolved).not.toContain("ProtocolRelative");
-    expect(resolved).not.toContain("blog-media://");
+    expect(resolved).toContain("![Wrong](blog-media://wrong)");
+    expect(resolved).toContain("![ProtocolRelative](blog-media://protocol-relative)");
   });
 
   it("leaves ordinary remote images untouched", () => {

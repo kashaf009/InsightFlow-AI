@@ -140,7 +140,8 @@ export function formatBlogDuration(durationMs: number | null | undefined): strin
 
 /**
  * Replace private `blog-media://ID` image sources with the signed URL from the
- * preview response. Unresolved images are dropped rather than rendered broken.
+ * preview response. When a fresh URL is unavailable, keep a stable data source
+ * so the UI can request a new signed URL instead of dropping the image.
  */
 export function resolvePreviewMarkdown(
   markdown: string,
@@ -153,11 +154,26 @@ export function resolvePreviewMarkdown(
       /!\[([^\]]*)\]\(blog-media:\/\/([^)\s]+)(?:\s+"([^"]*)")?\)/g,
       (_full, alt: string, id: string, caption?: string) => {
         const url = resolvePreviewImageUrl(urlById.get(id) ?? null, apiBase);
-        if (!url) return "";
-        return `![${alt}](${url}${caption ? ` "${caption}"` : ""})`;
+        const src = url ?? `blog-media://${id}`;
+        return `![${alt}](${src}${caption ? ` "${caption}"` : ""})`;
       },
     )
     .replace(/\n{3,}/g, "\n\n");
+}
+
+export function blogMediaIdFromSrc(src: string | undefined): string | null {
+  if (!src) return null;
+  if (src.startsWith("blog-media://")) {
+    const id = src.slice("blog-media://".length).trim();
+    return id || null;
+  }
+  try {
+    const parsed = new URL(src);
+    const match = /^\/api\/v1\/blog\/media\/([0-9a-f-]{36})$/i.exec(parsed.pathname);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 type HastNode = {
