@@ -4,7 +4,7 @@ You are building the **AI Business Intelligence Agent**: a web app where a user 
 
 Stack: Next.js + TypeScript (frontend), FastAPI + Python 3.12 (backend), Supabase (Postgres, Auth, Storage), Pandas/NumPy, LLM tool calling.
 
-Read this file at the start of every session. Then open `PROGRESS.md` to see where the project is.
+Read this file at the start of every session. Then open `docs/PROGRESS.md` to see where the project is.
 
 GIT_REPO:https://github.com/kashaf009/InsightFlow-AI.git
 
@@ -16,10 +16,10 @@ plan -> code -> test -> commit -> ask for approval for pushing -> update progres
 
 ## 1. Source of truth (read in this order)
 
-1. `AGENT.md` (this file): how to work.
-2. `PROGRESS.md`: every phase and sub-phase, with status. It is the live plan and progress record.
+1. `docs/AGENT.md` (this file): how to work.
+2. `docs/PROGRESS.md`: every phase and sub-phase, with status. It is the live plan and progress record.
 3. `docs/PRD.md`: requirements, API, data model, KPI rules, security. If code and PRD disagree, stop and ask which is right.
-4. `docs/PHASE.md`: per-phase detail and gates.
+4. `docs/DECISIONS.md`, `docs/architecture.md`, and feature specs in `docs/`.
 5. `docs/SETUP_ENV_AND_DATABASE.md`: environment variables, Supabase, migration SQL.
 
 ## 2. Non-negotiable rules
@@ -69,9 +69,9 @@ Engineering rules:
 - Add a dependency only with a reason, through the package manager (`uv add`, `npm install`) so the lockfile updates, and commit both together.
 - Do not start phase N+1 until the gate of phase N passes (see section 6 for the user-override rule). Do not start Phase 7 (agent) before Phases 5 and 6 pass.
 
-## 3. How progress is tracked: PROGRESS.md
+## 3. How progress is tracked: docs/PROGRESS.md
 
-`PROGRESS.md` is the only progress record. Keep it accurate at all times.
+`docs/PROGRESS.md` is the only progress record. Keep it accurate at all times.
 
 Status marks:
 
@@ -91,17 +91,17 @@ Structure it must keep:
 Rules:
 - Tick a step when it is done. Tick the sub-phase only when all steps are done, `make test` passes, and the work is committed.
 - Never tick something that was not run and verified. Never delete a sub-phase to hide a problem; mark it `[!]` and explain.
-- Update `PROGRESS.md` in the same commit as the work it describes.
+- Update `docs/PROGRESS.md` in the same commit as the work it describes.
 
 ## 4. Workflow
 
 ### 4A. Starting a phase: plan it completely first
 
-When you begin a phase that has no detailed plan in `PROGRESS.md` (its sub-phases are only titles), do this before any code:
+When you begin a phase that has no detailed plan in `docs/PROGRESS.md` (its sub-phases are only titles), do this before any code:
 
 1. Read the phase in `docs/PHASE.md` and the matching requirements in `docs/PRD.md`.
 2. Break the phase into sub-phases (`N.1`, `N.2`, ...) small enough to plan, build, test and commit in one sitting. Order them so each only depends on earlier ones.
-3. For each sub-phase write into `PROGRESS.md`: goal, numbered steps (as checkboxes), files to add or change, acceptance criteria, tests, risks, and anything needed from the user (credentials, accounts, decisions).
+3. For each sub-phase write into `docs/PROGRESS.md`: goal, numbered steps (as checkboxes), files to add or change, acceptance criteria, tests, risks, and anything needed from the user (credentials, accounts, decisions).
 4. Write the phase gate (copy it from `docs/PHASE.md`).
 5. Update **Current focus**, the **Overview** table and the **Log**.
 6. Commit the plan on `dev` (`docs(N): plan phase N`) and show the user a short summary: the sub-phases, what you need from them, and which sub-phase you will start with.
@@ -111,13 +111,13 @@ When you begin a phase that has no detailed plan in `PROGRESS.md` (its sub-phase
 
 Work on **one sub-phase at a time**, starting with the first unchecked one unless the user names another (for example "start 1.1").
 
-**Step 1: PLAN.** Re-read the sub-phase in `PROGRESS.md`. Refine its steps if needed. State to the user, in a few lines, the goal, the files, the tests and what you need from them. Mark it `[~]`. If it is ambiguous, needs a product decision, touches a remote system, or is hard to undo, ask first and wait.
+**Step 1: PLAN.** Re-read the sub-phase in `docs/PROGRESS.md`. Refine its steps if needed. State to the user, in a few lines, the goal, the files, the tests and what you need from them. Mark it `[~]`. If it is ambiguous, needs a product decision, touches a remote system, or is hard to undo, ask first and wait.
 
-**Step 2: EXECUTE.** Make the smallest change that meets the acceptance criteria. For deterministic logic (cleaning, KPIs, validation) write tests first or alongside, using fixtures with hand-verified answers. Keep modules separated as in `docs/PRD.md` section 17. Do not do work that belongs to later sub-phases. Tick steps in `PROGRESS.md` as you finish them.
+**Step 2: EXECUTE.** Make the smallest change that meets the acceptance criteria. For deterministic logic (cleaning, KPIs, validation) write tests first or alongside, using fixtures with hand-verified answers. Keep modules separated as in `docs/PRD.md` section 17. Do not do work that belongs to later sub-phases. Tick steps in `docs/PROGRESS.md` as you finish them.
 
 **Step 3: TEST.** Run and read the actual output:
 - `make test` (lint, format check, all tests). It must pass.
-- Any sub-phase check named in `PROGRESS.md` (start the app and call the endpoint, run the verification SQL, build the Docker image, and so on).
+- Any sub-phase check named in `docs/PROGRESS.md` (start the app and call the endpoint, run the verification SQL, build the Docker image, and so on).
 - Frontend lint, type-check and tests once they exist.
 
 Report what you ran and what it printed. Do not claim success from reasoning.
@@ -127,7 +127,7 @@ Report what you ran and what it printed. Do not claim success from reasoning.
 **Step 5: COMMIT on `dev`.**
 1. Confirm the branch with `git branch --show-current`. If it is not `dev`, switch to it (create it from `main` if missing).
 2. Review `git status` and `git diff`. Make sure no `.env`, key, token or generated junk is staged.
-3. In `PROGRESS.md`: tick the sub-phase, update **Current focus** and the **Overview** table, add a **Log** line. Update the README and docs if behavior changed.
+3. In `docs/PROGRESS.md`: tick the sub-phase, update **Current focus** and the **Overview** table, add a **Log** line. Update the README and docs if behavior changed.
 4. Commit with a message of this form, always starting the scope with the sub-phase ID:
    ```
    feat(1.1): create schema migration and private buckets
@@ -164,11 +164,11 @@ Stop and ask the user before:
 - Changing the product rules in section 2, or the data model or API in the PRD.
 - Needing a credential. Ask the user to put it in their own untracked `.env`. Never ask them to paste secrets into chat, and never write one into a tracked file.
 
-If a tool, file or service you need is unavailable, say so plainly. Do not pretend it ran. Work that does not need the missing piece (for example writing a migration before the Supabase project exists) can still proceed; record the blocked step in `PROGRESS.md`.
+If a tool, file or service you need is unavailable, say so plainly. Do not pretend it ran. Work that does not need the missing piece (for example writing a migration before the Supabase project exists) can still proceed; record the blocked step in `docs/PROGRESS.md`.
 
 ## 6. Order of work and user overrides
 
-The default order is the numeric order in `PROGRESS.md`. The user may ask to start a sub-phase out of order. When that happens:
+The default order is the numeric order in `docs/PROGRESS.md`. The user may ask to start a sub-phase out of order. When that happens:
 1. Check its dependencies. If a hard dependency is missing (for example a frontend sub-phase when no frontend exists), say so, mark that part `[!]`, and do only what can be done.
 2. Record the deviation in **Current focus** and the **Log**.
 3. Proceed with the parts that have no missing dependency.
@@ -190,13 +190,13 @@ Run from the repository root.
 
 ## 8. Definition of done for a sub-phase
 
-- Acceptance criteria in `PROGRESS.md` are met.
+- Acceptance criteria in `docs/PROGRESS.md` are met.
 - Inputs and outputs are validated; errors use the standard envelope.
 - Authorization is enforced and tested for any new route.
 - `make test` passes, with real output shown to the user.
 - README, `.env.example` and docs match the behavior.
 - No secrets, absolute paths or unsupported claims were added.
-- `PROGRESS.md` is updated and the work is committed on `dev`.
+- `docs/PROGRESS.md` is updated and the work is committed on `dev`.
 - The push question has been asked.
 
 ## 9. Communication style

@@ -2,7 +2,7 @@
 
 ## Implementation Plan
 
-Companion to `blog.md`. This file is the build order, file map, contracts, and
+Companion to `docs/blog.md`. This file is the build order, file map, contracts, and
 acceptance criteria. It assumes Plan mode is over and an implementation agent
 is working in the main repository.
 
@@ -14,9 +14,9 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 Before writing code:
 
-- Read `docs/AGENT.md` and `PROGRESS.md`.
+- Read `docs/AGENT.md` and `docs/PROGRESS.md`.
 - Follow the existing loop: **plan → code → test → commit → ask before push →
-  update PROGRESS.md**.
+  update docs/PROGRESS.md**.
 - Do not break the analysis agent. The blog is additive; shared code changes
   must keep all existing tests green.
 - Keep secrets server-side. Never commit `.env`.
@@ -51,7 +51,7 @@ The agent uses the **OpenAI Python SDK** (text and images) against Euri, and
 | 4 | Orchestration + FastAPI endpoints + SSE | `blog/orchestration.py`, `api/endpoints/blog.py`, `schemas/blog.py` |
 | 5 | `/blog` workspace, API client, store, nav | `frontend/src/features/blog/*`, `lib/api/blog.ts`, `store/slices/blogSlice.ts` |
 | 6 | Preview, PDF UX, empty/loading/error polish | `BlogPreview.tsx`, `BlogActions.tsx`, `globals.css` |
-| 7 | Tests, docs, migration check, rollout | `backend/tests/*`, `frontend/src/**/*.test.*`, `PROGRESS.md` |
+| 7 | Tests, docs, migration check, rollout | `backend/tests/*`, `frontend/src/**/*.test.*`, `docs/PROGRESS.md` |
 
 Ship in this order. Phases 0–4 can be verified with backend tests before the UI
 exists. Phase 5 can use fake state until Phase 4 is live.
@@ -117,7 +117,7 @@ blog_pdf_rate_limit: str = "60/hour"
   - `blog_image_api_key` (defaults to `euri_api_key`)
   - `blog_media_secret` (defaults to `export_signing_secret`)
   - `blog_configured` (key + model presence)
-- [ ] Update `backend/.env.example` with the full blog block from `blog.md` §6.
+- [ ] Update `backend/.env.example` with the full blog block from `docs/blog.md` §6.
 - [ ] Add `TEXT_MODEL`, `IMAGE_MODEL` to local `.env` (not committed).
 - [ ] Confirm the existing test suite runs:
 
@@ -152,7 +152,7 @@ typed with Pydantic.
   (`chat`, `blog`); index `(surface, updated_at desc)`.
 - [ ] Extend `agent_tasks.task_type` check with `blog_generate` and
   `blog_revise`.
-- [ ] Create `blog_documents` (columns in `blog.md` §4.11) with:
+- [ ] Create `blog_documents` (columns in `docs/blog.md` §4.11) with:
   - FKs to projects/conversations/tasks with `on delete cascade` or
     `set null` as specified;
   - unique `(conversation_id, version)`;
@@ -434,7 +434,7 @@ Tests:
 
 ## 5. Phase 3 — LangGraph graph
 
-Goal: the full architecture from `blog_agent_architucture.md` executes with
+Goal: the full architecture from `docs/blog_agent_architucture.md` executes with
 validated state, real-time progress, and graceful degradation.
 
 ### 5.1 State and graph
@@ -847,7 +847,7 @@ Goal: the output feels finished, not just functional.
 - [ ] `README.md`: blog feature, env vars, run instructions.
 - [ ] `docs/architecture.md`: blog graph and data flow.
 - [ ] `docs/SETUP_ENV_AND_DATABASE.md`: migration `0007`, bucket, keys.
-- [ ] `PROGRESS.md`: phase status and verification notes.
+- [ ] `docs/PROGRESS.md`: phase status and verification notes.
 - [ ] `backend/.env.example`: final blog block.
 - [ ] `frontend/.env.example`: no new vars expected.
 
@@ -1069,7 +1069,7 @@ human label. `progress_percent` follows the table in Phase 4.
 - [ ] Owner scoping, project boundaries, rate limits, and secret handling are
   verified.
 - [ ] All backend and frontend checks pass.
-- [ ] `PROGRESS.md` and docs are updated.
+- [ ] `docs/PROGRESS.md` and docs are updated.
 - [ ] No analysis-agent regressions.
 
 ---

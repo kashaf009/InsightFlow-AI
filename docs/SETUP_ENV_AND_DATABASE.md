@@ -483,7 +483,7 @@ Stop the backend before applying so no worker races with the repair.
 ### 9.2 Live acceptance run
 
 `scripts/blog_acceptance.py` is the executable form of the manual acceptance
-script in `blog_plan.md` §9.4. It uses only the Python standard library and
+script in `docs/blog_plan.md` §9.4. It uses only the Python standard library and
 calls the real backend, Tavily, Euri, and storage. It checks routing, the graph
 trace, sources, images, preview, PDF export, revision lineage, restore after a
 reload, and deletion of rows and capability links.

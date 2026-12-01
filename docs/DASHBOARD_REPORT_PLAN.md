@@ -831,7 +831,7 @@ src/lib/export/png.ts
 - Update `docs/DASHBOARD_SPEC.md` (presentation + palette + 3D contract)
 - Add `docs/REPORT_SPEC.md` (document v2 + PDF layout)
 - Note the snapshot contract and the excluded chart types
-- Update `PROGRESS.md`
+- Update `docs/PROGRESS.md`
 
 ---
 
@@ -857,7 +857,7 @@ v2 report deliverable (document, vector PDF, Excel workbook, web reader).
 **Deferred:** Phase 4 (live query and filter bar) — the stored-only path stays honest
 and is labelled in the UI.
 **Pending:** final QA matrix, cross-format golden tests, and live-environment
-verification (see `PROGRESS.md`).
+verification (see `docs/PROGRESS.md`).
 
 ---
 
@@ -908,4 +908,4 @@ cd frontend && npm run lint && npm run type-check && npm run test && npm run bui
 
 Plus: the §11.5 acceptance checklist is fully ticked, the three archetype datasets
 have been exercised end to end, and `plan.md` / `docs/DASHBOARD_SPEC.md` /
-`docs/REPORT_SPEC.md` / `PROGRESS.md` describe the shipped behaviour.
+`docs/REPORT_SPEC.md` / `docs/PROGRESS.md` describe the shipped behaviour.
