@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...core.errors import StorageWriteError
 from ..llm import BlogLLMError, fence_untrusted, invoke_structured
-from ..media import image_storage_key, media_uri, put_media
+from ..media import image_storage_key, media_uri, placeholder_key_for, put_media
 from ..schemas import (
     BlogBrief,
     BlogPlan,
@@ -39,7 +39,8 @@ from ..schemas import (
     MergedDraft,
 )
 from ..state import BlogGraphState
-from ..tools.images import image_extension
+from ..tools.images import image_extension, optimize_image_bytes
+from ..image_placeholder import blur_placeholder_jpeg_bytes
 from . import BlogNode, BlogRuntime, Thought, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
@@ -647,6 +648,17 @@ def _generate_one(
             extension=extension,
         )
         put_media(storage, key=key, content=content, extension=extension)
+        placeholder = blur_placeholder_jpeg_bytes(content)
+        if placeholder:
+            try:
+                put_media(
+                    storage,
+                    key=placeholder_key_for(key),
+                    content=placeholder,
+                    extension="jpg",
+                )
+            except (StorageWriteError, OSError, ValueError):
+                logger.debug("blog image placeholder storage failed for spec_id=%s", spec.id)
     except (StorageWriteError, OSError, ValueError):
         logger.warning("blog image storage failed for spec_id=%s", spec.id, exc_info=False)
         failed = render.image.model_copy(

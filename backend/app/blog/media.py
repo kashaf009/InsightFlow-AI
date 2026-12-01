@@ -63,6 +63,12 @@ def put_media(
     return key
 
 
+def placeholder_key_for(key: str) -> str:
+    """Return the sidecar object key used for a tiny blur placeholder."""
+
+    return f"{key}.placeholder.jpg"
+
+
 def read_media(storage: StorageAdapter, key: str) -> bytes | None:
     """Read one private media object, returning ``None`` when it is missing."""
 
@@ -107,7 +113,11 @@ def sign_media_token(
     owner_id: UUID | str,
     ttl_seconds: int = DEFAULT_TTL_SECONDS,
 ) -> tuple[str, datetime]:
-    """Create an owner-scoped capability token ``owner.exp.signature``."""
+    """Create an owner-scoped capability token ``owner.exp.signature``.
+
+    Expiry is rounded to a stable window so the same image resolves to the same
+    URL within the TTL window, allowing browser HTTP cache to work.
+    """
 
     secret = settings.resolved_blog_media_secret
     if not secret:
@@ -115,7 +125,13 @@ def sign_media_token(
             "Blog media links are not configured. Set BLOG_MEDIA_SIGNING_SECRET "
             "or EXPORT_SIGNING_SECRET."
         )
-    expires = int(time.time()) + max(30, int(ttl_seconds))
+    ttl = max(30, int(ttl_seconds))
+    now = int(time.time())
+    # Stable window: same URL for requests within the same TTL bucket, while
+    # still guaranteeing at least `ttl` seconds of validity.
+    expires = ((now // ttl) + 1) * ttl
+    if expires - now < ttl:
+        expires += ttl
     signature = _signature(secret, str(image_id), str(owner_id), expires)
     token = f"{owner_id}.{expires}.{signature}"
     return token, datetime.fromtimestamp(expires, tz=UTC)
@@ -202,6 +218,7 @@ __all__ = (
     "image_storage_key",
     "list_image_keys",
     "media_uri",
+    "placeholder_key_for",
     "put_media",
     "read_media",
     "sign_media_token",
