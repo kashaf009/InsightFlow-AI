@@ -178,6 +178,11 @@ class LocalStorageAdapter:
         except StorageWriteError:
             return False
 
+    def get_local_path(self, key: str) -> Path:
+        """Return a validated local path for safe internal file serving."""
+
+        return self._path_for(key)
+
     def create_signed_url(
         self,
         key: str,

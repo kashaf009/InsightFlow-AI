@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -24,6 +25,7 @@ from ...blog.media import (
     content_type_for,
     delete_media,
     list_image_keys,
+    placeholder_key_for,
     read_media,
     signed_media_url,
     verify_media_token,
@@ -118,12 +120,26 @@ def _image_placeholder(settings: Settings, image: BlogImage) -> str | None:
         return cached
     try:
         storage = get_storage_for_bucket(settings, settings.blog_media_bucket)
-        raw = read_media(storage, key)
-        if not raw:
-            return None
-        from ...blog.image_placeholder import blur_placeholder_data_url
+        sidecar = read_media(storage, placeholder_key_for(key))
+        if sidecar:
+            placeholder = f"data:image/jpeg;base64,{base64.b64encode(sidecar).decode('ascii')}"
+        else:
+            raw = read_media(storage, key)
+            if not raw:
+                return None
+            from ...blog.image_placeholder import blur_placeholder_data_url
 
-        placeholder = blur_placeholder_data_url(raw)
+            placeholder = blur_placeholder_data_url(raw)
+            # Backfill sidecar for legacy images (best-effort) so next request is cheap.
+            if placeholder:
+                try:
+                    from ...blog.image_placeholder import blur_placeholder_jpeg_bytes
+
+                    jpeg = blur_placeholder_jpeg_bytes(raw)
+                    if jpeg:
+                        storage.put(placeholder_key_for(key), jpeg, "image/jpeg")
+                except Exception:
+                    pass
     except Exception:
         return None
     if placeholder:
@@ -1188,17 +1204,34 @@ def get_blog_media(
     image = BlogImageRepository.get_for_owner(session, image_id, owner_id)
     if image is None or image.status != "ready" or not image.storage_path:
         raise BlogMediaLinkInvalidError()
+
+    headers = {
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "Vary": "Authorization",
+    }
+    media_type = content_type_for(image.storage_path)
+
+    # For local storage, serve the file directly to avoid Python read/copy overhead.
+    local_path_getter = getattr(storage, "get_local_path", None)
+    if callable(local_path_getter):
+        from fastapi.responses import FileResponse
+
+        try:
+            path = local_path_getter(image.storage_path)
+        except Exception:
+            path = None
+        if path is not None and path.is_file():
+            try:
+                stat = path.stat()
+                headers["ETag"] = f'W/"{image.id.hex}-{int(stat.st_mtime)}-{stat.st_size}"'
+            except OSError:
+                pass
+            return FileResponse(path, media_type=media_type, headers=headers)
+
     content = read_media(storage, image.storage_path)
     if content is None:
         raise BlogNotFoundError()
-    return Response(
-        content=content,
-        media_type=content_type_for(image.storage_path),
-        headers={
-            "Cache-Control": "private, max-age=31536000, immutable",
-            "Vary": "Authorization",
-        },
-    )
+    return Response(content=content, media_type=media_type, headers=headers)
 
 
 @router.post(

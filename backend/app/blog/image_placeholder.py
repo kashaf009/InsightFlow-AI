@@ -1,7 +1,7 @@
 """Tiny blur placeholders for blog preview images.
 
-The placeholder is generated on demand from the stored image bytes and returned as
-a small data URL. This keeps preview fast without exposing signed storage URLs.
+Placeholders are generated at image-store time (sidecar file) for fast preview
+responses, with on-demand generation as a fallback for legacy images.
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ import io
 from PIL import Image, ImageFilter
 
 
-def blur_placeholder_data_url(content: bytes, *, size: int = 24) -> str | None:
-    """Return a tiny blurred JPEG data URL, or None when bytes are invalid."""
+def blur_placeholder_jpeg_bytes(content: bytes, *, size: int = 24) -> bytes | None:
+    """Return tiny blurred JPEG bytes, or None when bytes are invalid."""
     if not content:
         return None
     try:
@@ -25,5 +25,13 @@ def blur_placeholder_data_url(content: bytes, *, size: int = 24) -> str | None:
             image.save(buffer, format="JPEG", quality=35, optimize=True)
     except OSError:
         return None
-    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return buffer.getvalue()
+
+
+def blur_placeholder_data_url(content: bytes, *, size: int = 24) -> str | None:
+    """Return a tiny blurred JPEG data URL, or None when bytes are invalid."""
+    raw = blur_placeholder_jpeg_bytes(content, size=size)
+    if raw is None:
+        return None
+    encoded = base64.b64encode(raw).decode("ascii")
     return f"data:image/jpeg;base64,{encoded}"
