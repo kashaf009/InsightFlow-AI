@@ -79,24 +79,26 @@ import {
 } from "./blog-model";
 import {
   BLOG_SESSION_KEY,
-  BLOG_STATE_CACHE_PREFIX,
-  clearBlogStateCache,
   commitOptimisticBlogSession,
-  compactCachedBlogState,
   createOptimisticBlogSession,
   deriveBlogViewState,
   isBlogPreviewNotReady,
   isBlogUnauthorized,
   isOptimisticBlogSession,
-  parseCachedBlogState,
-  pruneBlogStateCache,
   removeBlogSession,
   restoreBlogSession,
   selectRestoredSession,
-  serializeCachedBlogState,
   shouldStartBlogStreamFor,
   upsertBlogSession,
 } from "./blog-workspace-model";
+import {
+  clearAllBlogWorkspaces,
+  clearBlogWorkspace,
+  readBlogWorkspace,
+  readBlogWorkspaceBootstrap,
+  writeBlogWorkspace,
+  writeBlogWorkspaceBootstrap,
+} from "./blog-workspace-cache";
 
 function formatError(caught: unknown, fallback: string): string {
   if (caught instanceof ApiError) {
@@ -112,6 +114,13 @@ function newRequestId(): string {
     return crypto.randomUUID();
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function blogCacheScope(accessToken: string): string {
+  const token = accessToken.trim();
+  if (!token) return "anonymous";
+  // Non-secret scope: avoid persisting the full token in localStorage keys.
+  return `token:${token.slice(-16)}`;
 }
 
 export function BlogWorkspace({
@@ -140,6 +149,7 @@ export function BlogWorkspace({
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [isCreatingSession, setIsCreatingSession] = useState(false);
+  const [isSwitchingSession, setIsSwitchingSession] = useState(false);
   const [isPausing, setIsPausing] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +160,7 @@ export function BlogWorkspace({
   const [documentPlan, setDocumentPlan] = useState<BlogPlanLike>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [isPreviewRefreshing, setIsPreviewRefreshing] = useState(false);
   const [previewReloadToken, setPreviewReloadToken] = useState(0);
   const [actionBusy, setActionBusy] = useState<BlogActionBusy>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -160,12 +171,13 @@ export function BlogWorkspace({
   const [viewingDocumentId, setViewingDocumentId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const cacheScope = useMemo(() => blogCacheScope(accessToken), [accessToken]);
   const activeSessionRef = useRef<string | null>(null);
+  const projectIdRef = useRef<BlogProjectId | null>(null);
   const isControllingRef = useRef(false);
   const hydratedRef = useRef(false);
   const loadRequestRef = useRef(0);
   const stopStreamRef = useRef<(() => void) | null>(null);
-  const cacheRef = useRef<Map<string, BlogState>>(new Map());
   const sessionsRef = useRef<BlogSession[]>(sessions);
   const createSessionRef = useRef(0);
   const isCreatingSessionRef = useRef(false);
@@ -238,7 +250,8 @@ export function BlogWorkspace({
     previewDocumentRef.current = previewDocumentId;
     documentsRef.current = documents;
     sessionsRef.current = sessions;
-  }, [documents, previewDocumentId, sessions, visiblePreview]);
+    projectIdRef.current = projectId;
+  }, [documents, previewDocumentId, projectId, sessions, visiblePreview]);
 
   // A ready article is warmed in the background so the reader's first click
   // downloads bytes instead of waiting for a render. The browser copy is
@@ -279,7 +292,9 @@ export function BlogWorkspace({
   const loadPreview = useCallback(
     async (targetDocumentId: string, isCancelled: () => boolean) => {
       if (!projectId) return;
-      setIsPreviewLoading(true);
+      const hasCached = Boolean(previewRef.current?.document_id === targetDocumentId);
+      if (hasCached) setIsPreviewRefreshing(true);
+      else setIsPreviewLoading(true);
       setPreviewError(null);
       try {
         const fresh = await getBlogPreview(accessToken, projectId, targetDocumentId);
@@ -293,14 +308,17 @@ export function BlogWorkspace({
           return;
         }
         if (isBlogPreviewNotReady(caught)) {
-          // A generating version has no preview yet; the effect keeps the
-          // pending state until the article becomes ready.
           setPreviewError(null);
           return;
         }
-        setPreviewError(formatError(caught, "The preview could not be loaded."));
+        if (!hasCached) {
+          setPreviewError(formatError(caught, "The preview could not be loaded."));
+        }
       } finally {
-        if (!isCancelled()) setIsPreviewLoading(false);
+        if (!isCancelled()) {
+          setIsPreviewLoading(false);
+          setIsPreviewRefreshing(false);
+        }
       }
     },
     [accessToken, dispatch, projectId, reportAuthFailure],
@@ -311,6 +329,7 @@ export function BlogWorkspace({
       activeProjectId: BlogProjectId,
       sessionId: string,
       targetDocumentId: string,
+      force = false,
     ) => {
       if (activeSessionRef.current !== sessionId) return;
       if (previewDocumentRef.current !== targetDocumentId) return;
@@ -322,7 +341,7 @@ export function BlogWorkspace({
         );
         if (activeSessionRef.current !== sessionId) return;
         if (previewDocumentRef.current !== targetDocumentId) return;
-        if (previewRef.current?.etag === fresh.etag) return;
+        if (!force && previewRef.current?.etag === fresh.etag) return;
         dispatch(setPreview(fresh));
         if (!fresh.is_partial) cacheBlogPreview(fresh);
       } catch (caught) {
@@ -336,50 +355,50 @@ export function BlogWorkspace({
     [accessToken, dispatch, reportAuthFailure],
   );
 
-  const readCachedState = useCallback((sessionId: string): BlogState | null => {
-    const mem = cacheRef.current.get(sessionId);
-    if (mem) return mem;
-    if (typeof window === "undefined") return null;
-    try {
-      const state = parseCachedBlogState(
-        window.localStorage.getItem(BLOG_STATE_CACHE_PREFIX + sessionId),
+  const readCachedState = useCallback(
+    (sessionId: string): BlogState | null =>
+      readBlogWorkspace({ scope: cacheScope, sessionId })?.state ?? null,
+    [cacheScope],
+  );
+
+  const writeCachedState = useCallback(
+    (state: BlogState) => {
+      writeBlogWorkspace({ scope: cacheScope, sessionId: state.conversation.id }, state);
+    },
+    [cacheScope],
+  );
+
+  const removeCachedState = useCallback(
+    (sessionId: string) => {
+      clearBlogWorkspace({ scope: cacheScope, sessionId });
+    },
+    [cacheScope],
+  );
+
+  const writeBootstrap = useCallback(
+    (nextProjectId: string | null, nextSessions: BlogSession[], selectedSessionId: string | null) => {
+      if (!nextProjectId) return;
+      writeBlogWorkspaceBootstrap(
+        { scope: cacheScope },
+        { projectId: nextProjectId, sessions: nextSessions, selectedSessionId },
       );
-      if (state) cacheRef.current.set(sessionId, state);
-      return state;
-    } catch {
-      return null;
-    }
-  }, []);
+    },
+    [cacheScope],
+  );
 
-  const writeCachedState = useCallback((state: BlogState) => {
-    cacheRef.current.set(state.conversation.id, state);
-    if (typeof window === "undefined") return;
-    const storage = window.localStorage;
-    const compacted = compactCachedBlogState(state);
-    const key = BLOG_STATE_CACHE_PREFIX + state.conversation.id;
-    const write = () =>
-      storage.setItem(key, serializeCachedBlogState(compacted, Date.now()));
-    try {
-      write();
-    } catch {
-      // A full localStorage is not fatal: drop stale entries and retry once.
-      try {
-        pruneBlogStateCache(storage);
-        write();
-      } catch {
-        // Cache is best-effort; it must never block generation.
-      }
-    }
-  }, []);
-
-  const removeCachedState = useCallback((sessionId: string) => {
-    cacheRef.current.delete(sessionId);
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.removeItem(BLOG_STATE_CACHE_PREFIX + sessionId);
-    } catch {
-      // Ignore storage errors.
-    }
+  const resetSessionUi = useCallback(() => {
+    setShowMobilePreview(false);
+    setError(null);
+    setPreviewError(null);
+    setIsPreviewLoading(false);
+    setIsPreviewRefreshing(false);
+    setIsSwitchingSession(false);
+    setActionError(null);
+    setActionErrorKind(null);
+    setCopied(false);
+    setDocumentPlan(null);
+    setDocumentWarnings([]);
+    setViewingDocumentId(null);
   }, []);
 
   const updateSessions = useCallback(
@@ -387,9 +406,10 @@ export function BlogWorkspace({
       const next = updater(sessionsRef.current);
       sessionsRef.current = next;
       dispatch(setSessions(next));
+      writeBootstrap(projectIdRef.current, next, activeSessionRef.current);
       return next;
     },
-    [dispatch],
+    [dispatch, writeBootstrap],
   );
 
   const applyState = useCallback(
@@ -405,25 +425,50 @@ export function BlogWorkspace({
     [dispatch, writeCachedState],
   );
 
-  // Paint the last locally cached chat before any network call. The workspace
-  // refresh below replaces it with authoritative state when it arrives.
+  const clearActiveSessionView = useCallback(() => {
+    dispatch(setMessages([]));
+    dispatch(setThoughts([]));
+    dispatch(setTask(null));
+    dispatch(setDocuments([]));
+    dispatch(setActiveDocument(null));
+    dispatch(setPreview(null));
+  }, [dispatch]);
+
+  // Paint cached workspace shell/state before network for fast startup/switch feel.
   useEffect(() => {
-    if (hydratedRef.current || typeof window === "undefined") return;
-    const stored = window.localStorage.getItem(BLOG_SESSION_KEY);
-    if (!stored) return;
-    const cached = readCachedState(stored);
-    if (!cached) return;
-    hydratedRef.current = true;
-    activeSessionRef.current = stored;
-    dispatch(setSession(stored));
-    applyState(cached);
-    setIsLoading(false);
-  }, [applyState, dispatch, readCachedState]);
+    if (hydratedRef.current) return;
+    const bootstrap = readBlogWorkspaceBootstrap({ scope: cacheScope });
+    const stored =
+      typeof window !== "undefined" ? window.localStorage.getItem(BLOG_SESSION_KEY) : null;
+    const selected = bootstrap
+      ? selectRestoredSession(bootstrap.sessions, stored ?? bootstrap.selectedSessionId)
+      : null;
+    if (bootstrap && bootstrap.projectId) {
+      hydratedRef.current = true;
+      projectIdRef.current = asBlogProjectId(bootstrap.projectId);
+      setProjectId(asBlogProjectId(bootstrap.projectId));
+      sessionsRef.current = bootstrap.sessions;
+      dispatch(setSessions(bootstrap.sessions));
+    }
+    if (selected) {
+      hydratedRef.current = true;
+      activeSessionRef.current = selected.id;
+      dispatch(setSession(selected.id));
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(BLOG_SESSION_KEY, selected.id);
+      }
+      const cachedState = readCachedState(selected.id);
+      if (cachedState) {
+        applyState(cachedState);
+        resetSessionUi();
+      }
+      setIsLoading(false);
+    }
+  }, [applyState, cacheScope, dispatch, readCachedState, resetSessionUi]);
 
   const handleSignOut = useCallback(() => {
-    clearBlogStateCache(typeof window === "undefined" ? undefined : window.localStorage);
+    clearAllBlogWorkspaces();
     clearAllBlogPreviews();
-    cacheRef.current.clear();
     onSignOut();
   }, [onSignOut]);
 
@@ -438,10 +483,42 @@ export function BlogWorkspace({
   }, [dispatch]);
 
   const loadState = useCallback(
-    async (activeProjectId: BlogProjectId, sessionId: string, silent = false) => {
+    async (
+      activeProjectId: BlogProjectId,
+      sessionId: string,
+      options?: boolean | { silent?: boolean; background?: boolean },
+    ) => {
+      const opts = typeof options === "boolean" ? { silent: options } : options ?? {};
+      const silent = opts.silent === true;
+      const background = opts.background === true;
       const requestId = ++loadRequestRef.current;
       const cached = readCachedState(sessionId);
       if (cached && activeSessionRef.current === sessionId) applyState(cached);
+      if (background && cached) {
+        void (async () => {
+          try {
+            const state = await getBlogState(accessToken, activeProjectId, sessionId);
+            if (
+              requestId !== loadRequestRef.current ||
+              activeSessionRef.current !== sessionId
+            ) {
+              return;
+            }
+            applyState(state);
+          } catch (caught) {
+            if (
+              requestId !== loadRequestRef.current ||
+              activeSessionRef.current !== sessionId
+            ) {
+              return;
+            }
+            if (isBlogUnauthorized(caught)) {
+              await reportAuthFailure(caught);
+            }
+          }
+        })();
+        return cached;
+      }
       try {
         const state = await getBlogState(accessToken, activeProjectId, sessionId);
         if (
@@ -463,8 +540,10 @@ export function BlogWorkspace({
           await reportAuthFailure(caught);
           return null;
         }
-        if (!silent) setError(formatError(caught, "The draft could not be loaded."));
-        return null;
+        if (!silent && !cached) {
+          setError(formatError(caught, "The draft could not be loaded."));
+        }
+        return cached ?? null;
       }
     },
     [accessToken, applyState, readCachedState, reportAuthFailure],
@@ -560,15 +639,17 @@ export function BlogWorkspace({
       stopStream();
       setIsLoading(!hydratedRef.current);
       setError(null);
-      setProjectId(null);
       try {
         const workspace = await openWorkspace(accessToken);
         if (isCancelled?.()) return;
         if (!workspace.project_id) {
-          setError("Your workspace could not be opened. Check the backend connection.");
+          if (!hydratedRef.current) {
+            setError("Your workspace could not be opened. Check the backend connection.");
+          }
           return;
         }
         const activeProjectId = asBlogProjectId(workspace.project_id);
+        projectIdRef.current = activeProjectId;
         setProjectId(activeProjectId);
 
         let available = await listBlogSessions(accessToken, activeProjectId);
@@ -582,21 +663,29 @@ export function BlogWorkspace({
           available = [created];
         }
         if (isCancelled?.()) return;
+        sessionsRef.current = available;
         dispatch(setSessions(available));
 
         const stored =
           typeof window !== "undefined"
             ? window.localStorage.getItem(BLOG_SESSION_KEY)
             : null;
-        const selected = selectRestoredSession(available, stored);
+        const selected = selectRestoredSession(available, stored ?? activeSessionRef.current);
         if (!selected) return;
+        const isSameSession = activeSessionRef.current === selected.id;
         activeSessionRef.current = selected.id;
         dispatch(setSession(selected.id));
         if (typeof window !== "undefined") {
           window.localStorage.setItem(BLOG_SESSION_KEY, selected.id);
         }
+        writeBootstrap(activeProjectId, available, selected.id);
 
-        const state = await loadState(activeProjectId, selected.id);
+        const hasCached = Boolean(readCachedState(selected.id));
+        if (hasCached) setIsLoading(false);
+        const state = await loadState(activeProjectId, selected.id, {
+          silent: hasCached || isSameSession,
+          background: hasCached || isSameSession,
+        });
         if (
           state &&
           activeSessionRef.current === selected.id &&
@@ -617,7 +706,16 @@ export function BlogWorkspace({
         if (!isCancelled?.()) setIsLoading(false);
       }
     },
-    [accessToken, dispatch, loadState, reportAuthFailure, startStream, stopStream],
+    [
+      accessToken,
+      dispatch,
+      loadState,
+      readCachedState,
+      reportAuthFailure,
+      startStream,
+      stopStream,
+      writeBootstrap,
+    ],
   );
 
   useEffect(() => {
@@ -884,20 +982,14 @@ export function BlogWorkspace({
     const optimistic = createOptimisticBlogSession(projectId, token);
     const previousSessionId = activeSessionRef.current;
 
-    // Show the new chat immediately; the request only confirms it in place.
     stopStream();
-    setError(null);
-    setShowMobilePreview(false);
+    resetSessionUi();
     setIsHistoryOpen(false);
     loadRequestRef.current += 1;
     activeSessionRef.current = optimistic.id;
     dispatch(setSession(optimistic.id));
     updateSessions((current) => upsertBlogSession(current, optimistic));
-    dispatch(setMessages([]));
-    dispatch(setThoughts([]));
-    dispatch(setTask(null));
-    dispatch(setDocuments([]));
-    dispatch(setActiveDocument(null));
+    clearActiveSessionView();
     if (typeof window !== "undefined") {
       window.localStorage.setItem(BLOG_SESSION_KEY, optimistic.id);
     }
@@ -907,7 +999,7 @@ export function BlogWorkspace({
       const created = await createBlogSession(accessToken, projectId, "New article");
       if (token !== createSessionRef.current) return;
       if (discardedOptimisticIdsRef.current.has(optimistic.id)) return;
-      updateSessions((current) =>
+      const next = updateSessions((current) =>
         commitOptimisticBlogSession(current, optimistic.id, created),
       );
       if (activeSessionRef.current === optimistic.id) {
@@ -916,26 +1008,38 @@ export function BlogWorkspace({
         if (typeof window !== "undefined") {
           window.localStorage.setItem(BLOG_SESSION_KEY, created.id);
         }
+        writeBootstrap(projectId, next, created.id);
       }
     } catch (caught) {
       if (token !== createSessionRef.current) return;
       discardedOptimisticIdsRef.current.delete(optimistic.id);
-      updateSessions((current) => removeBlogSession(current, optimistic.id));
+      const next = updateSessions((current) => removeBlogSession(current, optimistic.id));
       if (activeSessionRef.current === optimistic.id) {
-        activeSessionRef.current = null;
-        dispatch(setSession(null));
-        const previous = sessionsRef.current.find(
-          (item) => item.id === previousSessionId,
-        );
+        const previous = next.find((item) => item.id === previousSessionId) ?? null;
         if (previous) {
           activeSessionRef.current = previous.id;
           dispatch(setSession(previous.id));
           if (typeof window !== "undefined") {
             window.localStorage.setItem(BLOG_SESSION_KEY, previous.id);
           }
-          void loadState(projectId, previous.id, true);
-        } else if (typeof window !== "undefined") {
-          window.localStorage.removeItem(BLOG_SESSION_KEY);
+          writeBootstrap(projectId, next, previous.id);
+          const cached = readCachedState(previous.id);
+          if (cached) {
+            applyState(cached);
+            resetSessionUi();
+          } else {
+            clearActiveSessionView();
+            setIsSwitchingSession(true);
+          }
+          void loadState(projectId, previous.id, { silent: Boolean(cached), background: Boolean(cached) }).finally(() => {
+            if (activeSessionRef.current === previous.id) setIsSwitchingSession(false);
+          });
+        } else {
+          activeSessionRef.current = null;
+          dispatch(setSession(null));
+          clearActiveSessionView();
+          if (typeof window !== "undefined") window.localStorage.removeItem(BLOG_SESSION_KEY);
+          writeBootstrap(projectId, next, null);
         }
       }
       if (isBlogUnauthorized(caught)) {
@@ -951,12 +1055,17 @@ export function BlogWorkspace({
     }
   }, [
     accessToken,
+    applyState,
+    clearActiveSessionView,
     dispatch,
     loadState,
     projectId,
+    readCachedState,
     reportAuthFailure,
+    resetSessionUi,
     stopStream,
     updateSessions,
+    writeBootstrap,
   ]);
 
   const handleSelectSession = useCallback(
@@ -965,24 +1074,53 @@ export function BlogWorkspace({
       stopStream();
       activeSessionRef.current = sessionId;
       dispatch(setSession(sessionId));
-      dispatch(setMessages([]));
-      dispatch(setThoughts([]));
-      dispatch(setTask(null));
-      setError(null);
       if (typeof window !== "undefined") {
         window.localStorage.setItem(BLOG_SESSION_KEY, sessionId);
       }
-      setShowMobilePreview(false);
+      writeBootstrap(projectId, sessionsRef.current, sessionId);
+      resetSessionUi();
+
+      const cached = readCachedState(sessionId);
+      if (cached) {
+        applyState(cached);
+        setIsSwitchingSession(false);
+        if (shouldStartBlogStreamFor(cached.active_task)) {
+          startStream(projectId, sessionId);
+        }
+        void loadState(projectId, sessionId, { silent: true, background: true }).then(
+          (state) => {
+            if (!state || activeSessionRef.current !== sessionId) return;
+            if (shouldStartBlogStreamFor(state.active_task)) {
+              startStream(projectId, sessionId);
+            } else {
+              stopStream();
+            }
+          },
+        );
+        return;
+      }
+
+      clearActiveSessionView();
+      setIsSwitchingSession(true);
       const state = await loadState(projectId, sessionId);
-      if (
-        state &&
-        activeSessionRef.current === sessionId &&
-        shouldStartBlogStreamFor(state.active_task)
-      ) {
+      if (activeSessionRef.current !== sessionId) return;
+      setIsSwitchingSession(false);
+      if (state && shouldStartBlogStreamFor(state.active_task)) {
         startStream(projectId, sessionId);
       }
     },
-    [dispatch, loadState, projectId, startStream, stopStream],
+    [
+      applyState,
+      clearActiveSessionView,
+      dispatch,
+      loadState,
+      projectId,
+      readCachedState,
+      resetSessionUi,
+      startStream,
+      stopStream,
+      writeBootstrap,
+    ],
   );
 
   const handleDeleteSession = useCallback(
@@ -1005,22 +1143,32 @@ export function BlogWorkspace({
       updateSessions(() => remaining);
       removeCachedState(sessionId);
       if (wasActive) {
-        activeSessionRef.current = null;
-        dispatch(setSession(null));
-        dispatch(setMessages([]));
-        dispatch(setThoughts([]));
-        dispatch(setTask(null));
-        dispatch(setDocuments([]));
-        dispatch(setActiveDocument(null));
+        resetSessionUi();
+        clearActiveSessionView();
         if (fallback) {
           activeSessionRef.current = fallback.id;
           dispatch(setSession(fallback.id));
           if (typeof window !== "undefined") {
             window.localStorage.setItem(BLOG_SESSION_KEY, fallback.id);
           }
-          void loadState(projectId, fallback.id, true);
-        } else if (typeof window !== "undefined") {
-          window.localStorage.removeItem(BLOG_SESSION_KEY);
+          writeBootstrap(projectId, remaining, fallback.id);
+          const cached = readCachedState(fallback.id);
+          if (cached) {
+            applyState(cached);
+            setIsSwitchingSession(false);
+            if (shouldStartBlogStreamFor(cached.active_task)) startStream(projectId, fallback.id);
+            void loadState(projectId, fallback.id, { silent: true, background: true });
+          } else {
+            setIsSwitchingSession(true);
+            void loadState(projectId, fallback.id).finally(() => {
+              if (activeSessionRef.current === fallback.id) setIsSwitchingSession(false);
+            });
+          }
+        } else {
+          activeSessionRef.current = null;
+          dispatch(setSession(null));
+          if (typeof window !== "undefined") window.localStorage.removeItem(BLOG_SESSION_KEY);
+          writeBootstrap(projectId, remaining, null);
         }
       }
 
@@ -1036,7 +1184,7 @@ export function BlogWorkspace({
       } catch (caught) {
         if (token !== deleteSessionRef.current) return;
         if (!isOptimistic) {
-          updateSessions((current) =>
+          const restored = updateSessions((current) =>
             restoreBlogSession(current, previousSessions, sessionId),
           );
           const restoreSelection =
@@ -1050,7 +1198,10 @@ export function BlogWorkspace({
             if (typeof window !== "undefined") {
               window.localStorage.setItem(BLOG_SESSION_KEY, sessionId);
             }
-            void loadState(projectId, sessionId, true);
+            writeBootstrap(projectId, restored, sessionId);
+            const cached = readCachedState(sessionId);
+            if (cached) applyState(cached);
+            void loadState(projectId, sessionId, { silent: Boolean(cached), background: Boolean(cached) });
           }
         }
         if (isBlogUnauthorized(caught)) {
@@ -1064,15 +1215,21 @@ export function BlogWorkspace({
     },
     [
       accessToken,
+      applyState,
+      clearActiveSessionView,
       deletingId,
       dispatch,
       handleNewDraft,
       loadState,
       projectId,
+      readCachedState,
       removeCachedState,
       reportAuthFailure,
+      resetSessionUi,
+      startStream,
       stopStream,
       updateSessions,
+      writeBootstrap,
     ],
   );
 
@@ -1176,8 +1333,14 @@ export function BlogWorkspace({
 
   const handleRetryPreview = useCallback(() => {
     if (!documentId) return;
+    setPreviewReloadToken((token) => token + 1);
     void loadPreview(documentId, () => false);
   }, [documentId, loadPreview]);
+
+  const handlePreviewImageRefresh = useCallback(async () => {
+    if (!projectId || !currentSessionId || !previewDocumentId) return;
+    await refreshLivePreview(projectId, currentSessionId, previewDocumentId, true);
+  }, [currentSessionId, previewDocumentId, projectId, refreshLivePreview]);
 
   const handleRetryAction = useCallback(() => {
     // Retry needs the instruction from the form, so revision errors are best
@@ -1221,7 +1384,7 @@ export function BlogWorkspace({
                 <BlogSectionChecklist items={checklist} />
               </div>
             ) : null}
-            {viewState === "loading" ? (
+            {viewState === "loading" || isSwitchingSession ? (
               <div className="flex flex-col gap-4 px-4 py-6 lg:px-8">
                 <SkeletonBlock className="h-20 w-full" />
                 <SkeletonBlock className="h-32 w-4/5" />
@@ -1244,7 +1407,7 @@ export function BlogWorkspace({
               </div>
             ) : null}
             {viewState === "empty" ? <BlogEmptyState onPickBrief={setInput} /> : null}
-            {viewState === "ready" || viewState === "generating" ? (
+            {!isSwitchingSession && (viewState === "ready" || viewState === "generating") ? (
               <BlogThread
                 hasDocument={Boolean(activeDocument)}
                 isGenerating={isBusy && viewState === "generating"}
@@ -1305,7 +1468,9 @@ export function BlogWorkspace({
           <BlogPreview
             error={previewError}
             isLoading={isPreviewLoading}
+            isRefreshing={isPreviewRefreshing}
             liveStage={task?.current_step ?? null}
+            onImageRefresh={handlePreviewImageRefresh}
             onRetry={handleRetryPreview}
             preview={visiblePreview}
           />
