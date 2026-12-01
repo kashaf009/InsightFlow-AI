@@ -252,6 +252,42 @@ def validate_image_bytes(content: bytes) -> tuple[int, int, str]:
     return width, height, image_format
 
 
+def optimize_image_bytes(content: bytes, *, max_width: int = 1280) -> tuple[bytes, int, int, str]:
+    """Downscale and recompress images for fast preview delivery.
+
+    Returns optimized bytes, width, height, and format. Falls back to the
+    original bytes when optimization would fail or produce a larger file.
+    """
+    if not content:
+        raise ValueError("The generated image is empty.")
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            image_format = (image.format or "PNG").upper()
+            if image_format not in ALLOWED_FORMATS:
+                raise ValueError("The generated image format is not supported.")
+            image = image.convert("RGBA") if image_format in {"PNG", "WEBP"} else image.convert("RGB")
+            width, height = image.size
+            if width > max_width:
+                target_height = max(1, round(height * (max_width / width)))
+                image = image.resize((max_width, target_height), Image.LANCZOS)
+                width, height = image.size
+
+            buffer = io.BytesIO()
+            target_format = "WEBP"
+            save_kwargs: dict[str, Any] = {"format": target_format, "quality": 82, "method": 4}
+            if image.mode == "RGBA":
+                save_kwargs["lossless"] = False
+            image.save(buffer, **save_kwargs)
+            optimized = buffer.getvalue()
+    except OSError:
+        raise ValueError("The generated image is not a valid image.") from None
+
+    if not optimized or len(optimized) >= len(content):
+        width, height, image_format = validate_image_bytes(content)
+        return content, width, height, image_format
+    return optimized, width, height, "WEBP"
+
+
 def image_extension(image_format: str) -> str:
     return _EXTENSIONS.get(image_format.upper(), "png")
 
@@ -347,5 +383,6 @@ __all__ = (
     "build_image_prompt",
     "build_image_provider",
     "image_extension",
+    "optimize_image_bytes",
     "validate_image_bytes",
 )

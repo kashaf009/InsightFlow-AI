@@ -131,6 +131,7 @@ class BlogImageResponse(BaseModel):
     status: str
     error_code: str | None
     url: str | None
+    placeholder_data_url: str | None = None
 
 
 class BlogDocumentResponse(BaseModel):

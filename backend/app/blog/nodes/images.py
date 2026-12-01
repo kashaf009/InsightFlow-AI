@@ -637,15 +637,16 @@ def _generate_one(
         return failed, IMAGE_STORAGE_UNAVAILABLE
 
     try:
+        content, width, height, image_format = optimize_image_bytes(render.content)
         image_id = str(uuid4())
-        extension = _extension_for(render.content)
+        extension = _extension_for(content, image_format=image_format)
         key = image_storage_key(
             owner_id=str(state.get("owner_id") or "unknown"),
             blog_id=str(state.get("document_id") or state.get("task_id") or "draft"),
             image_id=image_id,
             extension=extension,
         )
-        put_media(storage, key=key, content=render.content, extension=extension)
+        put_media(storage, key=key, content=content, extension=extension)
     except (StorageWriteError, OSError, ValueError):
         logger.warning("blog image storage failed for spec_id=%s", spec.id, exc_info=False)
         failed = render.image.model_copy(
@@ -654,7 +655,15 @@ def _generate_one(
         return failed, IMAGE_STORAGE_UNAVAILABLE
 
     ready = render.image.model_copy(
-        update={"image_id": image_id, "storage_path": key, "status": "ready", "error": None}
+        update={
+            "image_id": image_id,
+            "storage_path": key,
+            "status": "ready",
+            "error": None,
+            "width": width,
+            "height": height,
+            "bytes": len(content),
+        }
     )
     return ready, None
 
@@ -672,7 +681,9 @@ def _failed_image(spec: ImageSpec, code: str) -> GeneratedImage:
     )
 
 
-def _extension_for(content: bytes) -> str:
+def _extension_for(content: bytes, *, image_format: str | None = None) -> str:
+    if image_format:
+        return image_extension(image_format)
     try:
         with Image.open(io.BytesIO(content)) as image:
             return image_extension(image.format or "PNG")

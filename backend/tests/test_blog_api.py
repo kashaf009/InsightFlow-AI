@@ -1259,7 +1259,8 @@ def test_media_returns_bytes_for_a_valid_capability_link(
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
-    assert response.headers["cache-control"] == "private, max-age=3600"
+    assert "max-age=31536000" in response.headers["cache-control"]
+    assert "immutable" in response.headers["cache-control"]
     assert response.content == _tiny_png()
 
 
