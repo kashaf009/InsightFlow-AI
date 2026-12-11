@@ -27,20 +27,17 @@ plan -> code -> test -> commit -> ask for approval for pushing -> update progres
 ### Frontend UI reference rule
 
 When creating or changing any frontend page, component, route, or interaction,
-always inspect the matching reference under `UI/` first. Treat `UI/UI.md`,
-`UI/calm_editorial_intelligence/DESIGN.md`, the relevant page `code.html`, and
-its `screen.png` as the visual source of truth for that page.
+match the shipped visual system in `frontend/src/` and the design guidance in
+`docs/DESIGN_HOME_UNDERSEA.md`, `docs/DASHBOARD_SPEC.md`, and
+`docs/REPORT_SPEC.md`. The existing components and those specs are the visual
+source of truth for that page.
 
-- Match the reference's typography, font loading, color tokens, spacing,
-  layout, responsive behavior, cards, controls, icons, buttons, states, and
-  interaction hierarchy before introducing new visual patterns.
+- Match the existing typography, font loading, color tokens, spacing, layout,
+  responsive behavior, cards, controls, icons, buttons, states, and interaction
+  hierarchy before introducing new visual patterns.
 - Reuse the same components and visual language across pages. Do not create a
   competing color palette, font system, button style, card treatment, or
   navigation pattern without documenting the reason.
-- The HTML files are visual prototypes, not production behavior. Rebuild them
-  as typed Next.js/React components using real routes and real local state;
-  never copy CDN Tailwind scripts, `href="#"` placeholders, fake API success,
-  or prototype-only controls into production.
 - Use Tailwind utility classes as the default styling mechanism for new
   frontend pages and components. Do not add page-specific normal CSS or large
   component stylesheets when Tailwind can express the design. Keep existing
@@ -99,10 +96,10 @@ Rules:
 
 When you begin a phase that has no detailed plan in `docs/PROGRESS.md` (its sub-phases are only titles), do this before any code:
 
-1. Read the phase in `docs/PHASE.md` and the matching requirements in `docs/PRD.md`.
+1. Read the phase in `docs/NEW_PLAN.MD` and the matching requirements in `docs/PRD.md`.
 2. Break the phase into sub-phases (`N.1`, `N.2`, ...) small enough to plan, build, test and commit in one sitting. Order them so each only depends on earlier ones.
 3. For each sub-phase write into `docs/PROGRESS.md`: goal, numbered steps (as checkboxes), files to add or change, acceptance criteria, tests, risks, and anything needed from the user (credentials, accounts, decisions).
-4. Write the phase gate (copy it from `docs/PHASE.md`).
+4. Write the phase gate (copy it from `docs/NEW_PLAN.MD`).
 5. Update **Current focus**, the **Overview** table and the **Log**.
 6. Commit the plan on `dev` (`docs(N): plan phase N`) and show the user a short summary: the sub-phases, what you need from them, and which sub-phase you will start with.
 7. If anything in the plan needs a user decision that changes scope, ask before building. Otherwise continue to 4B.

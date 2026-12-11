@@ -27,9 +27,9 @@ ai-bi-agent/
 │   └── migrations/
 ├── docs/
 │   ├── PRD.md
-│   ├── PHASES.md
+│   ├── NEW_PLAN.MD
 │   ├── SETUP_ENV_AND_DATABASE.md
-│   ├── progress.md
+│   ├── PROGRESS.md
 │   └── DECISIONS.md
 ├── .env.example files (frontend/ and backend/)
 └── README.md
