@@ -19,7 +19,7 @@
 - Added column-mapping step, KPI rules, relative-date anchor, contribution formula, single-table assumption.
 - Unified `runs` table; added `dataset_versions`; two-step cleaning API; export creation endpoint.
 - Added context policy for LLM data, upload and export hardening, agent budgets, success metrics, decisions log, glossary.
-- Aligned delivery to the 10-phase plan in `PHASES.md`.
+- Aligned delivery to the 10-phase plan in `docs/NEW_PLAN.MD`.
 
 ---
 
@@ -555,7 +555,7 @@ ai-bi-agent/
 │   └── migrations/
 ├── docs/
 │   ├── PRD.md
-│   ├── LIFECYCLE_10_PHASES.md
+│   ├── NEW_PLAN.MD
 │   ├── SETUP_ENV_AND_DATABASE.md
 │   ├── KPI_DEFINITIONS.md
 │   └── DECISIONS.md
@@ -565,7 +565,7 @@ ai-bi-agent/
 
 ## 18. Delivery phases
 
-The ten phases, in order, are defined in `LIFECYCLE_10_PHASES.md`:
+The ten phases, in order, are defined in `docs/NEW_PLAN.MD`:
 
 0. Foundation and tooling
 1. Database, auth and project CRUD
