@@ -54,7 +54,9 @@ def normalize_image_size(value: str | None) -> str:
     return DEFAULT_IMAGE_SIZE
 
 
-def _normalize_slug(value: str) -> str:
+def normalize_slug(value: str) -> str:
+    """Lowercase, hyphenate, and bound a slug to the database column length."""
+
     cleaned = "".join(char.lower() if char.isalnum() else "-" for char in value.strip())
     while "--" in cleaned:
         cleaned = cleaned.replace("--", "-")
@@ -200,7 +202,7 @@ class BlogPlan(BaseModel):
     @field_validator("slug")
     @classmethod
     def _slug(cls, value: str) -> str:
-        return _normalize_slug(value)
+        return normalize_slug(value)
 
     @model_validator(mode="after")
     def _coherent_plan(self) -> BlogPlan:
@@ -316,7 +318,7 @@ class SeoMetadata(BaseModel):
     @field_validator("slug")
     @classmethod
     def _slug(cls, value: str) -> str:
-        return _normalize_slug(value)
+        return normalize_slug(value)
 
 
 class ImageSpec(BaseModel):

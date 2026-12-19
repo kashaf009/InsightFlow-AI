@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
+
 from ...db.repositories.blog import (
     BlogDocumentRepository,
     BlogImageRepository,
@@ -37,6 +39,7 @@ from ..schemas import (
     ResearchBundle,
     SeoMetadata,
     TocEntry,
+    normalize_slug,
 )
 from ..state import BlogGraphState
 from . import BlogNode, BlogRuntime, Thought
@@ -49,6 +52,12 @@ ARTICLE_SEQUENCE_INCOMPLETE = "article_sequence_incomplete"
 _TOC_HEADING = "Table of Contents"
 _REFERENCES_HEADING = "References"
 _H2 = re.compile(r"^\s{0,3}##\s+(.+?)\s*$", re.MULTILINE)
+_MAX_SLUG_LENGTH = 80
+_SLUG_CONFLICT_ATTEMPTS = 5
+
+
+class _SlugConflict(Exception):
+    """Another writer claimed this slug; finalize retries with the next one."""
 
 
 def build_finalize_node(runtime: BlogRuntime) -> BlogNode:
@@ -67,53 +76,78 @@ def build_finalize_node(runtime: BlogRuntime) -> BlogNode:
         image_plan = _image_plan(state)
         images = _images(state)
         mode = str(state.get("mode") or "direct")
-        warnings = list(state.get("warnings") or [])
         generated_at = datetime.now(UTC)
 
         expected = planned_body_headings(plan, merged.markdown)
-        markdown, toc = assemble_markdown(
-            merged.markdown,
-            plan,
-            research,
-            brief=brief,
-            seo=seo,
-            images=images,
-            generated_at=generated_at,
-        )
-        sequence_issues = article_sequence_issues(markdown, expected)
-        if sequence_issues:
-            warnings.append(ARTICLE_SEQUENCE_INCOMPLETE)
-        cited_sources = article_template.resolve_cited_sources(merged.markdown, research)
-        final = FinalBlog(
-            title=(plan.title if plan else merged.title),
-            slug=(seo.slug if seo else (plan.slug if plan else "untitled")),
-            markdown=markdown,
-            toc=toc,
-            sources=cited_sources,
-            images=[image for image in images if image.status == "ready" and image.image_id],
-            seo=seo or SeoMetadata(),
-            meta_description=(seo.meta_description if seo else ""),
-            mode=mode,  # type: ignore[arg-type]
-            warnings=warnings,
-            generated_at=generated_at,
-        )
+        base_warnings = list(state.get("warnings") or [])
         cover = select_cover_image(images)
-        persistence_warnings = _persist(
-            runtime,
-            state,
-            final,
-            plan,
-            research,
-            image_plan,
-            images,
-            cover,
-            quality,
-            sequence_ok=not sequence_issues,
-        )
-        warnings.extend(persistence_warnings)
-        if persistence_warnings:
-            final = final.model_copy(update={"warnings": warnings})
+        base_seo = seo or SeoMetadata()
+        base_slug = base_seo.slug if seo is not None else (plan.slug if plan else "untitled")
+        document_id = _uuid(state.get("document_id"))
 
+        final: FinalBlog | None = None
+        toc: list[TocEntry] = []
+        sequence_issues: list[str] = []
+        persistence_warnings: list[str] = [FINALIZE_NOT_PERSISTED]
+        for _attempt in range(_SLUG_CONFLICT_ATTEMPTS):
+            slug = _available_slug(runtime.session, state, base_slug, document_id)
+            render_seo = base_seo.model_copy(update={"slug": slug})
+            markdown, toc = assemble_markdown(
+                merged.markdown,
+                plan,
+                research,
+                brief=brief,
+                seo=render_seo,
+                images=images,
+                generated_at=generated_at,
+            )
+            sequence_issues = article_sequence_issues(markdown, expected)
+            warnings = list(base_warnings)
+            if sequence_issues:
+                warnings.append(ARTICLE_SEQUENCE_INCOMPLETE)
+            cited_sources = article_template.resolve_cited_sources(merged.markdown, research)
+            final = FinalBlog(
+                title=(plan.title if plan else merged.title),
+                slug=slug,
+                markdown=markdown,
+                toc=toc,
+                sources=cited_sources,
+                images=[image for image in images if image.status == "ready" and image.image_id],
+                seo=render_seo,
+                meta_description=render_seo.meta_description,
+                mode=mode,  # type: ignore[arg-type]
+                warnings=warnings,
+                generated_at=generated_at,
+            )
+            try:
+                persistence_warnings = _persist(
+                    runtime,
+                    state,
+                    final,
+                    plan,
+                    research,
+                    image_plan,
+                    images,
+                    cover,
+                    quality,
+                    sequence_ok=not sequence_issues,
+                )
+            except _SlugConflict:
+                continue
+            warnings.extend(persistence_warnings)
+            if persistence_warnings:
+                final = final.model_copy(update={"warnings": warnings})
+            break
+        else:
+            assert final is not None
+            warnings = list(base_warnings)
+            if sequence_issues:
+                warnings.append(ARTICLE_SEQUENCE_INCOMPLETE)
+            warnings.append(FINALIZE_NOT_PERSISTED)
+            final = final.model_copy(update={"warnings": warnings})
+            persistence_warnings = [FINALIZE_NOT_PERSISTED]
+
+        assert final is not None
         metadata: dict[str, Any] = {
             "event": "done",
             "word_count": final.word_count,
@@ -247,6 +281,52 @@ def _slugify(value: str) -> str:
     return cleaned[:80] or "section"
 
 
+def _available_slug(
+    session: Any,
+    state: BlogGraphState,
+    base_slug: str,
+    document_id: UUID | None,
+) -> str:
+    """Pick a project-unique slug before rendering the article template."""
+
+    base = normalize_slug(base_slug)
+    if session is None:
+        return base
+    project_id = _uuid(state.get("project_id"))
+    if project_id is None:
+        return base
+    taken = BlogDocumentRepository.list_ready_slugs(
+        session, project_id, exclude_document_id=document_id
+    )
+    return _unique_slug(base, taken)
+
+
+def _unique_slug(base: str, taken: set[str]) -> str:
+    """Return ``base`` or the first free ``base-N`` suffix within 80 chars."""
+
+    candidate = base
+    suffix_number = 2
+    while candidate in taken:
+        suffix = f"-{suffix_number}"
+        limit = max(1, _MAX_SLUG_LENGTH - len(suffix))
+        stem = base[:limit].rstrip("-") or "untitled"
+        candidate = f"{stem[:limit]}{suffix}"
+        suffix_number += 1
+    return candidate
+
+
+def _is_slug_conflict(exc: IntegrityError) -> bool:
+    """Detect the project/slug unique-index violation across SQLite and Postgres."""
+
+    original = getattr(exc, "orig", None)
+    diagnostic = getattr(original, "diag", None)
+    constraint = getattr(diagnostic, "constraint_name", None) or ""
+    message = f"{constraint} {original or exc}".lower()
+    return "uq_blog_documents_project_slug_ready" in message or (
+        "unique" in message and "slug" in message
+    )
+
+
 def _persist(
     runtime: BlogRuntime,
     state: BlogGraphState,
@@ -274,21 +354,32 @@ def _persist(
         if document is None:
             return [FINALIZE_NOT_PERSISTED]
 
-        BlogDocumentRepository.complete(
-            session,
-            document,
-            title=final.title,
-            slug=final.slug,
-            mode=final.mode,
-            markdown=final.markdown,
-            word_count=final.word_count,
-            reading_time_minutes=final.reading_time_minutes,
-            plan=(plan.model_dump(mode="json") if plan else None),
-            research=(research.model_dump(mode="json") if research else None),
-            seo=final.seo.model_dump(mode="json"),
-            quality=quality,
-            warnings=final.warnings,
-        )
+        try:
+            BlogDocumentRepository.complete(
+                session,
+                document,
+                title=final.title,
+                slug=final.slug,
+                mode=final.mode,
+                markdown=final.markdown,
+                word_count=final.word_count,
+                reading_time_minutes=final.reading_time_minutes,
+                plan=(plan.model_dump(mode="json") if plan else None),
+                research=(research.model_dump(mode="json") if research else None),
+                seo=final.seo.model_dump(mode="json"),
+                quality=quality,
+                warnings=final.warnings,
+            )
+        except IntegrityError as exc:
+            session.rollback()
+            if _is_slug_conflict(exc):
+                raise _SlugConflict from None
+            logger.warning(
+                "blog finalize persistence failed document_id=%s",
+                document_id,
+                exc_info=True,
+            )
+            return [FINALIZE_NOT_PERSISTED]
         if not sequence_ok:
             # Store the partial draft for debugging, but never expose it as ready.
             BlogDocumentRepository.update_status(session, document, "generating")
@@ -299,6 +390,9 @@ def _persist(
                 [source.model_dump(mode="json") for source in final.sources],
             )
 
+        # Finalize can be retried after a partial failure; replacing the image
+        # rows avoids primary-key collisions on the generated image ids.
+        BlogImageRepository.delete_for_blog(session, document_id)
         specs = {spec.id: spec for spec in image_plan.images}
         for image in images:
             spec = specs.get(image.spec_id)
@@ -331,8 +425,17 @@ def _persist(
                 BlogDocumentRepository.set_cover(session, document, cover_id)
 
         _refresh_memory(runtime, state, final, document_id, owner_id)
+    except _SlugConflict:
+        raise
     except Exception:  # a database failure must not hide the finished article
-        logger.warning("blog finalize persistence failed", exc_info=False)
+        # Roll back first: an aborted transaction otherwise poisons every later
+        # write on this session (including marking the task complete).
+        session.rollback()
+        logger.warning(
+            "blog finalize persistence failed document_id=%s",
+            document_id,
+            exc_info=True,
+        )
         return [FINALIZE_NOT_PERSISTED]
     return []
 

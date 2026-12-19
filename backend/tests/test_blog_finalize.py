@@ -32,7 +32,7 @@ from app.db.repositories.blog import (
     BlogSourceRepository,
 )
 from app.db.repositories.conversations import ConversationRepository
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -58,6 +58,16 @@ def session() -> Session:
         poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
+    # The production migration enforces one ready article per slug per project.
+    # create_all() does not include raw-SQL indexes, so mirror it here.
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE UNIQUE INDEX uq_blog_documents_project_slug_ready "
+                "ON blog_documents (project_id, slug) "
+                "WHERE status = 'ready' AND slug <> ''"
+            )
+        )
     with Session(engine) as seed:
         project = Project(owner_id=OWNER, name="Blog project")
         seed.add(project)
@@ -287,6 +297,7 @@ def _seed_document(session: Session, state: dict[str, Any]) -> Conversation:
         version=int(state["version"]),
         brief=state["brief"],
     )
+    state["project_id"] = str(_project_id(session))
     state["document_id"] = str(document.id)
     return conversation
 
@@ -824,3 +835,213 @@ def test_finalize_payload_is_json_safe(session: Session) -> None:
     result = build_finalize_node(runtime)(state)
 
     assert json.loads(json.dumps(result))["final"]["title"] == state["plan"]["title"]
+
+
+def _seed_ready_document(
+    session: Session,
+    *,
+    slug: str,
+    project_id: UUID | None = None,
+    title: str = "Prior article",
+):
+    project_id = project_id or _project_id(session)
+    conversation = ConversationRepository.create(
+        session, project_id, OWNER, title="Prior session", surface="blog"
+    )
+    document = BlogDocumentRepository.create(
+        session,
+        owner_id=OWNER,
+        project_id=project_id,
+        conversation_id=conversation.id,
+        task_id=None,
+        version=1,
+        brief={"topic": title},
+    )
+    BlogDocumentRepository.complete(
+        session,
+        document,
+        title=title,
+        slug=slug,
+        mode="direct",
+        markdown=f"# {title}\n",
+        word_count=2,
+        reading_time_minutes=1,
+    )
+    return document
+
+
+def test_finalize_deduplicates_slug_within_project(session: Session) -> None:
+    prior = _seed_ready_document(session, slug="data-quality-for-revenue-teams")
+    state = _state()
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+    document = _document_for(session, state)
+
+    assert FINALIZE_NOT_PERSISTED not in result["warnings"]
+    assert document is not None
+    assert document.status == "ready"
+    assert final.slug == "data-quality-for-revenue-teams-2"
+    assert document.slug == final.slug
+    assert document.seo_json["slug"] == final.slug
+    assert f"URL Slug: {final.slug}" in document.content_markdown
+    session.refresh(prior)
+    assert prior.status == "ready"
+    assert prior.slug == "data-quality-for-revenue-teams"
+
+
+def test_finalize_keeps_slug_used_only_by_another_project(session: Session) -> None:
+    other = Project(owner_id=OWNER, name="Other project")
+    session.add(other)
+    session.commit()
+    session.refresh(other)
+    _seed_ready_document(session, slug="data-quality-for-revenue-teams", project_id=other.id)
+
+    state = _state()
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+
+    assert FINALIZE_NOT_PERSISTED not in result["warnings"]
+    assert final.slug == "data-quality-for-revenue-teams"
+
+
+def test_finalize_truncates_long_slug_before_adding_suffix(session: Session) -> None:
+    long_slug = "a" * 80
+    _seed_ready_document(session, slug=long_slug)
+    state = _state(
+        seo={
+            "slug": long_slug,
+            "meta_description": "A practical guide to data quality for revenue teams.",
+            "keywords": ["data quality"],
+        }
+    )
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+
+    assert FINALIZE_NOT_PERSISTED not in result["warnings"]
+    assert len(final.slug) <= 80
+    assert final.slug == ("a" * 78) + "-2"
+
+
+def test_finalize_retries_after_concurrent_slug_conflict(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+    original = BlogDocumentRepository.complete
+    calls = {"count": 0}
+
+    def racing_complete(sess: Session, document, **kwargs):
+        if calls["count"] == 0:
+            rival_conversation = ConversationRepository.create(
+                sess, _project_id(session), OWNER, title="Rival", surface="blog"
+            )
+            rival = BlogDocumentRepository.create(
+                sess,
+                owner_id=OWNER,
+                project_id=_project_id(session),
+                conversation_id=rival_conversation.id,
+                task_id=None,
+                version=1,
+                brief={"topic": "Rival"},
+            )
+            original(
+                sess,
+                rival,
+                title="Rival",
+                slug=kwargs["slug"],
+                mode="direct",
+                markdown="# Rival\n",
+                word_count=2,
+                reading_time_minutes=1,
+            )
+        calls["count"] += 1
+        return original(sess, document, **kwargs)
+
+    monkeypatch.setattr(BlogDocumentRepository, "complete", staticmethod(racing_complete))
+
+    result = build_finalize_node(runtime)(state)
+    final = FinalBlog.model_validate(result["final"])
+    document = _document_for(session, state)
+
+    assert FINALIZE_NOT_PERSISTED not in result["warnings"]
+    assert calls["count"] == 2
+    assert document is not None
+    assert document.status == "ready"
+    assert final.slug == "data-quality-for-revenue-teams-2"
+    assert document.slug == final.slug
+
+
+def test_finalize_exhausted_slug_conflicts_leave_session_usable(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+    original = BlogDocumentRepository.complete
+    calls = {"count": 0}
+
+    def always_racing(sess: Session, document, **kwargs):
+        calls["count"] += 1
+        rival_conversation = ConversationRepository.create(
+            sess, _project_id(session), OWNER, title=f"Rival {calls['count']}", surface="blog"
+        )
+        rival = BlogDocumentRepository.create(
+            sess,
+            owner_id=OWNER,
+            project_id=_project_id(session),
+            conversation_id=rival_conversation.id,
+            task_id=None,
+            version=1,
+            brief={"topic": "Rival"},
+        )
+        original(
+            sess,
+            rival,
+            title="Rival",
+            slug=kwargs["slug"],
+            mode="direct",
+            markdown="# Rival\n",
+            word_count=2,
+            reading_time_minutes=1,
+        )
+        return original(sess, document, **kwargs)
+
+    monkeypatch.setattr(BlogDocumentRepository, "complete", staticmethod(always_racing))
+
+    result = build_finalize_node(runtime)(state)
+
+    assert FINALIZE_NOT_PERSISTED in result["warnings"]
+    assert calls["count"] == 5
+    # The failed transaction was rolled back, so the session still works.
+    assert session.execute(select(Project.name)).all()
+
+
+def test_finalize_is_idempotent_for_images_on_retry(session: Session) -> None:
+    state = _state()
+    conversation = _seed_document(session, state)
+    state["conversation_id"] = str(conversation.id)
+    runtime, _ = _runtime(session)
+
+    first = build_finalize_node(runtime)(state)
+    second = build_finalize_node(runtime)(state)
+    document = _document_for(session, state)
+
+    assert FINALIZE_NOT_PERSISTED not in first["warnings"]
+    assert FINALIZE_NOT_PERSISTED not in second["warnings"]
+    assert document is not None
+    assert len(BlogImageRepository.list_for_blog(session, document.id)) == 2
