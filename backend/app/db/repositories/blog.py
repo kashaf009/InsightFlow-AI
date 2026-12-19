@@ -109,6 +109,28 @@ class BlogDocumentRepository:
         return session.scalar(statement)
 
     @staticmethod
+    def list_ready_slugs(
+        session: Session,
+        project_id: UUID,
+        *,
+        exclude_document_id: UUID | None = None,
+    ) -> set[str]:
+        """Return slugs already published in one project.
+
+        Mirrors the partial unique index ``uq_blog_documents_project_slug_ready``
+        so finalize can allocate a collision-free slug before rendering.
+        """
+
+        statement = select(BlogDocument.slug).where(
+            BlogDocument.project_id == project_id,
+            BlogDocument.status == "ready",
+            BlogDocument.slug != "",
+        )
+        if exclude_document_id is not None:
+            statement = statement.where(BlogDocument.id != exclude_document_id)
+        return set(session.scalars(statement))
+
+    @staticmethod
     def next_version(session: Session, conversation_id: UUID) -> int:
         current = session.scalar(
             select(func.max(BlogDocument.version)).where(

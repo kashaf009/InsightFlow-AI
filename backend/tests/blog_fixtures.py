@@ -483,6 +483,7 @@ def seed_blog_document(
         version=int(state.get("version", 1)),
         brief=state["brief"],
     )
+    state["project_id"] = str(project_id)
     state["conversation_id"] = str(conversation.id)
     state["document_id"] = str(document.id)
     return conversation
