@@ -376,7 +376,11 @@ export function BlogWorkspace({
   );
 
   const writeBootstrap = useCallback(
-    (nextProjectId: string | null, nextSessions: BlogSession[], selectedSessionId: string | null) => {
+    (
+      nextProjectId: string | null,
+      nextSessions: BlogSession[],
+      selectedSessionId: string | null,
+    ) => {
       if (!nextProjectId) return;
       writeBlogWorkspaceBootstrap(
         { scope: cacheScope },
@@ -439,7 +443,9 @@ export function BlogWorkspace({
     if (hydratedRef.current) return;
     const bootstrap = readBlogWorkspaceBootstrap({ scope: cacheScope });
     const stored =
-      typeof window !== "undefined" ? window.localStorage.getItem(BLOG_SESSION_KEY) : null;
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(BLOG_SESSION_KEY)
+        : null;
     const selected = bootstrap
       ? selectRestoredSession(bootstrap.sessions, stored ?? bootstrap.selectedSessionId)
       : null;
@@ -488,7 +494,7 @@ export function BlogWorkspace({
       sessionId: string,
       options?: boolean | { silent?: boolean; background?: boolean },
     ) => {
-      const opts = typeof options === "boolean" ? { silent: options } : options ?? {};
+      const opts = typeof options === "boolean" ? { silent: options } : (options ?? {});
       const silent = opts.silent === true;
       const background = opts.background === true;
       const requestId = ++loadRequestRef.current;
@@ -670,7 +676,10 @@ export function BlogWorkspace({
           typeof window !== "undefined"
             ? window.localStorage.getItem(BLOG_SESSION_KEY)
             : null;
-        const selected = selectRestoredSession(available, stored ?? activeSessionRef.current);
+        const selected = selectRestoredSession(
+          available,
+          stored ?? activeSessionRef.current,
+        );
         if (!selected) return;
         const isSameSession = activeSessionRef.current === selected.id;
         activeSessionRef.current = selected.id;
@@ -1031,14 +1040,18 @@ export function BlogWorkspace({
             clearActiveSessionView();
             setIsSwitchingSession(true);
           }
-          void loadState(projectId, previous.id, { silent: Boolean(cached), background: Boolean(cached) }).finally(() => {
+          void loadState(projectId, previous.id, {
+            silent: Boolean(cached),
+            background: Boolean(cached),
+          }).finally(() => {
             if (activeSessionRef.current === previous.id) setIsSwitchingSession(false);
           });
         } else {
           activeSessionRef.current = null;
           dispatch(setSession(null));
           clearActiveSessionView();
-          if (typeof window !== "undefined") window.localStorage.removeItem(BLOG_SESSION_KEY);
+          if (typeof window !== "undefined")
+            window.localStorage.removeItem(BLOG_SESSION_KEY);
           writeBootstrap(projectId, next, null);
         }
       }
@@ -1156,7 +1169,8 @@ export function BlogWorkspace({
           if (cached) {
             applyState(cached);
             setIsSwitchingSession(false);
-            if (shouldStartBlogStreamFor(cached.active_task)) startStream(projectId, fallback.id);
+            if (shouldStartBlogStreamFor(cached.active_task))
+              startStream(projectId, fallback.id);
             void loadState(projectId, fallback.id, { silent: true, background: true });
           } else {
             setIsSwitchingSession(true);
@@ -1167,7 +1181,8 @@ export function BlogWorkspace({
         } else {
           activeSessionRef.current = null;
           dispatch(setSession(null));
-          if (typeof window !== "undefined") window.localStorage.removeItem(BLOG_SESSION_KEY);
+          if (typeof window !== "undefined")
+            window.localStorage.removeItem(BLOG_SESSION_KEY);
           writeBootstrap(projectId, remaining, null);
         }
       }
@@ -1201,7 +1216,10 @@ export function BlogWorkspace({
             writeBootstrap(projectId, restored, sessionId);
             const cached = readCachedState(sessionId);
             if (cached) applyState(cached);
-            void loadState(projectId, sessionId, { silent: Boolean(cached), background: Boolean(cached) });
+            void loadState(projectId, sessionId, {
+              silent: Boolean(cached),
+              background: Boolean(cached),
+            });
           }
         }
         if (isBlogUnauthorized(caught)) {
@@ -1407,7 +1425,8 @@ export function BlogWorkspace({
               </div>
             ) : null}
             {viewState === "empty" ? <BlogEmptyState onPickBrief={setInput} /> : null}
-            {!isSwitchingSession && (viewState === "ready" || viewState === "generating") ? (
+            {!isSwitchingSession &&
+            (viewState === "ready" || viewState === "generating") ? (
               <BlogThread
                 hasDocument={Boolean(activeDocument)}
                 isGenerating={isBusy && viewState === "generating"}

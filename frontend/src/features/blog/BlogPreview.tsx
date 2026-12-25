@@ -239,10 +239,15 @@ export function BlogPreview({
                       </a>
                     ),
                     img: ({ alt, src, ...props }) => {
-                      const mediaId = blogMediaIdFromSrc(typeof src === "string" ? src : undefined);
+                      const mediaId = blogMediaIdFromSrc(
+                        typeof src === "string" ? src : undefined,
+                      );
                       const resolvedSrc =
-                        typeof src === "string" && src.startsWith("blog-media://") ? undefined : src;
-                      const imageSrc = typeof resolvedSrc === "string" ? resolvedSrc : undefined;
+                        typeof src === "string" && src.startsWith("blog-media://")
+                          ? undefined
+                          : src;
+                      const imageSrc =
+                        typeof resolvedSrc === "string" ? resolvedSrc : undefined;
                       const imageMeta = mediaId
                         ? preview?.images.find((image) => image.id === mediaId)
                         : undefined;
