@@ -145,6 +145,8 @@ def _image_placeholder(settings: Settings, image: BlogImage) -> str | None:
     if placeholder:
         _PLACEHOLDER_CACHE[key] = placeholder
     return placeholder
+
+
 _STREAM_IDLE_TIMEOUT_SECONDS = 300
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "cancelled"}
 _PAUSABLE_TASK_STATUSES = {"pending", "running"}

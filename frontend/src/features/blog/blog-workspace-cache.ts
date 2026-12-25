@@ -221,7 +221,10 @@ function persistEntry(
   } catch {
     // Fall through to trimmed snapshot.
   }
-  const trimmed: CachedBlogWorkspace = { ...entry, state: trimBlogStateForQuota(entry.state) };
+  const trimmed: CachedBlogWorkspace = {
+    ...entry,
+    state: trimBlogStateForQuota(entry.state),
+  };
   try {
     storage.setItem(key, JSON.stringify(trimmed));
     memory.set(key, trimmed);

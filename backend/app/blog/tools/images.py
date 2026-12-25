@@ -265,7 +265,10 @@ def optimize_image_bytes(content: bytes, *, max_width: int = 1280) -> tuple[byte
             image_format = (image.format or "PNG").upper()
             if image_format not in ALLOWED_FORMATS:
                 raise ValueError("The generated image format is not supported.")
-            image = image.convert("RGBA") if image_format in {"PNG", "WEBP"} else image.convert("RGB")
+            if image_format in {"PNG", "WEBP"}:
+                image = image.convert("RGBA")
+            else:
+                image = image.convert("RGB")
             width, height = image.size
             if width > max_width:
                 target_height = max(1, round(height * (max_width / width)))

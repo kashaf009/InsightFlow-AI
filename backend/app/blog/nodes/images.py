@@ -28,6 +28,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...core.errors import StorageWriteError
+from ..image_placeholder import blur_placeholder_jpeg_bytes
 from ..llm import BlogLLMError, fence_untrusted, invoke_structured
 from ..media import image_storage_key, media_uri, placeholder_key_for, put_media
 from ..schemas import (
@@ -40,7 +41,6 @@ from ..schemas import (
 )
 from ..state import BlogGraphState
 from ..tools.images import image_extension, optimize_image_bytes
-from ..image_placeholder import blur_placeholder_jpeg_bytes
 from . import BlogNode, BlogRuntime, Thought, raise_if_cancelled
 
 logger = logging.getLogger(__name__)

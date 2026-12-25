@@ -15,7 +15,8 @@ const WARNING_MESSAGES: Record<string, string> = {
     "Image prompts used the initial plan without extra refinement.",
   image_provider_unavailable:
     "Images could not be generated because the image service was unavailable.",
-  image_generation_failed: "Some images could not be generated. The text draft is still available.",
+  image_generation_failed:
+    "Some images could not be generated. The text draft is still available.",
   image_storage_unavailable:
     "Generated images could not be saved. The text draft is still available.",
   image_cover_fallback: "A cover image fallback was used for this article.",

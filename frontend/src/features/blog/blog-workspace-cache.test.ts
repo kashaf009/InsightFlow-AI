@@ -100,11 +100,25 @@ describe("blog workspace cache v2", () => {
   it("prunes over max entries by age", () => {
     const storage = fakeStorage();
     vi.stubGlobal("window", { localStorage: storage });
-    writeBlogWorkspace({ scope: "u1", sessionId: "s1", storage, now: () => 1 }, makeState("s1"));
-    writeBlogWorkspace({ scope: "u1", sessionId: "s2", storage, now: () => 2 }, makeState("s2"));
-    pruneBlogWorkspace({ scope: "u1", sessionId: "s2", storage, now: () => 2, maxEntries: 1 });
+    writeBlogWorkspace(
+      { scope: "u1", sessionId: "s1", storage, now: () => 1 },
+      makeState("s1"),
+    );
+    writeBlogWorkspace(
+      { scope: "u1", sessionId: "s2", storage, now: () => 2 },
+      makeState("s2"),
+    );
+    pruneBlogWorkspace({
+      scope: "u1",
+      sessionId: "s2",
+      storage,
+      now: () => 2,
+      maxEntries: 1,
+    });
     expect(readBlogWorkspace({ scope: "u1", sessionId: "s1", storage })).toBeNull();
-    expect(readBlogWorkspace({ scope: "u1", sessionId: "s2", storage })?.state.conversation.id).toBe("s2");
+    expect(
+      readBlogWorkspace({ scope: "u1", sessionId: "s2", storage })?.state.conversation.id,
+    ).toBe("s2");
   });
 
   it("reads/writes bootstrap shell", () => {
@@ -128,13 +142,18 @@ describe("blog workspace cache v2", () => {
         selectedSessionId: "s1",
       },
     );
-    expect(readBlogWorkspaceBootstrap({ scope: "u1", storage })?.selectedSessionId).toBe("s1");
+    expect(readBlogWorkspaceBootstrap({ scope: "u1", storage })?.selectedSessionId).toBe(
+      "s1",
+    );
   });
 
   it("clears session and all caches", () => {
     const storage = fakeStorage();
     vi.stubGlobal("window", { localStorage: storage });
-    writeBlogWorkspace({ scope: "u1", sessionId: "s1", storage, now: () => 1 }, makeState("s1"));
+    writeBlogWorkspace(
+      { scope: "u1", sessionId: "s1", storage, now: () => 1 },
+      makeState("s1"),
+    );
     writeBlogWorkspaceBootstrap(
       { scope: "u1", storage, now: () => 1 },
       { projectId: "p1", sessions: [], selectedSessionId: null },

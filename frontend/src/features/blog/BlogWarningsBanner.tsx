@@ -37,7 +37,10 @@ export function BlogWarningsBanner({ warnings }: { warnings: string[] }) {
       </div>
       <ul className="ws-blog-warnings-list">
         {visible.map((warning) => (
-          <li key={warning.code} title={warning.code !== warning.message ? warning.code : undefined}>
+          <li
+            key={warning.code}
+            title={warning.code !== warning.message ? warning.code : undefined}
+          >
             {warning.message}
           </li>
         ))}
